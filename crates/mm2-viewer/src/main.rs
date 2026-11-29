@@ -1696,7 +1696,7 @@ fn throw_dirt(race: &Race, ground: &TrackGround, sun: Vec3, dirt: &mut particles
     let exhaust = |place: Mat4| place.transform_point3(Vec3::new(0.0, 2.5, -2.75));
     // A bike on the full model: the player's, or a computer rider's once
     // crashed.
-    let full = |b: &mm2_physics::Bike| {
+    let full = |b: &mm2_physics::Bike, spark: Option<Vec3>| {
         let (traction, spin, throw) = b.roost();
         let crashed = b.crash.is_some();
         let mut tyres = b.tyre_contacts().map(|t| t.filter(|_| !crashed).map(|(at, on)| tyre(at, on)));
@@ -1716,7 +1716,7 @@ fn throw_dirt(race: &Race, ground: &TrackGround, sun: Vec3, dirt: &mut particles
             exhaust: exhaust(b.place()),
             gas: b.drivetrain.throttle,
             gas_ok: !crashed && b.velocity.length() < 22.0,
-            hit: b.hit,
+            hit: b.hit.or(spark),
             slide: b.wreck.as_ref().filter(|w| w.touching).map(|w| w.position),
             probes: {
                 let mut probes = [None; particles::PROBES];
@@ -1735,9 +1735,9 @@ fn throw_dirt(race: &Race, ground: &TrackGround, sun: Vec3, dirt: &mut particles
     };
     for (i, r) in race.racers.iter().enumerate() {
         let feed = match &r.bike {
-            race::Bike::Player(b) => full(b),
+            race::Bike::Player(b) => full(b, r.spark),
             race::Bike::Computer(c) => match &c.wreck {
-                Some(b) => full(b),
+                Some(b) => full(b, r.spark),
                 None => {
                     // The computer's bikes keep their tyres' traction at 1
                     // and spin at 0: dust, but no chunks.
@@ -1752,6 +1752,8 @@ fn throw_dirt(race: &Race, ground: &TrackGround, sun: Vec3, dirt: &mut particles
                         // The computer's throttle opens as its speed rises.
                         gas: rd.speed,
                         gas_ok: rd.speed < 22.0,
+                        // Rubbing another bike (0x405fb0, type 100).
+                        hit: r.spark,
                         ..Default::default()
                     }
                 }

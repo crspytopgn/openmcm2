@@ -46,6 +46,10 @@ pub struct Bump {
     pub spin: Vec3,
     /// Landed on from above: the rider comes off.
     pub landed_on: bool,
+    /// Where this bike's points met the other bike: its spark emitter
+    /// throws there, as against a solid (0x405fb0's type 100 case moves
+    /// `f_5ac` to the contact and sets it going at 12 ft/s up).
+    pub spark: Option<Vec3>,
 }
 
 /// The two bikes' bumps, when they touch.
@@ -67,6 +71,7 @@ pub fn bump(hull: &Hull, a: &State, b: &State) -> Option<(Bump, Bump)> {
             continue;
         };
         touched = true;
+        mine.spark = mine.spark.or(Some(point));
         let shift = out + out.normalize_or_zero() * PUSH_MARGIN;
         this.origin += shift;
         this.com += shift;
@@ -204,6 +209,27 @@ mod tests {
         let a = state(Vec3::ZERO, Vec3::ZERO);
         let b = state(Vec3::new(20.0, 0.0, 0.0), Vec3::ZERO);
         assert!(bump(&hull, &a, &b).is_none());
+    }
+
+    #[test]
+    fn rubbing_bikes_throw_sparks_where_they_touch() {
+        let mut cube = Vec::new();
+        for x in [-1.0, 1.0] {
+            for y in [0.0, 2.0] {
+                for z in [-3.0, 3.0] {
+                    cube.push(Vec3::new(x, y, z));
+                }
+            }
+        }
+        let hull = Hull::from_points(&cube, [&[], &[]]);
+        // Side by side, the left one drifting into the right one.
+        let a = state(Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0));
+        let b = state(Vec3::new(1.9, 0.0, 0.0), Vec3::ZERO);
+        let (ba, bb) = bump(&hull, &a, &b).expect("they touch");
+        let spark = ba.spark.or(bb.spark).expect("sparks");
+        assert!((0.5..1.5).contains(&spark.x), "{spark}");
+        let apart = state(Vec3::new(20.0, 0.0, 0.0), Vec3::ZERO);
+        assert!(bump(&hull, &a, &apart).is_none());
     }
 
     #[test]

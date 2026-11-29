@@ -1199,6 +1199,9 @@ pub struct Racer {
     /// don't count a lap with much of it.
     pub lap_off: Vec<f32>,
     lap_off_now: f32,
+    /// Where the bike rubbed another this frame, for its sparks (0x405fb0
+    /// for type 100).
+    pub spark: Option<Vec3>,
     /// What the rider asked of the bike last step (the engine sound
     /// follows the gas).
     pub controls: Controls,
@@ -1333,6 +1336,7 @@ impl Racer {
             lap_times: Vec::new(),
             lap_off: Vec::new(),
             lap_off_now: 0.0,
+            spark: None,
             lap_gap: Default::default(),
             controls: Controls::default(),
             lap_start: 0.0,
@@ -2378,6 +2382,9 @@ impl Race {
         }
         let mut left = dt;
         let frame_start = self.time;
+        for r in &mut self.racers {
+            r.spark = None;
+        }
         while left > 0.0 {
             let first = left == dt;
             let step = left.min(Self::STEP);
@@ -2764,6 +2771,8 @@ impl Race {
                     continue;
                 };
                 if let Some((ba, bb)) = mm2_physics::bump::bump(hull, &sa, &sb) {
+                    a.spark = a.spark.or(ba.spark);
+                    b.spark = b.spark.or(bb.spark);
                     a.bike.bumped(&ba);
                     b.bike.bumped(&bb);
                 }
