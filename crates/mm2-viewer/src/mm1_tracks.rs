@@ -47,6 +47,11 @@ fn is_mm1(dir: &Path) -> bool {
 /// installs it.
 fn found(game: Option<&Path>) -> Option<PathBuf> {
     let mut places: Vec<PathBuf> = Vec::new();
+    // In a browser the play page puts the MM1 folder the player picked
+    // at /mm1 (web/index.html).
+    if cfg!(target_arch = "wasm32") {
+        places.push(PathBuf::from("/mm1"));
+    }
     if let Some(game) = game {
         for dir in [Some(game), game.parent()].into_iter().flatten() {
             if let Ok(entries) = crate::fs::read_dir(dir) {
@@ -208,6 +213,13 @@ pub fn listed(folder: &Path) -> Vec<(PathBuf, String)> {
     let mut out = Vec::new();
     for s in sources().into_iter().filter(|s| s.kind.folder() == event) {
         let path = folder.join(format!("{}.ENV", file_stem(&s.stem)));
+        // A browser keeps nothing made between visits, so each track is
+        // only made when it is ridden (`ensure`), not all on listing.
+        if cfg!(target_arch = "wasm32") {
+            let scene = crate::fs::read(&s.scene).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+            out.push((path, shown(&scene, &s.stem)));
+            continue;
+        }
         if let Err(e) = make(&s, &path) {
             eprintln!("MM1 track {}: {e}", s.stem);
             continue;

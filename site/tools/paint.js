@@ -19,9 +19,9 @@ const SWATCHES = ["#f4f1ea", "#151515", "#c8202b", "#e4572e", "#f2b705", "#a3c24
 // The browser version keeps players' files in its own storage; skins
 // saved there go into the game's BIKES and RIDERS folders when it starts.
 async function keepForBrowser(path, bytes) {
-  const r = indexedDB.open("openmcm2", 2);
+  const r = indexedDB.open("openmcm2", 3);
   r.onupgradeneeded = () => {
-    for (const name of ["user", "game", "pack"]) if (!r.result.objectStoreNames.contains(name)) r.result.createObjectStore(name);
+    for (const name of ["user", "game", "pack", "mm1"]) if (!r.result.objectStoreNames.contains(name)) r.result.createObjectStore(name);
   };
   const db = await new Promise((ok, fail) => ((r.onsuccess = () => ok(r.result)), (r.onerror = () => fail(r.error))));
   await new Promise((ok, fail) => {

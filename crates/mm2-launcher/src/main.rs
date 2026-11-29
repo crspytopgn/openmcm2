@@ -1080,6 +1080,10 @@ impl Launcher {
         }
         self.starter_card(ui, busy);
         self.make_card(ui, busy);
+        // Only for players with the first game: where it was found.
+        if mm1_found(&self.settings).is_some() {
+            self.mm1_card(ui, busy);
+        }
         if ready {
             self.summary_card(ui, false);
         }
@@ -2072,7 +2076,6 @@ impl Launcher {
             tile(ui, &mut s.more.drive_vehicles, "Drive the scenery", "In Practice and free roam, press V (or the pad's D-pad down) next to one of a track's cars, trucks or trains to get in and drive it, or press V anywhere to jump into the nearest plane, helicopter or blimp in the sky and fly it. Each one has its own springs, weight, power and grip. Each one sounds like what it is, and your bike goes quiet meanwhile. V again puts you back on your bike beside it. The Enduro tracks (Airfield, Farm, Open Pit, Ski Lodge, Trailer) have the most, and the free tracks get a car park by the start and planes, a helicopter, a blimp and a UFO out on open ground.");
             tile(ui, &mut s.more.free_tracks, "Our own free tracks", "The tracks we made for the Free Pack, in the single race and multiplayer track lists. Off, they only show for an event that has no other track, so add player-made tracks (the starter set on the Tracks page) to ride those instead. The Pro Circuit with the Free Pack and races hosted on one of them work either way.");
             tile(ui, &mut s.more.demo_tracks, "Rebuilt demo tracks", "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included.");
-            mm1_folder(ui, &mut s.more.mm1_folder);
             slider(ui, "Riders on the gate", "Up to 30 riders in a single race. 0 is the original game's count.", &mut s.more.riders, 0..=mm2_settings::RIDERS_MOST, 1.0, "");
             ui.label(look::weak("Extra art for added tracks goes in the game's RES/ADDONS folder; it never replaces the game's own."));
         });
@@ -2686,6 +2689,7 @@ impl Launcher {
             ui.label(look::weak(" only when you pick it (the popular ones from our own copy), and belongs to the player who made it. Added tracks show up in the game's track list for their event, with either graphics."));
         });
         ui.add_space(8.0);
+        self.mm1_card(ui, busy);
         // Tracks go into the game folder and the Free Pack's folder, so
         // they're in the track lists with either graphics.
         let homes: Vec<std::path::PathBuf> = [self.settings.game.clone(), self.settings.freepack.clone()].into_iter().flatten().collect();
@@ -3522,6 +3526,10 @@ mod shots {
             for (u, on) in UPGRADES.iter().zip(s.upgrades.iter_mut()) {
                 *on = Quality::RayTraced.has(u.0);
             }
+            // A first-game folder to show (`MM2_SHOTS_MM1`), on the Play page.
+            if name == "play" {
+                s.more.mm1_folder = std::env::var("MM2_SHOTS_MM1").unwrap_or_default();
+            }
             if page == Page::Extras {
                 s.more.leaderboards = true;
                 s.more.leaderboard_url = "https://laps.example.org".into();
@@ -3580,21 +3588,117 @@ const ABOUT_INTRO: &str = "Plays a video of your own in place of the original in
 /// The Extras' "Your own intro video": a file picked, or none.
 const ABOUT_MM1: &str = "Found by itself when your own Motocross Madness (the first game, 1998) is installed in the usual place or sits beside your MM2 folder; otherwise point this at its folder, or a folder of its add-on tracks (unzipped). Nothing changes for players without it. Its tracks then show in the race lists with (MM1) after their names, on the first game's own ground, textures and course: Nationals, the Canyon Country tracks with the Nationals, the waypoint races as Baja, the quarries as Stunt Quarries, and the season's Supercross tracks in MM2's Big Dome. Its bike and rider are added to the bike and outfit lists too (MM1 Bike 1 to 12 and MM1 Rider 1 to 12, numbered as the first game's menus had them), riding with MM2's handling. Your files stay where they are and nothing is downloaded or sent anywhere. The first game's skies and stadiums are in its own formats, so these tracks borrow Voodoo Basin's sky and MM2's stadium.";
 
-fn mm1_folder(ui: &mut egui::Ui, path: &mut String) {
-    use look::icon;
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Motocross Madness 1 tracks and bikes").family(look::bold_family())).on_hover_text(ABOUT_MM1);
-        if ui.button(look::with(icon::ICON_FOLDER_OPEN, "Choose folder…")).on_hover_text(ABOUT_MM1).clicked() {
-            if let Some(d) = rfd::FileDialog::new().set_title("Your Motocross Madness (1998) folder, or its add-on tracks").pick_folder() {
-                *path = d.display().to_string();
+/// Where a first-game install is looked for when none was picked, as the
+/// game looks (crates/mm2-viewer/src/mm1_tracks.rs).
+const MM1_INSTALLS: [&str; 4] = [
+    "C:\\Program Files (x86)\\Microsoft Games\\Motocross Madness",
+    "C:\\Program Files\\Microsoft Games\\Motocross Madness",
+    "C:\\Program Files (x86)\\Motocross Madness",
+    "C:\\Program Files\\Motocross Madness",
+];
+
+/// Whether `dir` is a first-game install: its game or its bike folder.
+fn is_mm1(dir: &std::path::Path) -> bool {
+    let has = |name: &str| {
+        std::fs::read_dir(dir)
+            .map(|rd| rd.filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name)))
+            .unwrap_or(false)
+    };
+    has("mcm.exe") || has("sbike")
+}
+
+/// The first game's folder the game will use: the one picked, or else one
+/// found by itself (in or beside the MM2 folder, or where Windows puts
+/// it), with how many tracks it has. Looked for again only when the
+/// folders change.
+fn mm1_found(s: &Settings) -> Option<(std::path::PathBuf, bool, usize)> {
+    type Found = Option<(std::path::PathBuf, bool, usize)>;
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<((Option<std::path::PathBuf>, String), Found)>> = const { std::cell::RefCell::new(None) };
+    }
+    let key = (s.game.clone(), s.more.mm1_folder.clone());
+    if let Some(hit) = LAST.with(|l| l.borrow().as_ref().filter(|(k, _)| *k == key).map(|(_, f)| f.clone())) {
+        return hit;
+    }
+    let picked = !s.more.mm1_folder.is_empty();
+    let dir = if picked {
+        Some(std::path::PathBuf::from(&s.more.mm1_folder)).filter(|p| p.is_dir())
+    } else {
+        let mut places: Vec<std::path::PathBuf> = Vec::new();
+        if let Some(game) = &s.game {
+            for dir in [Some(game.as_path()), game.parent()].into_iter().flatten() {
+                if let Ok(rd) = std::fs::read_dir(dir) {
+                    let mut subs: Vec<_> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect();
+                    subs.sort();
+                    places.extend(subs);
+                }
             }
         }
-        if !path.is_empty() && ui.button("Remove").on_hover_text("Takes the first game's tracks off the lists again. Your MM1 files are left where they are.").clicked() {
-            path.clear();
-        }
+        places.extend(MM1_INSTALLS.iter().map(std::path::PathBuf::from));
+        places.into_iter().find(|p| is_mm1(p))
+    };
+    // Its tracks: the scenes in the folders under it (teraform's events).
+    fn scenes(dir: &std::path::Path, depth: usize) -> usize {
+        let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+        rd.filter_map(|e| e.ok().map(|e| e.path()))
+            .map(|p| {
+                if p.is_dir() {
+                    if depth > 0 { scenes(&p, depth - 1) } else { 0 }
+                } else {
+                    usize::from(p.extension().is_some_and(|e| e.eq_ignore_ascii_case("scn")))
+                }
+            })
+            .sum()
+    }
+    let found = dir.map(|d| {
+        let n = scenes(&d, 3);
+        (d, picked, n)
     });
-    let shown = if path.is_empty() { "None: off, as in the original.".to_string() } else { path.clone() };
-    ui.add(egui::Label::new(look::weak(shown)).truncate()).on_hover_text(ABOUT_MM1);
+    LAST.with(|l| *l.borrow_mut() = Some((key, found.clone())));
+    found
+}
+
+impl Launcher {
+    /// The first Motocross Madness, for players who have it: where it
+    /// was found, and a folder to pick if it wasn't.
+    fn mm1_card(&mut self, ui: &mut egui::Ui, _busy: bool) {
+        use look::icon;
+        let found = mm1_found(&self.settings);
+        look::card(ui, icon::ICON_SPORTS_MOTORSPORTS, "Motocross Madness 1", |ui| {
+            match &found {
+                Some((dir, picked, n)) => {
+                    let how = if *picked { "Using your MM1 folder" } else { "Found your MM1 by itself" };
+                    ui.label(look::weak(format!(
+                        "{how}: {n} of its tracks are in the race lists with (MM1) after their names, and its bike and riders are in the bike and outfit lists (MM1 Bike 1 to 12, MM1 Rider 1 to 12). Pick them in the game like any other."
+                    )))
+                    .on_hover_text(ABOUT_MM1);
+                    ui.add(egui::Label::new(look::weak(dir.display().to_string())).truncate()).on_hover_text(dir.display().to_string());
+                }
+                None => {
+                    ui.label(look::weak("Got the first Motocross Madness from 1998? Its tracks, bike and riders can join this game's lists. Install it in the usual place or beside your MM2 folder and it's found by itself, or choose its folder here."))
+                        .on_hover_text(ABOUT_MM1);
+                }
+            }
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                let path = &mut self.settings.more.mm1_folder;
+                let label = if found.is_some() { "Use another folder…" } else { "Choose MM1 folder…" };
+                if ui.button(look::with(icon::ICON_DRIVE_FOLDER_UPLOAD, label)).on_hover_text(ABOUT_MM1).clicked() {
+                    if let Some(d) = rfd::FileDialog::new().set_title("Your Motocross Madness (1998) folder, or its add-on tracks").pick_folder() {
+                        *path = d.display().to_string();
+                    }
+                }
+                if !path.is_empty()
+                    && ui
+                        .button("Back to finding it by itself")
+                        .on_hover_text("Forgets the folder you chose. An MM1 installed in the usual place or beside your MM2 folder is still found. Your MM1 files are left where they are.")
+                        .clicked()
+                {
+                    path.clear();
+                }
+            });
+        });
+    }
 }
 
 fn intro_video(ui: &mut egui::Ui, path: &mut String) {
