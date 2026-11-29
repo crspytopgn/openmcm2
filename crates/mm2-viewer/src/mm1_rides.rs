@@ -282,33 +282,6 @@ fn held(motion: &mm2_formats::anim::Motion, frame: usize) -> Option<mm2_formats:
     Some(mm2_formats::anim::Motion { frames: vec![keys.clone()] })
 }
 
-/// `a` blended toward `b` by `t`, frame by frame, as the first game mixes
-/// its poses: positions and axes in between, the axes made square again.
-fn mixed(a: &mm2_formats::anim::Motion, b: &mm2_formats::anim::Motion, t: f32) -> mm2_formats::anim::Motion {
-    use glam::Vec3;
-    let lerp = |p: [f32; 3], q: [f32; 3]| Vec3::from(p).lerp(Vec3::from(q), t);
-    let frames = a
-        .frames
-        .iter()
-        .enumerate()
-        .map(|(i, keys)| {
-            let other = &b.frames[i.min(b.frames.len().saturating_sub(1))];
-            keys.iter()
-                .map(|k| match other.iter().find(|o| o.frame == k.frame) {
-                    Some(o) => {
-                        let look = lerp(k.look, o.look).normalize_or(Vec3::from(k.look));
-                        let up = lerp(k.up, o.up);
-                        let up = (up - look * up.dot(look)).normalize_or(Vec3::from(k.up));
-                        mm2_formats::anim::Key { frame: k.frame, look: look.into(), up: up.into(), position: lerp(k.position, o.position).into() }
-                    }
-                    None => k.clone(),
-                })
-                .collect()
-        })
-        .collect();
-    mm2_formats::anim::Motion { frames }
-}
-
 /// The first game's steer motion laid out as the second game's: the first
 /// runs from full left (frame 0) through straight (the middle) to full
 /// right (the last frame); the second's goes straight, full right,
@@ -358,25 +331,12 @@ fn fitted(list: Vec<NamedMotion>, rider: bool) -> Vec<NamedMotion> {
             continue;
         }
         if rider && RIDER_STEER.iter().any(|n| is(m, n)) {
-            // The riding plays the seated turns (`D`) at speed. The first
-            // game blends its seated and standing turns there by the
-            // bike's rise and fall (mcm.exe 0x4af064: weight 0x734 =
-            // 0.5 + 0.5 * vertical speed / 32.2, clamped; 0x431250), so on
-            // level ground its rider rides half way between the two.
-            let half;
-            let source = match m.0.to_ascii_lowercase().as_str() {
-                d @ ("turn1d" | "turn2d" | "turn3d") => {
-                    let u = format!("{}u", &d[..d.len() - 1]);
-                    match list.iter().find(|o| o.0.eq_ignore_ascii_case(&u)) {
-                        Some(up) => {
-                            half = (m.0.clone(), mixed(&m.1, &up.1, 0.5), m.2, m.3);
-                            &half
-                        }
-                        None => m,
-                    }
-                }
-                _ => m,
-            };
+            // The riding plays the seated turns (`D`) at speed, as the
+            // second game does. (mcm.exe 0x4af064 also mixes in the
+            // standing ones by the bike's rise and fall, 0x734; played
+            // half and half on level ground the rider rode off the seat,
+            // unlike the first game's, so they stay seated.)
+            let source = m;
             if let Some(q) = quartered(&source.1) {
                 out.push((m.0.clone(), q, m.2, m.3));
             }
