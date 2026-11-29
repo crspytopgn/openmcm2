@@ -1,0 +1,695 @@
+//! Motocross Madness (1998) tracks: the first game's outdoor terrain
+//! (`.trn` version 2) and its course (`.dat`), read into the same shapes
+//! as the second game's so the port can ride them. Worked out from the
+//! files themselves (the Holiday and Special Edition track packs); the
+//! first game's code has not been read.
+//!
+//! ```text
+//! "TRN\0", u32 version (2)
+//! u32 has_palette
+//!     u32 first colour, u32 colours, u32 packed
+//!     palette (0x300), colour lookup (0x8000), colour lookup (0x10000)
+//! u32 levels (3), f32 height unit (feet per height step)
+//! u32 n, u32 cell_offsets[n]       // as if unpacked; not needed
+//! cells[n]                         // three blocks each, no base height
+//!     block 0x200, block 0x244, samples 17×17 × 16 bytes
+//! u32 large, u32 small             // texture counts
+//! small group: u32 w, u32 h, u32 format, the textures
+//! large group: u32 w, u32 h, u32 format, the textures
+//!     each texture's w×h palette indices, then each one's half size
+//! quadtree from here: 60-byte nodes
+//! ```
+//!
+//! A sample is surface (u8), error (u8), height (u16), then its normal as
+//! three f32s. A node is f32 base, f32 squash, i32 min, i32 max, u32 error,
+//! u32 level, u32, u32 x, u32 z (terrain units), u32 slot in its parent,
+//! u32 cell, i32 texture (−1 for none), u32, u32, u32 children offset
+//! (a table of 256, as in the second game). A leaf's height is
+//! `(h − base) × squash + base` height steps: the far hills reuse the
+//! track's cells flattened and turned over, as the second game's do.
+//! The 16 large textures each cover 4×4 leaves of the middle, the riding
+//! area; the small one is laid over the rest.
+//!
+//! The terrain is 1280 units across at 3 ft a unit, the riding area its
+//! middle 256 units (768 ft), centred on 1920 ft.
+//!
+//! The `.dat` beside it is the course: u32 count, then per point
+//! f32 x, f32 y (0), f32 z, f32 width (ft), u32 kind.
+
+use crate::reader::Reader;
+use crate::trn::{halve, PixelFormat, Terrain, Texture, Tile};
+use crate::{lzw, Error, Result};
+
+/// The first game's terrain version.
+pub const TRN_VERSION: u32 = 2;
+/// Feet per terrain unit across the ground.
+pub const GRID_FT: f32 = 3.0;
+
+const SAMPLES: usize = 17;
+const SAMPLE_BYTES: usize = 16;
+const NODE_BYTES: usize = 60;
+
+/// Whether `bytes` is a first-game terrain.
+pub fn is_trn(bytes: &[u8]) -> bool {
+    bytes.len() >= 8
+        && bytes.starts_with(crate::trn::MAGIC)
+        && bytes[4..8] == TRN_VERSION.to_le_bytes()
+}
+
+/// Reads a first-game `.trn`.
+pub fn parse_trn(bytes: &[u8]) -> Result<Terrain> {
+    if !is_trn(bytes) {
+        return Err(Error::BadMagic);
+    }
+    let mut r = Reader::new(bytes, 8);
+    let palette = if r.u32("palette flag")? != 0 {
+        read_palette(&mut r)?
+    } else {
+        None
+    };
+    let levels = r.u32("tree levels")?;
+    if !(2..=4).contains(&levels) {
+        return Err(Error::Corrupt("MM1 terrain tree depth out of range"));
+    }
+    let unit = r.f32("height unit")?;
+    if !(unit > 0.0 && unit < 1.0) {
+        return Err(Error::Corrupt("MM1 terrain height unit out of range"));
+    }
+    let count = r.u32("cell count")? as usize;
+    if count == 0 || count > 65_536 {
+        return Err(Error::Corrupt("MM1 terrain cell count out of range"));
+    }
+    r.take(count * 4, "cell offsets")?;
+    let mut cells = Vec::with_capacity(count);
+    for _ in 0..count {
+        block(&mut r, 0x200)?;
+        block(&mut r, 0x244)?;
+        cells.push(block(&mut r, SAMPLES * SAMPLES * SAMPLE_BYTES)?);
+    }
+
+    let large = r.u32("large texture count")? as usize;
+    let small = r.u32("small texture count")? as usize;
+    if large > 1024 || small > 1024 {
+        return Err(Error::Corrupt("MM1 terrain texture count out of range"));
+    }
+    let palette = palette.ok_or(Error::Corrupt("MM1 terrain has no palette"))?;
+    let small_tex = group(&mut r, small, &palette)?;
+    let large_tex = group(&mut r, large, &palette)?;
+    let root = r.pos;
+
+    let mut leaves = Vec::new();
+    walk(bytes, root, levels, &mut leaves)?;
+    let size = leaves
+        .iter()
+        .map(|l| l.x.max(l.z) as usize + SAMPLES)
+        .max()
+        .ok_or(Error::Corrupt("terrain has no leaves"))?;
+    if size > 8193 {
+        return Err(Error::Corrupt("MM1 terrain too large"));
+    }
+    let step = unit / GRID_FT;
+    let mut heights = vec![0.0; size * size];
+    let mut normals = vec![[0, 127, 0]; size * size];
+    let mut surfaces = vec![0u8; size * size];
+    // Textured leaves, by their 64-unit square.
+    let mut textured = std::collections::BTreeMap::new();
+    for leaf in &leaves {
+        let cell = cells
+            .get(leaf.cell as usize)
+            .ok_or(Error::Corrupt("leaf points past the cells"))?;
+        let k = leaf.squash;
+        for (i, s) in cell.chunks_exact(SAMPLE_BYTES).enumerate() {
+            let (x, z) = (leaf.x as usize + i % SAMPLES, leaf.z as usize + i / SAMPLES);
+            let raw = f32::from(u16::from_le_bytes([s[2], s[3]]));
+            let at = z * size + x;
+            heights[at] = ((raw - leaf.base) * k + leaf.base) * step;
+            surfaces[at] = s[0];
+            let f = |o: usize| f32::from_le_bytes([s[o], s[o + 1], s[o + 2], s[o + 3]]);
+            let n = [f(4) * k, f(8), f(12) * k];
+            let big = n.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            normals[at] = if big > 1e-6 && big.is_finite() {
+                let n = if n[1] < 0.0 { n.map(|v| -v) } else { n };
+                n.map(|v| (v * 127.0 / big).round().clamp(-127.0, 127.0) as i8)
+            } else {
+                [0, 127, 0]
+            };
+        }
+        if let Some(t) = leaf.texture.filter(|&t| (t as usize) < large_tex.len()) {
+            textured.insert((leaf.x / 64, leaf.z / 64), t);
+        }
+    }
+
+    let mut textures = large_tex;
+    let filler = (!small_tex.is_empty()).then(|| textures.len() as u16);
+    textures.extend(small_tex);
+    let mut tiles = Vec::new();
+    let span = (size - 1).div_ceil(64) as u32;
+    for z in 0..span {
+        for x in 0..span {
+            let texture = match textured.get(&(x, z)) {
+                Some(&t) => t,
+                None => match filler {
+                    Some(f) => f,
+                    None => continue,
+                },
+            };
+            tiles.push(Tile {
+                x: x * 64,
+                z: z * 64,
+                size: 64,
+                texture,
+            });
+        }
+    }
+    Ok(Terrain {
+        size,
+        heights,
+        normals,
+        surfaces,
+        scale: GRID_FT,
+        kind: 1,
+        textures,
+        tiles,
+    })
+}
+
+struct Leaf {
+    x: u32,
+    z: u32,
+    base: f32,
+    squash: f32,
+    cell: u32,
+    texture: Option<u16>,
+}
+
+fn walk(bytes: &[u8], at: usize, level: u32, out: &mut Vec<Leaf>) -> Result<()> {
+    if level == 0 || out.len() > 1 << 20 {
+        return Err(Error::Corrupt("MM1 terrain tree too deep"));
+    }
+    let mut r = Reader::new(bytes, at);
+    let w: Vec<u32> = (0..NODE_BYTES / 4)
+        .map(|_| r.u32("node"))
+        .collect::<Result<_>>()?;
+    let is_leaf = w[5] == 0;
+    if is_leaf {
+        out.push(Leaf {
+            base: f32::from_bits(w[0]),
+            squash: f32::from_bits(w[1]),
+            x: w[7],
+            z: w[8],
+            cell: w[10],
+            texture: (w[11] < 0x8000).then_some(w[11] as u16),
+        });
+        return Ok(());
+    }
+    if w[14] == 0 {
+        return Ok(());
+    }
+    let mut r = Reader::new(bytes, w[14] as usize);
+    let table = r.take(256 * 4, "node children")?;
+    for c in table.chunks_exact(4) {
+        let child = u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as usize;
+        if child != 0 {
+            walk(bytes, child, level - 1, out)?;
+        }
+    }
+    Ok(())
+}
+
+/// A cell block: packed size, size, then the bytes, LZW packed when
+/// the first is the smaller.
+fn block(r: &mut Reader, len: usize) -> Result<Vec<u8>> {
+    let packed = r.u32("block packed size")? as usize;
+    let unpacked = r.u32("block size")? as usize;
+    if packed < unpacked {
+        lzw::decompress(r.take(packed, "packed block")?, len)
+    } else if unpacked == len {
+        Ok(r.take(len, "block")?.to_vec())
+    } else {
+        Err(Error::Corrupt("block has an unexpected size"))
+    }
+}
+
+/// A group of same-sized palette textures: one header, every texture's
+/// full size, then every texture's half size (not needed).
+fn group(r: &mut Reader, count: usize, palette: &[u8]) -> Result<Vec<Texture>> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let w = r.u32("texture width")?;
+    let h = r.u32("texture height")?;
+    let format = r.u32("texture format")?;
+    if w != h || !w.is_power_of_two() || !(4..=1024).contains(&w) || format != 4 {
+        return Err(Error::Corrupt("unknown MM1 terrain texture layout"));
+    }
+    let n = (w * w) as usize;
+    // Every texture's full size first, then every one's half size.
+    let tops = r.take(n * count, "textures")?;
+    r.take(n / 4 * count, "texture halves")?;
+    let mut out = Vec::with_capacity(count);
+    for top in tops.chunks_exact(n) {
+        let mut levels = vec![top
+            .iter()
+            .map(|&c| {
+                let p = &palette[c as usize * 3..c as usize * 3 + 3];
+                u16::from(p[0] >> 3) << 11 | u16::from(p[1] >> 2) << 5 | u16::from(p[2] >> 3)
+            })
+            .collect::<Vec<u16>>()];
+        while levels.len() <= w.trailing_zeros() as usize {
+            let side = (w >> levels.len()) as usize;
+            levels.push(halve(levels.last().unwrap(), side, PixelFormat::Rgb565));
+        }
+        out.push(Texture {
+            size: w,
+            format: PixelFormat::Rgb565,
+            levels,
+        });
+    }
+    Ok(out)
+}
+
+/// The palette block, as the second game's early terrains keep it.
+fn read_palette(r: &mut Reader) -> Result<Option<Vec<u8>>> {
+    r.u32("palette start")?;
+    r.u32("palette colours")?;
+    let packed = r.u32("palette packing")? != 0;
+    let mut colours = None;
+    for len in [0x300usize, 0x8000, 0x10000] {
+        let raw = if packed {
+            let size = r.u32("palette block size")? as usize;
+            r.take(size, "palette block")?
+        } else {
+            r.take(len, "palette block")?
+        };
+        if len == 0x300 {
+            colours = if raw.len() == len {
+                Some(raw.to_vec())
+            } else {
+                lzw::decompress(raw, len).ok()
+            };
+        }
+    }
+    Ok(colours)
+}
+
+/// One point of a first-game course.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub x: f32,
+    pub z: f32,
+    /// The course's width here, in feet.
+    pub width: f32,
+    pub kind: u32,
+}
+
+/// Reads a `.dat` course.
+pub fn parse_dat(bytes: &[u8]) -> Result<Vec<Point>> {
+    let mut r = Reader::new(bytes, 0);
+    let n = r.u32("course points")? as usize;
+    if n < 2 || n > 4096 || bytes.len() != 4 + n * 20 {
+        return Err(Error::Corrupt("MM1 course has an odd size"));
+    }
+    (0..n)
+        .map(|_| {
+            let x = r.f32("x")?;
+            r.f32("y")?;
+            let z = r.f32("z")?;
+            let width = r.f32("width")?;
+            let kind = r.u32("kind")?;
+            Ok(Point { x, z, width, kind })
+        })
+        .collect()
+}
+
+/// The sky a first-game track gets: its own cubes are in the first game's
+/// files, in a layout of their own, so it borrows Voodoo Basin's.
+pub const SKY: &str = "Terra18.cub";
+/// Half the width the course is ridden to: the first game's track pieces
+/// are about 14 units (42 ft) across; the second game's Nationals' courses
+/// run about 28 ft either side of the middle.
+pub const HALF_WIDTH: f32 = 24.0;
+
+/// What kind of event a first-game track is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Laps round its `.dat` course: a National.
+    Laps,
+    /// Gates from its `.wpt` (the same layout as the second game's): a Baja.
+    Gates,
+    /// No course: a Stunt Quarry.
+    Stunt,
+}
+
+impl Kind {
+    /// The second game's event folder for it, under `TERAFORM`.
+    pub fn folder(self) -> &'static str {
+        match self {
+            Kind::Laps => "NATIONAL",
+            Kind::Gates => "BAJA",
+            Kind::Stunt => "QUARRIES",
+        }
+    }
+
+    fn event(self) -> &'static str {
+        match self {
+            Kind::Laps => "National",
+            Kind::Gates => "Baja",
+            Kind::Stunt => "Quarry",
+        }
+    }
+}
+
+/// A first-game track as a second-game `.ENV` archive: its own terrain
+/// unchanged, its scene with the second game's names, and its course:
+/// for laps a `.tdf` made from the `.dat` (`course`), for gates its
+/// `.wpt` as it is. `preview` is the menu picture. `stem` names the
+/// files inside, as the second game's tracks do.
+pub fn env(stem: &str, kind: Kind, scene: &str, trn: &[u8], course_file: Option<&[u8]>, preview: Option<&[u8]>) -> Result<Vec<u8>> {
+    if !is_trn(trn) {
+        return Err(Error::BadMagic);
+    }
+    let scn = scene_text(stem, kind, scene);
+    let mut files: Vec<(String, Vec<u8>)> = vec![(format!("{stem}.scn"), scn.into_bytes()), (format!("{stem}.trn"), trn.to_vec())];
+    match kind {
+        Kind::Laps => {
+            let points = parse_dat(course_file.ok_or(Error::Corrupt("MM1 lap track has no course"))?)?;
+            let terrain = parse_trn(trn)?;
+            let points = from_start(&points, |x, z| ground(&terrain, x, z));
+            files.push((format!("{stem}.tdf"), course(&points)));
+            if let Some(p) = preview {
+                files.push((format!("{stem}.tga"), p.to_vec()));
+            }
+        }
+        Kind::Gates => {
+            let wpt = course_file.ok_or(Error::Corrupt("MM1 waypoint track has no .wpt"))?;
+            if !String::from_utf8_lossy(wpt).to_ascii_lowercase().contains("numwaypoints") {
+                return Err(Error::Corrupt("MM1 .wpt has no waypoints"));
+            }
+            files.push((format!("{stem}01.wpt"), wpt.to_vec()));
+            if let Some(p) = preview {
+                files.push((format!("{stem}01.tga"), p.to_vec()));
+            }
+        }
+        Kind::Stunt => {
+            if let Some(p) = preview {
+                files.push((format!("{stem}.tga"), p.to_vec()));
+            }
+        }
+    }
+    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+    Ok(crate::rs2::build(&refs))
+}
+
+/// The `.wpt` a scene names (`WaypointFile`), if any.
+pub fn waypoint_file(scene: &str) -> Option<String> {
+    let ini = crate::scn::Ini::parse(scene);
+    let name = ini.section("Environment")?.get("WaypointFile")?.trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// The ground's height in feet at `x`, `z` (feet), from the nearest sample.
+fn ground(t: &Terrain, x: f32, z: f32) -> f32 {
+    let at = |v: f32| ((v / t.scale).round().max(0.0) as usize).min(t.size - 1);
+    t.height(at(x), at(z)) * t.scale
+}
+
+/// The course turned to start where the riders can line up: the first
+/// game's first point can be on a jump (its own start gate stands where
+/// its files don't say), so the start is the point nearest the first,
+/// going back, with level ground for 60 ft before it and 30 ft after.
+fn from_start(points: &[Point], height: impl Fn(f32, f32) -> f32) -> Vec<Point> {
+    let n = points.len();
+    let at = |i: usize, t: f32| {
+        let (a, b) = (points[i % n], points[(i + 1) % n]);
+        (a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)
+    };
+    let seg = |i: usize| {
+        let (a, b) = (points[i % n], points[(i + 1) % n]);
+        ((b.x - a.x).powi(2) + (b.z - a.z).powi(2)).sqrt().max(1e-3)
+    };
+    // Heights every 5 ft from `back` ft before point `i` to `ahead` after.
+    let rough = |i: usize| {
+        let h0 = height(points[i].x, points[i].z);
+        let mut worst = 0.0f32;
+        let mut walk = |dir: isize, reach: f32| {
+            let (mut k, mut left) = (i, reach);
+            while left > 0.0 {
+                let j = if dir > 0 { k } else { (k + n - 1) % n };
+                let len = seg(j);
+                let mut d = 5.0;
+                while d <= len && d <= left {
+                    let t = if dir > 0 { d / len } else { 1.0 - d / len };
+                    let (x, z) = at(j, t);
+                    worst = worst.max((height(x, z) - h0).abs());
+                    d += 5.0;
+                }
+                left -= len;
+                k = if dir > 0 { (k + 1) % n } else { j };
+            }
+        };
+        walk(-1, 60.0);
+        walk(1, 30.0);
+        worst
+    };
+    let best = (0..n)
+        .map(|back| (n - back) % n)
+        .map(|i| (i, rough(i)))
+        .enumerate()
+        .min_by(|(ka, (_, ra)), (kb, (_, rb))| {
+            (ra + *ka as f32 * 0.05).total_cmp(&(rb + *kb as f32 * 0.05))
+        })
+        .map_or(0, |(_, (i, _))| i);
+    (0..n).map(|k| points[(best + k) % n]).collect()
+}
+
+/// The scene's name (`SceneName`), or `None`.
+pub fn scene_name(scene: &str) -> Option<String> {
+    let ini = crate::scn::Ini::parse(scene);
+    let name = ini
+        .section("SceneInfo")?
+        .get("SceneName")?
+        .trim()
+        .trim_matches('"')
+        .to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// The terrain file a scene names (`TerrainFile`).
+pub fn terrain_file(scene: &str) -> Option<String> {
+    let ini = crate::scn::Ini::parse(scene);
+    let name = ini
+        .section("Environment")?
+        .get("TerrainFile")?
+        .trim()
+        .to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// The first game's scene, line by line, with what the second game reads
+/// differently: the files by `stem`, the event, a sky of the second
+/// game's, the particle sheet without its folder, and the sun as a
+/// directional light (the first game's is a point at infinity).
+fn scene_text(stem: &str, kind: Kind, scene: &str) -> String {
+    let mut out = String::new();
+    let name = scene_name(scene).unwrap_or_else(|| stem.to_string());
+    for line in scene.lines() {
+        let key = line.split('=').next().unwrap_or("").trim();
+        let value = line.split_once('=').map_or("", |(_, v)| v.trim());
+        let line = match key.to_ascii_lowercase().as_str() {
+            "terrainfile" => format!("TerrainFile={stem}.trn"),
+            "cubefile" => format!("CubeFile={SKY}"),
+            "particletexturemapname" => {
+                let file = value.rsplit(['\\', '/']).next().unwrap_or(value);
+                format!("ParticleTextureMapName={file}")
+            }
+            "type" if value.eq_ignore_ascii_case("ObjectPoint") => "Type=Directional".to_string(),
+            "scenename" => format!("SceneName={}", value.trim_matches('"')),
+            // The course goes by the second game's names; a stunt has none.
+            "waypointfile" => "WaypointFile=".to_string(),
+            "eventtype" => continue,
+            _ => line.to_string(),
+        };
+        out.push_str(&line);
+        out.push_str("\r\n");
+        if key.eq_ignore_ascii_case("[SceneInfo]") {
+            out.push_str(&format!("EventType={}\r\n", kind.event()));
+            if kind == Kind::Gates {
+                out.push_str(&format!("NumberOfWaypointRaces=1\r\nWaypointRaceName1={name}\r\n"));
+            }
+        }
+    }
+    out
+}
+
+/// A lap course through the points, in the second game's `.tdf` tags:
+/// one node of cross-sections round the loop and back to the first, the
+/// start at the first point and the finish 7 ft behind it.
+fn course(points: &[Point]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let tag = |out: &mut Vec<u8>, t: u8| out.push(t);
+    let f = |out: &mut Vec<u8>, v: f32| out.extend_from_slice(&v.to_le_bytes());
+    let u = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
+    let n = points.len();
+    let p = |i: usize| {
+        let q = points[i % n];
+        [q.x, q.z]
+    };
+    // Along the course at point `i`, level and of unit length.
+    let along = |i: usize| {
+        let (a, b) = (p(i + n - 1), p(i + 1));
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let l = (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-3);
+        [d[0] / l, d[1] / l]
+    };
+    let length: f32 = (0..n)
+        .map(|i| {
+            let (a, b) = (p(i), p(i + 1));
+            ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+        })
+        .sum();
+    tag(&mut out, 1);
+    u(&mut out, 1);
+    for (t, v) in [(2, 0.0), (3, 0.0), (4, 1.0)] {
+        tag(&mut out, t);
+        f(&mut out, v);
+    }
+    tag(&mut out, 5);
+    u(&mut out, 0);
+    tag(&mut out, 6);
+    u(&mut out, 1);
+    tag(&mut out, 7);
+    f(&mut out, length);
+    for i in 0..=n {
+        let (c, d) = (p(i), along(i));
+        // The second game's first edge is on the right going round.
+        let side = [d[1], -d[0]];
+        tag(&mut out, 8);
+        for (t, k) in [(9, 0.0), (10, HALF_WIDTH), (11, -HALF_WIDTH)] {
+            tag(&mut out, t);
+            for v in [c[0] + side[0] * k, 0.0, c[1] + side[1] * k] {
+                f(&mut out, v);
+            }
+        }
+    }
+    tag(&mut out, 13);
+    u(&mut out, 1);
+    tag(&mut out, 14);
+    u(&mut out, 0);
+    u(&mut out, 0);
+    let (c, d) = (p(0), {
+        let (a, b) = (p(0), p(1));
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let l = (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-3);
+        [d[0] / l, d[1] / l]
+    });
+    let across = [-d[1] * HALF_WIDTH, d[0] * HALF_WIDTH];
+    for (t, back) in [(15u8, 0.0f32), (16, 7.0)] {
+        tag(&mut out, t);
+        for v in [
+            c[0] - d[0] * back,
+            0.0,
+            c[1] - d[1] * back,
+            d[0],
+            0.0,
+            d[1],
+            across[0],
+            0.0,
+            across[1],
+            HALF_WIDTH * 2.0,
+        ] {
+            f(&mut out, v);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dat(points: &[[f32; 2]]) -> Vec<u8> {
+        let mut b = (points.len() as u32).to_le_bytes().to_vec();
+        for p in points {
+            for v in [p[0], 0.0, p[1], 68.4] {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+            b.extend_from_slice(&0u32.to_le_bytes());
+        }
+        b
+    }
+
+    #[test]
+    fn course_reads_back_as_a_lap() {
+        let square = [
+            [1800.0, 1800.0],
+            [2000.0, 1800.0],
+            [2000.0, 2000.0],
+            [1800.0, 2000.0],
+        ];
+        let pts = parse_dat(&dat(&square)).unwrap();
+        assert_eq!(pts.len(), 4);
+        let def = crate::tdf::parse(&course(&pts)).unwrap();
+        assert_eq!(def.nodes.len(), 1);
+        assert_eq!(def.nodes[0].sections.len(), 5);
+        let s = &def.nodes[0].sections[1];
+        assert_eq!(s.center, [2000.0, 0.0, 1800.0]);
+        let start = def.start.unwrap();
+        assert_eq!(start.position, [1800.0, 0.0, 1800.0]);
+        assert_eq!(start.direction, [1.0, 0.0, 0.0]);
+        assert!(def.finish.unwrap().position[0] < 1800.0);
+    }
+
+    #[test]
+    fn start_on_level_ground() {
+        let pts: Vec<Point> = (0..8)
+            .map(|i| Point {
+                x: i as f32 * 50.0,
+                z: 0.0,
+                width: 0.0,
+                kind: 0,
+            })
+            .collect();
+        // A jump round the first point: the start moves back to level ground.
+        let h = |x: f32, _z: f32| if x < 40.0 || x > 340.0 { 10.0 } else { 0.0 };
+        let turned = from_start(&pts, h);
+        assert_eq!(turned.len(), 8);
+        assert_ne!(turned[0].x, 0.0);
+        assert!(
+            turned[0].x >= 150.0 && turned[0].x <= 300.0,
+            "{}",
+            turned[0].x
+        );
+        // All level: it stays.
+        assert_eq!(from_start(&pts, |_, _| 0.0)[0].x, 0.0);
+    }
+
+    #[test]
+    fn scene_gets_second_game_names() {
+        let scn = "[SceneInfo]\r\nSceneName=Pit Peeve\r\n[Environment]\r\nTerrainFile=Nation09x.trn\r\nCubeFile=day12.cub\r\nParticleTextureMapName=particles\\Track15P.tga\r\n[Light2]\r\nType=ObjectPoint\r\n";
+        let out = scene_text("MM1_NATION09X", Kind::Laps, scn);
+        assert!(out.contains("TerrainFile=MM1_NATION09X.trn"));
+        assert!(out.contains("EventType=National"));
+        assert!(out.contains(&format!("CubeFile={SKY}")));
+        assert!(out.contains("ParticleTextureMapName=Track15P.tga"));
+        assert!(out.contains("Type=Directional"));
+        assert_eq!(scene_name(scn).as_deref(), Some("Pit Peeve"));
+        assert_eq!(terrain_file(scn).as_deref(), Some("Nation09x.trn"));
+    }
+
+    #[test]
+    fn gate_scene_names_its_race() {
+        let scn = "[SceneInfo]\r\nSceneName=Arizona Waypoint #1\r\n[Environment]\r\nTerrainFile=Baja00.trn\r\nWaypointFile=Q00_B01.wpt\r\n";
+        assert_eq!(waypoint_file(scn).as_deref(), Some("Q00_B01.wpt"));
+        let out = scene_text("MM1_Q00_B01", Kind::Gates, scn);
+        assert!(out.contains("EventType=Baja"));
+        assert!(out.contains("WaypointRaceName1=Arizona Waypoint #1"));
+        assert!(out.contains("WaypointFile=\r\n"));
+        assert!(scene_text("X", Kind::Stunt, scn).contains("EventType=Quarry"));
+    }
+
+    #[test]
+    fn not_a_first_game_terrain() {
+        assert!(!is_trn(b"TRN\0\x05\0\0\0"));
+        assert!(parse_trn(b"TRN\0\x02\0\0\0").is_err());
+    }
+}

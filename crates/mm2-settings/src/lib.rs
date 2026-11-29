@@ -560,6 +560,10 @@ pub struct More {
     /// own (`--intro-video=PATH`). In a browser the page keeps the file
     /// and passes `browser`.
     pub intro_video: String,
+    /// The player's own Motocross Madness (1998) folder, or add-on
+    /// tracks for it: its outdoor tracks are listed with the Nationals
+    /// (`--mm1-folder=`). Empty, the first game's tracks aren't used.
+    pub mm1_folder: String,
 }
 
 /// Gyro steering's widest full-lock tilt, degrees.
@@ -604,6 +608,7 @@ impl Default for More {
             demo_tracks: false,
             free_tracks: false,
             intro_video: String::new(),
+            mm1_folder: String::new(),
         }
     }
 }
@@ -656,6 +661,7 @@ impl More {
             "demo_tracks" => self.demo_tracks = yes,
             "free_tracks" => self.free_tracks = yes,
             "intro_video" => self.intro_video = v.trim().to_string(),
+            "mm1_folder" => self.mm1_folder = v.trim().to_string(),
             _ => return false,
         }
         true
@@ -664,7 +670,7 @@ impl More {
     fn text(&self) -> String {
         let b = |v: bool| if v { "1" } else { "0" };
         format!(
-            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nintro_video={}\n",
+            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nintro_video={}\nmm1_folder={}\n",
             b(self.own_skins),
             b(self.all_gear),
             b(self.track_filter),
@@ -695,6 +701,7 @@ impl More {
             b(self.demo_tracks),
             b(self.free_tracks),
             self.intro_video,
+            self.mm1_folder,
         )
     }
 
@@ -746,6 +753,9 @@ impl More {
         if !self.intro_video.is_empty() {
             a.push(format!("--intro-video={}", self.intro_video));
         }
+        if !self.mm1_folder.is_empty() {
+            a.push(format!("--mm1-folder={}", self.mm1_folder));
+        }
         if self.leaderboard_url != LEADERBOARD_URL {
             // Empty: kept on this computer only.
             a.push(format!("--leaderboard-url={}", if self.leaderboard_url.is_empty() { "none" } else { &self.leaderboard_url }));
@@ -792,6 +802,7 @@ impl More {
             ("--gate-riders", "riders"),
             ("--leaderboard-url", "leaderboard_url"),
             ("--intro-video", "intro_video"),
+            ("--mm1-folder", "mm1_folder"),
         ] {
             if let Some(v) = value(flag) {
                 m.read(key, v);
@@ -1496,6 +1507,7 @@ mod tests {
             demo_tracks: true,
             free_tracks: true,
             intro_video: "/videos/My intro (4K).mp4".into(),
+            mm1_folder: "/games/Motocross Madness".into(),
         };
         s.free_graphics = true;
         s.freepack = Some("/packs/free".into());

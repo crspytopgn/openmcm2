@@ -1,0 +1,206 @@
+//! The first Motocross Madness's outdoor tracks (an extra, off unless the
+//! player names their own MM1 folder, `--mm1-folder`). Each track there
+//! (a `.scn` beside its version 2 `.trn`, as the game's `teraform`
+//! folders and the add-on track packs have them) is listed with the
+//! second game's events, `MM1_<NAME>.ENV`, put together the first time
+//! it is listed (`mm2_formats::mm1::env`): its own ground, scene and
+//! course. Nationals ride the `.dat` course, the waypoint races (its
+//! Baja) their `.wpt`, and the quarries are Stunt Quarries. The season
+//! and canyon tracks keep their course as track pieces, not read yet.
+//! The player's files stay where they are and are never sent anywhere.
+
+use mm2_formats::mm1::{self, Kind};
+use std::path::{Path, PathBuf};
+
+/// The making of the tracks: a newer one remakes those made before it.
+const MADE: &str = "mm1-2";
+/// How deep under the folder tracks are looked for.
+const DEPTH: usize = 5;
+
+/// The player's MM1 folder, when the extra is on.
+fn folder() -> Option<PathBuf> {
+    let f = &crate::tweaks::more().mm1_folder;
+    (!f.is_empty()).then(|| PathBuf::from(f)).filter(|p| crate::fs::is_dir(p))
+}
+
+/// Whether the extra is on.
+pub fn on() -> bool {
+    folder().is_some()
+}
+
+/// One first-game track found in the player's folder.
+struct Source {
+    scene: PathBuf,
+    terrain: PathBuf,
+    /// Its `.dat` (laps) or `.wpt` (gates).
+    course: Option<PathBuf>,
+    kind: Kind,
+    /// The scene's file name without its extension, upper case.
+    stem: String,
+}
+
+/// The file beside a made track saying which making it is.
+fn marker(path: &Path) -> PathBuf {
+    path.with_extension("mm1")
+}
+
+/// A name in `dir` matching `name` in any case.
+fn find_in(dir: &Path, name: &str) -> Option<PathBuf> {
+    let exact = dir.join(name);
+    if crate::fs::is_file(&exact) {
+        return Some(exact);
+    }
+    crate::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name)))
+}
+
+/// The file name a scene gives, without any folder.
+fn bare(name: &str) -> &str {
+    name.rsplit(['\\', '/']).next().unwrap_or(name)
+}
+
+fn source(dir: &Path, scene: &Path) -> Option<Source> {
+    let text = crate::fs::read(scene).ok().map(|b| String::from_utf8_lossy(&b).into_owned())?;
+    let terrain = find_in(dir, bare(&mm1::terrain_file(&text)?))?;
+    // Only the first game's terrains: a second-game track left in the
+    // folder is not one of these.
+    let head = crate::fs::read(&terrain).ok()?;
+    if !mm1::is_trn(head.get(..8)?) {
+        return None;
+    }
+    let stem = scene.file_stem()?.to_string_lossy().to_ascii_uppercase();
+    let in_folder = |name: &str| dir.file_name().is_some_and(|d| d.eq_ignore_ascii_case(name));
+    // Gates from the `.wpt` the scene names, or one by its own name.
+    let wpt = match mm1::waypoint_file(&text) {
+        Some(w) => Some(find_in(dir, bare(&w))?),
+        None => find_in(dir, &format!("{stem}.wpt")),
+    };
+    let (kind, course) = if let Some(wpt) = wpt {
+        (Kind::Gates, Some(wpt))
+    } else if in_folder("quarries") {
+        (Kind::Stunt, None)
+    } else {
+        // A lap course, when its `.dat` is one (the season's and the
+        // canyons' hold track pieces instead).
+        let dat = find_in(dir, &format!("{stem}.dat"))?;
+        mm1::parse_dat(&crate::fs::read(&dat).ok()?).ok()?;
+        (Kind::Laps, Some(dat))
+    };
+    Some(Source { scene: scene.to_path_buf(), terrain, course, kind, stem })
+}
+
+fn scan(dir: &Path, depth: usize, out: &mut Vec<Source>) {
+    let Ok(entries) = crate::fs::read_dir(dir) else { return };
+    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    paths.sort();
+    for p in paths {
+        if crate::fs::is_dir(&p) {
+            if depth > 0 {
+                scan(&p, depth - 1, out);
+            }
+            continue;
+        }
+        if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("scn")) {
+            continue;
+        }
+        let Some(s) = source(dir, &p) else { continue };
+        // The same track twice (the game's own and an add-on pack's copy,
+        // or two packs): the first found.
+        if out.iter().any(|o| o.stem == s.stem) {
+            continue;
+        }
+        out.push(s);
+    }
+}
+
+fn sources() -> Vec<Source> {
+    let mut out = Vec::new();
+    if let Some(dir) = folder() {
+        scan(&dir, DEPTH, &mut out);
+    }
+    out
+}
+
+/// What a first-game track is called in the event list.
+fn shown(scene: &str, stem: &str) -> String {
+    format!("{} (MM1)", mm1::scene_name(scene).unwrap_or_else(|| stem.to_string()))
+}
+
+/// The made track's stem: the first game's name, marked as its.
+fn file_stem(stem: &str) -> String {
+    format!("MM1_{stem}")
+}
+
+/// Makes `path` from `s` unless it is there from this making.
+fn make(s: &Source, path: &Path) -> Result<(), String> {
+    if crate::fs::is_file(path) && crate::fs::read(marker(path)).is_ok_and(|m| m == MADE.as_bytes()) {
+        return Ok(());
+    }
+    let read = |p: &Path| crate::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
+    let scene = String::from_utf8_lossy(&read(&s.scene)?).into_owned();
+    let dir = s.scene.parent().unwrap_or(Path::new("."));
+    let preview = find_in(dir, &format!("{}.tga", s.stem)).and_then(|p| crate::fs::read(p).ok());
+    let course = s.course.as_deref().map(read).transpose()?;
+    let env = mm1::env(&file_stem(&s.stem), s.kind, &scene, &read(&s.terrain)?, course.as_deref(), preview.as_deref())
+        .map_err(|e| format!("{}: {e}", s.scene.display()))?;
+    if let Some(dir) = path.parent() {
+        let _ = crate::fs::create_dir_all(dir);
+    }
+    crate::fs::write(path, &env).map_err(|e| format!("{}: {e}", path.display()))?;
+    let _ = crate::fs::write(marker(path), MADE.as_bytes());
+    Ok(())
+}
+
+/// The first game's tracks for an event folder (`<game>/TERAFORM/NATIONAL`,
+/// `BAJA` or `QUARRIES`), made into it as needed: each one's path and name.
+pub fn listed(folder: &Path) -> Vec<(PathBuf, String)> {
+    let Some(event) = folder.file_name().map(|n| n.to_string_lossy().to_ascii_uppercase()) else { return Vec::new() };
+    if !on() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for s in sources().into_iter().filter(|s| s.kind.folder() == event) {
+        let path = folder.join(format!("{}.ENV", file_stem(&s.stem)));
+        if let Err(e) = make(&s, &path) {
+            eprintln!("MM1 track {}: {e}", s.stem);
+            continue;
+        }
+        let scene = crate::fs::read(&s.scene).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        out.push((path, shown(&scene, &s.stem)));
+    }
+    out
+}
+
+/// Whether `path` is one of these (made by this extra).
+pub fn is_made(path: &Path) -> bool {
+    crate::fs::is_file(marker(path))
+}
+
+/// Makes the track `path` names if it isn't there (removed since it was
+/// listed); anything else is left alone.
+pub fn ensure(path: &Path) -> Result<(), String> {
+    if crate::fs::is_file(path) {
+        return Ok(());
+    }
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_ascii_uppercase()).unwrap_or_default();
+    let Some(name) = stem.strip_prefix("MM1_") else { return Ok(()) };
+    match sources().into_iter().find(|s| s.stem == name) {
+        Some(s) => make(&s, path),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        assert_eq!(file_stem("NATION09X"), "MM1_NATION09X");
+        assert_eq!(shown("[SceneInfo]\nSceneName=Pit Peeve\n", "NATION09X"), "Pit Peeve (MM1)");
+        assert_eq!(shown("", "NATION09X"), "NATION09X (MM1)");
+        assert_eq!(bare("particles\\Track15P.tga"), "Track15P.tga");
+    }
+}

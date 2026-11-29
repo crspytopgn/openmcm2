@@ -2072,6 +2072,7 @@ impl Launcher {
             tile(ui, &mut s.more.drive_vehicles, "Drive the scenery", "In Practice and free roam, press V (or the pad's D-pad down) next to one of a track's cars, trucks or trains to get in and drive it, or press V anywhere to jump into the nearest plane, helicopter or blimp in the sky and fly it. Each one has its own springs, weight, power and grip. Each one sounds like what it is, and your bike goes quiet meanwhile. V again puts you back on your bike beside it. The Enduro tracks (Airfield, Farm, Open Pit, Ski Lodge, Trailer) have the most, and the free tracks get a car park by the start and planes, a helicopter, a blimp and a UFO out on open ground.");
             tile(ui, &mut s.more.free_tracks, "Our own free tracks", "The tracks we made for the Free Pack, in the single race and multiplayer track lists. Off, they only show for an event that has no other track, so add player-made tracks (the starter set on the Tracks page) to ride those instead. The Pro Circuit with the Free Pack and races hosted on one of them work either way.");
             tile(ui, &mut s.more.demo_tracks, "Rebuilt demo tracks", "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included.");
+            mm1_folder(ui, &mut s.more.mm1_folder);
             slider(ui, "Riders on the gate", "Up to 30 riders in a single race. 0 is the original game's count.", &mut s.more.riders, 0..=mm2_settings::RIDERS_MOST, 1.0, "");
             ui.label(look::weak("Extra art for added tracks goes in the game's RES/ADDONS folder; it never replaces the game's own."));
         });
@@ -3577,6 +3578,25 @@ mod shots {
 const ABOUT_INTRO: &str = "Plays a video of your own in place of the original intro movie when the game starts, for example a remastered copy of the intro that you have. Pick an MP4 file with H.264 video (the most common kind, which most video tools save). It stays on your computer and is never uploaded or shared. A click or a key skips it, as with the original, and the game's own Intro Movie option still turns the intro off. If the file can't be played, the original intro plays instead (or none with the free version). A 4K video needs a fast computer: if yours can't keep up, it skips frames to stay in time with the sound, and a 1440p or 1080p copy plays more smoothly. Off unless you pick one.";
 
 /// The Extras' "Your own intro video": a file picked, or none.
+const ABOUT_MM1: &str = "Off unless you pick a folder. Point this at your own Motocross Madness (the first game, 1998) folder, or a folder of its add-on tracks (unzipped). Its outdoor tracks then show with the Nationals, their names ending in (MM1): the first game's own ground, textures and course, ridden on MM2's bikes. Your files stay where they are and nothing is downloaded or sent anywhere. The first game's skies are its own format, so these tracks borrow Voodoo Basin's, and the start line is put on the first level stretch of the course. Supercross tracks from the first game's editor aren't read yet.";
+
+fn mm1_folder(ui: &mut egui::Ui, path: &mut String) {
+    use look::icon;
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Motocross Madness 1 tracks").family(look::bold_family())).on_hover_text(ABOUT_MM1);
+        if ui.button(look::with(icon::ICON_FOLDER_OPEN, "Choose folder…")).on_hover_text(ABOUT_MM1).clicked() {
+            if let Some(d) = rfd::FileDialog::new().set_title("Your Motocross Madness (1998) folder, or its add-on tracks").pick_folder() {
+                *path = d.display().to_string();
+            }
+        }
+        if !path.is_empty() && ui.button("Remove").on_hover_text("Takes the first game's tracks off the lists again. Your MM1 files are left where they are.").clicked() {
+            path.clear();
+        }
+    });
+    let shown = if path.is_empty() { "None: off, as in the original.".to_string() } else { path.clone() };
+    ui.add(egui::Label::new(look::weak(shown)).truncate()).on_hover_text(ABOUT_MM1);
+}
+
 fn intro_video(ui: &mut egui::Ui, path: &mut String) {
     use look::icon;
     ui.horizontal(|ui| {

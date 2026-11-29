@@ -2467,6 +2467,10 @@ pub fn list_tracks(folder: &Path, event: EventKind) -> Vec<TrackEntry> {
     // (an extra); once built, still listed only as that.
     let rebuilt = crate::demo_tracks::listed(folder);
     files.retain(|p| !crate::fs::is_file(&p.with_extension("rebuilt")));
+    // The first game's tracks (an extra): listed only as that, and not
+    // at all with the extra off.
+    let mm1 = crate::mm1_tracks::listed(folder);
+    files.retain(|p| !crate::mm1_tracks::is_made(p));
     let mut extra: Vec<TrackEntry> = rebuilt
         .iter()
         .flat_map(|t| {
@@ -2480,6 +2484,10 @@ pub fn list_tracks(folder: &Path, event: EventKind) -> Vec<TrackEntry> {
         })
         .collect();
     extra.extend(free.iter().flat_map(|(path, def)| free_entries(path, def, event)));
+    extra.extend(mm1.into_iter().map(|(path, name)| {
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+        TrackEntry { path, course: 0, name, preview: format!("{stem}.tga") }
+    }));
     for path in files {
         let Ok(bytes) = crate::read_archive(&path) else {
             continue;

@@ -20,6 +20,7 @@ pub mod font;
 pub mod glb;
 pub mod hires;
 pub mod lzw;
+pub mod mm1;
 pub mod ogg;
 pub mod pe;
 mod reader;
