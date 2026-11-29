@@ -35,11 +35,7 @@ fn entry(dir: &Path, name: &str) -> Option<PathBuf> {
 fn sbike() -> Option<&'static Path> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| {
-        let f = &crate::tweaks::more().mm1_folder;
-        if f.is_empty() {
-            return None;
-        }
-        let dir = entry(Path::new(f), "sbike")?;
+        let dir = entry(&crate::mm1_tracks::folder()?, "sbike")?;
         (entry(&dir, "bike.slt").is_some() && entry(&dir, "rider.slt").is_some()).then_some(dir)
     })
     .as_deref()
@@ -86,18 +82,23 @@ fn paint_name(colour: &str, paint: &str) -> String {
 }
 
 /// The bikes (`false`) or outfits (`true`): each one's name in the lists
-/// and its paint. A colour set's paints are numbered in their order.
+/// and its paint. The first game named none: its menus showed twelve
+/// pictures of each, numbered by their files (`bike01` to `bike12`,
+/// spread over the colour sets), and they go by those numbers here, in
+/// that order ("MM1 Bike 4").
 fn listed(rider: bool) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for (colour, name) in colour_sets() {
+    let kind = if rider { "rider" } else { "bike" };
+    let mut out: Vec<(u32, String, String)> = Vec::new();
+    for (colour, _) in colour_sets() {
         let Some(set) = decoded(colour) else { continue };
-        let mut names: Vec<&String> = set.keys().filter(|k| k.starts_with(if rider { "rider" } else { "bike" })).collect();
-        names.sort();
-        for (i, n) in names.into_iter().enumerate() {
-            out.push((format!("{MAKER} {name} {}", i + 1), paint_name(colour, n)));
+        for n in set.keys() {
+            let Some(number) = n.strip_prefix(kind).and_then(|d| d.parse::<u32>().ok()) else { continue };
+            let shown = if rider { "Rider" } else { "Bike" };
+            out.push((number, format!("{MAKER} {shown} {number}"), paint_name(colour, n)));
         }
     }
-    out
+    out.sort();
+    out.into_iter().map(|(_, name, paint)| (name, paint)).collect()
 }
 
 /// Whether the first game's bike and rider are there to ride.

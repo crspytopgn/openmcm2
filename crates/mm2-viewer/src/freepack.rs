@@ -64,6 +64,11 @@ pub fn set_game(game: &std::path::Path) {
     let _ = GAME.set(game.to_path_buf());
 }
 
+/// The game's folder, when it was noted.
+pub fn game() -> Option<&'static std::path::Path> {
+    GAME.get().map(PathBuf::as_path)
+}
+
 /// The game's own `RES` folder, for the bikes, riders, their numbers and
 /// sounds on every track, the pack's free tracks too: unless the free
 /// graphics were picked, the original's (or the demo's) win, and the pack

@@ -18,10 +18,50 @@ const MADE: &str = "mm1-4";
 /// How deep under the folder tracks are looked for.
 const DEPTH: usize = 5;
 
-/// The player's MM1 folder, when the extra is on.
-fn folder() -> Option<PathBuf> {
+/// The player's MM1 folder: the one they picked, or else one found
+/// beside the game (`found`).
+pub fn folder() -> Option<PathBuf> {
     let f = &crate::tweaks::more().mm1_folder;
-    (!f.is_empty()).then(|| PathBuf::from(f)).filter(|p| crate::fs::is_dir(p))
+    if !f.is_empty() {
+        return Some(PathBuf::from(f)).filter(|p| crate::fs::is_dir(p));
+    }
+    static FOUND: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    FOUND.get_or_init(|| found(crate::freepack::game())).clone()
+}
+
+/// Where a first-game install is looked for when none was picked.
+const INSTALLS: [&str; 4] = [
+    "C:\\Program Files (x86)\\Microsoft Games\\Motocross Madness",
+    "C:\\Program Files\\Microsoft Games\\Motocross Madness",
+    "C:\\Program Files (x86)\\Motocross Madness",
+    "C:\\Program Files\\Motocross Madness",
+];
+
+/// Whether `dir` is a first-game install: its bike folder or its game.
+fn is_mm1(dir: &Path) -> bool {
+    find_in(dir, "mcm.exe").is_some() || crate::fs::is_dir(&dir.join("sbike")) || crate::fs::is_dir(&dir.join("SBIKE"))
+}
+
+/// A first-game install found by itself: in the game's folder or beside
+/// it (the folders in it and in the one it is in), or where Windows
+/// installs it.
+fn found(game: Option<&Path>) -> Option<PathBuf> {
+    let mut places: Vec<PathBuf> = Vec::new();
+    if let Some(game) = game {
+        for dir in [Some(game), game.parent()].into_iter().flatten() {
+            if let Ok(entries) = crate::fs::read_dir(dir) {
+                let mut subs: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| crate::fs::is_dir(p)).collect();
+                subs.sort();
+                places.extend(subs);
+            }
+        }
+    }
+    places.extend(INSTALLS.iter().map(PathBuf::from));
+    let hit = places.into_iter().find(|p| is_mm1(p));
+    if let Some(p) = &hit {
+        eprintln!("Motocross Madness (1998) found at {}", p.display());
+    }
+    hit
 }
 
 /// Whether the extra is on.
@@ -200,6 +240,18 @@ pub fn ensure(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn found_beside_the_game() {
+        let root = std::env::temp_dir().join(format!("mm1-found-{}", std::process::id()));
+        let game = root.join("MM2");
+        std::fs::create_dir_all(game.join("TERAFORM")).unwrap();
+        std::fs::create_dir_all(root.join("Motocross Madness").join("sbike")).unwrap();
+        assert_eq!(found(Some(&game)), Some(root.join("Motocross Madness")));
+        // The second game's own folder is not taken for the first's.
+        assert!(!is_mm1(&game));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn names() {
