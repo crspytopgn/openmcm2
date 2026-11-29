@@ -206,9 +206,101 @@ pub fn motions(rider: bool) -> Vec<NamedMotion> {
                 })
                 .collect()
         };
-        [load(false), load(true)]
+        [fitted(load(false), false), fitted(load(true), true)]
     })[usize::from(rider)]
     .clone()
+}
+
+/// One frame of `motion`, held.
+fn held(motion: &mm2_formats::anim::Motion, frame: usize) -> Option<mm2_formats::anim::Motion> {
+    let keys = motion.frames.get(frame.min(motion.frames.len().checked_sub(1)?))?;
+    Some(mm2_formats::anim::Motion { frames: vec![keys.clone()] })
+}
+
+/// The first game's steer motion laid out as the second game's: the first
+/// runs from full left (frame 0) through straight (the middle) to full
+/// right (the last frame); the second's goes straight, full right,
+/// straight, full left, straight, in quarters, and the riding picks its
+/// place by those quarters. Played as they were, the rider sat in a full
+/// turn going straight and never put a foot out in a corner.
+fn quartered(motion: &mm2_formats::anim::Motion) -> Option<mm2_formats::anim::Motion> {
+    const STEPS: usize = 64;
+    let last = motion.frames.len().checked_sub(1)?;
+    let mid = last as f32 / 2.0;
+    let frames = (0..=STEPS)
+        .map(|j| {
+            let p = j as f32 / STEPS as f32;
+            // Straight 0 to full right 1, full left -1.
+            let side = match p {
+                p if p <= 0.25 => p / 0.25,
+                p if p <= 0.5 => (0.5 - p) / 0.25,
+                p if p <= 0.75 => -(p - 0.5) / 0.25,
+                p => -(1.0 - p) / 0.25,
+            };
+            let f = (mid + side * mid).round().clamp(0.0, last as f32) as usize;
+            motion.frames[f].clone()
+        })
+        .collect();
+    Some(mm2_formats::anim::Motion { frames })
+}
+
+/// The riding's steer motions, by the second game's names: the rider's
+/// seated (`D`) and standing (`U`) turns and its stopped poses, and the
+/// bike's bars, which the first game keeps in one motion (`HBars45`).
+const RIDER_STEER: [&str; 9] = ["Turn1D", "Turn2D", "Turn3D", "Turn1U", "Turn2U", "Turn3U", "LeanR01", "LeanR02", "LeanR03"];
+const BIKE_STEER: [&str; 3] = ["BTurn2D", "BTurn2U", "BLeanR02"];
+
+/// The first game's motions as the second game's riding plays them:
+/// - the steer motions laid out in the second game's quarters
+///   ([`quartered`]); the bike's bars from `HBars45`;
+/// - `CrosOv1`-`3` and `CrosBik1`-`3` are the second game's air poses,
+///   which it plays on every jump and turns the bike by itself; the first
+///   game's swing the whole bike and rider through a cross-up, so on every
+///   jump the rider came off the bike. Their straight middle frame, held,
+///   is the air pose instead.
+fn fitted(list: Vec<NamedMotion>, rider: bool) -> Vec<NamedMotion> {
+    let is = |m: &NamedMotion, n: &str| m.0.eq_ignore_ascii_case(n);
+    let mut out: Vec<NamedMotion> = Vec::new();
+    for m in &list {
+        if m.0.to_ascii_lowercase().starts_with(if rider { "crosov" } else { "crosbik" }) {
+            continue;
+        }
+        if rider && RIDER_STEER.iter().any(|n| is(m, n)) {
+            if let Some(q) = quartered(&m.1) {
+                out.push((m.0.clone(), q, m.2, m.3));
+            }
+            continue;
+        }
+        out.push(m.clone());
+    }
+    if !rider {
+        if let Some(q) = list.iter().find(|m| is(m, "HBars45")).and_then(|m| quartered(&m.1).map(|q| (q, m.2))) {
+            out.extend(BIKE_STEER.iter().map(|n| (n.to_string(), q.0.clone(), q.1, false)));
+        }
+    }
+    let (from, names) = if rider { ("CrosOv2", ["CrosOv1", "CrosOv2", "CrosOv3"]) } else { ("CrosBik2", ["CrosBik1", "CrosBik2", "CrosBik3"]) };
+    if let Some((_, m, fps, _)) = list.iter().find(|m| is(m, from)) {
+        if let Some(h) = held(m, m.frames.len() / 2) {
+            out.extend(names.iter().map(|n| (n.to_string(), h.clone(), *fps, true)));
+        }
+    }
+    out
+}
+
+/// The menus' rider motions for the first game's rider: the second game's
+/// waiting and idle poses are fitted to its own taller bike, so on the
+/// first game's the rider floated above the seat. It sits as it rides
+/// instead: the first game's `Turn2D` (seated, bars straight) held.
+pub fn menu_motions() -> Vec<NamedMotion> {
+    let list = motions(true);
+    let Some((_, m, fps, _)) = list.iter().find(|m| m.0.eq_ignore_ascii_case("Turn2D")) else {
+        return Vec::new();
+    };
+    let Some(h) = held(m, m.frames.len() / 2) else { return Vec::new() };
+    ["WaitR", "LookLeftR", "LookRightR", "StretchR"]
+        .into_iter()
+        .map(|n| (n.to_string(), h.clone(), *fps, n == "WaitR"))
+        .collect()
 }
 
 /// Whether a model (a shape's name, `mm1_rider`) is the first game's.
