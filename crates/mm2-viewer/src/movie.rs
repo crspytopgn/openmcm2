@@ -26,6 +26,8 @@ pub struct Movie {
     /// The mixer it plays its sound on, to stop it however it ends.
     audio: Option<Audio>,
     start: Option<f32>,
+    /// Where a paused movie stopped, in seconds, to go on from.
+    paused: Option<f32>,
     looping: bool,
 }
 
@@ -57,6 +59,7 @@ impl Movie {
             voice: None,
             audio: None,
             start: None,
+            paused: None,
             looping,
         })
     }
@@ -76,6 +79,7 @@ impl Movie {
             voice: None,
             audio: None,
             start: None,
+            paused: None,
             looping: false,
         }
     }
@@ -94,6 +98,7 @@ impl Movie {
         self.stop();
         self.decoder = mm2_indeo::Decoder::new(self.width, self.height);
         self.next = 0;
+        self.paused = None;
         self.start = Some(now);
         if let (Some(a), Some(s)) = (audio, &self.sound) {
             self.voice = Some(a.play(s, 1.0, false));
@@ -106,6 +111,33 @@ impl Movie {
             a.stop(v);
         }
         self.start = None;
+        self.paused = None;
+    }
+
+    /// Stops it where it is, to go on from there (the video control
+    /// hidden: it keeps its place and stops, `0x4a3f60`).
+    pub fn pause(&mut self, now: f32) {
+        if let Some(start) = self.start {
+            let at = now - start;
+            self.stop();
+            self.paused = Some(at.max(0.0));
+        }
+    }
+
+    /// Goes on from where it was paused (the video control shown again:
+    /// back to its place and running, `0x4a3f60`), or from the first
+    /// frame if it never was.
+    pub fn resume(&mut self, audio: Option<&Audio>, now: f32) {
+        let Some(at) = self.paused.take() else {
+            self.play(audio, now);
+            return;
+        };
+        // The frames decoded so far stay: the next one drawn follows on.
+        self.start = Some(now - at);
+        if let (Some(a), Some(s)) = (audio, &self.sound) {
+            self.voice = Some(a.play_from(s, at, 1.0, false));
+            self.audio = Some(a.share());
+        }
     }
 
     /// Whether a movie that doesn't loop has played to its end.
@@ -185,5 +217,24 @@ impl Drop for Movie {
             SPARE.with_borrow_mut(|v| v.push((t, (self.width as u32, self.height as u32))));
         }
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paused_movie_goes_on_from_where_it_stopped() {
+        let mut m = Movie::none();
+        m.play(None, 0.0);
+        m.pause(37.5);
+        assert!(!m.playing());
+        m.pause(60.0); // still hidden: keeps its place
+        m.resume(None, 100.0);
+        assert_eq!(m.start, Some(62.5));
+        m.stop();
+        m.resume(None, 200.0);
+        assert_eq!(m.start, Some(200.0));
     }
 }
