@@ -805,7 +805,13 @@ impl Ui {
                 let logical = size.unwrap_or(((img.width / 2).max(1), (img.height / 2).max(1)));
                 Some(gfx.sprites.upload_covering(gfx.device, gfx.queue, &img, logical))
             }
-            None => original.map(|img| gfx.sprites.upload(gfx.device, gfx.queue, &img)),
+            None => original.map(|img| {
+                if crate::graphics::enhanced().is_some_and(|e| e.menus) {
+                    sharpened(gfx, &img)
+                } else {
+                    gfx.sprites.upload(gfx.device, gfx.queue, &img)
+                }
+            }),
         };
         if tex.is_none() {
             eprintln!("no image {name} for {pack}");
@@ -2994,4 +3000,20 @@ mod tests {
         assert!(most <= TEXTS_KEPT + 8, "{most} textures alive");
         assert!(ui.texts.len() <= TEXTS_KEPT);
     }
+}
+
+/// How many times over the Sharper menu art extra scales the original's
+/// menu pictures: enough for a 1440p screen, and the drawing's filter
+/// takes it to any other size.
+const SHARP_SCALE: u32 = 3;
+
+/// The original's menu picture `img` scaled up with the xBR pixel-art
+/// filter, covering the same 640x480 pixels: edges smoothed, nothing new
+/// drawn. Its clear pixels already carry the art's own colour, so the
+/// rounded edges fade out without a magenta rim.
+fn sharpened(gfx: &mut Gfx, img: &tga::Image) -> TextureId {
+    let (w, h) = (img.width as usize, img.height as usize);
+    let s = SHARP_SCALE as usize;
+    let big = tga::Image { width: img.width * SHARP_SCALE, height: img.height * SHARP_SCALE, rgba: mm2_formats::xbr::upscale(&img.rgba, w, h, s) };
+    gfx.sprites.upload_covering(gfx.device, gfx.queue, &big, (img.width, img.height))
 }

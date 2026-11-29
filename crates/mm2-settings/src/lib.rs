@@ -302,7 +302,7 @@ pub fn parse_difficulty(text: &str) -> Option<[[u32; 3]; 4]> {
     (n.len() == 12 && n.iter().all(|v| (1..=MOST_STEP).contains(v))).then_some(t)
 }
 
-pub const UPGRADES: [(&str, &str, bool); 36] = [
+pub const UPGRADES: [(&str, &str, bool); 37] = [
     ("lighting", "Per-pixel lighting", true),
     ("shadows", "Sun shadows", true),
     ("distance", "Far draw distance and haze", true),
@@ -351,6 +351,9 @@ pub const UPGRADES: [(&str, &str, bool); 36] = [
     // The original's low-poly models rounded off (curved surfaces):
     // cheap, so on with every preset.
     ("curves", "Rounder riders and bikes", true),
+    // The original's menu art scaled up with the xBR pixel-art filter as
+    // it loads: cheap, so on with every preset.
+    ("menus", "Sharper menu art", true),
 ];
 
 #[derive(Debug, Clone, PartialEq)]
