@@ -558,6 +558,21 @@ impl Bike {
         }
     }
 
+    /// A crashed bike's phase through its lean motion (`BLeanR02`): its
+    /// bars as they are, from 0.25 at full right lock through 0.5
+    /// straight to 0.75 at full left (0x48fe50's crashed branch:
+    /// `0.25 + (1 − angle / lock) × 0.25`, held to 0.25..0.75). A tape
+    /// keeps the bars straight.
+    pub fn crashed_bars(&self) -> f32 {
+        let share = match self {
+            Bike::Player(b) => b.bars_share(),
+            // The computer's bars (f_504) read positive to the left.
+            Bike::Computer(b) => -b.rider.steer,
+            Bike::Taped(_) => 0.0,
+        };
+        ((1.0 - share) * 0.25 + 0.25).clamp(0.25, 0.75)
+    }
+
     /// Whether a crashed bike's thrown rider touches something this step
     /// (the Wrecker's +0xb0), for the rider's grunts. The computer's
     /// riders have no thrown body; theirs touch while the bike is down.
@@ -2140,6 +2155,9 @@ pub struct Race {
     pub empty: Vec<bool>,
     /// Practice or a ghost race: no flag girl or 30-second man.
     pub practice: bool,
+    /// The player stands on the podium as the sponsor's mascot (the Pro
+    /// Circuit's advertising deal, 0x45eea9).
+    pub mascot: bool,
     /// The flag girl at the finish line.
     pub flag_girl: crate::finish::FlagGirl,
     /// The podium once the race is over, and the clock when it went up.
@@ -2277,6 +2295,7 @@ impl Race {
             ghost: None,
             empty: Vec::new(),
             practice: false,
+            mascot: false,
             flag_girl: Default::default(),
             podium: None,
             podium_order: None,

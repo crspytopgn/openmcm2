@@ -17,6 +17,7 @@ pub fn lang(id: u32) -> Option<&'static str> {
         2103 => "Lap Time:",
         2104 => "Best Lap:",
         2105 => "TBL:",
+        2323 => "Final Lap",
         2345 => "Laps",
         2346 => "Races",
         2347 => "Race",
@@ -93,7 +94,7 @@ const NAMES: [&str; 36] = [
 mod tests {
     #[test]
     fn has_every_name_and_place() {
-        for id in (5000..5036).chain(5249..=5260).chain([2101, 2102, 5127, 5128]) {
+        for id in (5000..5036).chain(5249..=5260).chain([2101, 2102, 2323, 5127, 5128]) {
             assert!(super::lang(id).is_some_and(|s| !s.is_empty()), "{id}");
         }
     }

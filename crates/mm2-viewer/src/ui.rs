@@ -838,6 +838,18 @@ impl Ui {
         self.styled_text(gfx, text, cell, bold, false)
     }
 
+    /// `text` as `cell_text` makes it, in italics when `italic`.
+    pub fn cell_text_in(
+        &mut self,
+        gfx: &mut Gfx,
+        text: &str,
+        cell: f32,
+        bold: bool,
+        italic: bool,
+    ) -> Option<TextureId> {
+        self.styled_text(gfx, text, cell, bold, italic)
+    }
+
     /// Forgets texts drawn for another window size.
     fn match_scale(&mut self, gfx: &mut Gfx) {
         if gfx.sprites.scale != self.text_scale {

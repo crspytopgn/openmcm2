@@ -15,7 +15,9 @@
 //!   the throttle opens below 22 ft/s (0x496880).
 //! * `SparkParticleEmitter` (0x4bdfc0/0x4be130) where the bike hits a
 //!   solid (0x405fb0): 2400 a second for that frame.
-//! * The thrown rider sliding on the ground leaves dust (0x537690).
+//! * The thrown rider's bone probes under the ground (0x537690) each
+//!   leave a trail of dust puffs (0x537410) and throw falling chunks of
+//!   dirt along the way the body is going (0x536db0).
 //!
 //! In shadow (a line from just over the bike to the sun meets the ground,
 //! checked every sixth frame, every frame for the bike followed) the dust
@@ -31,6 +33,9 @@ use wgpu::util::DeviceExt;
 
 /// The manager's pool (0x4bec20 allocates 1000).
 const MOST: usize = 1000;
+/// The thrown rider's bone probes fed to the emitters at most (the
+/// Wrecker has 15).
+pub const PROBES: usize = 16;
 /// The manager's pull on falling particles, ft/s² (+0x1f98).
 const GRAVITY: Vec3 = Vec3::new(0.0, -64.0, 0.0);
 
@@ -148,8 +153,15 @@ pub struct Feed {
     pub gas_ok: bool,
     /// Where the bike met a solid object.
     pub hit: Option<Vec3>,
-    /// The thrown rider's body while it touches the ground.
+    /// The thrown rider's body while it touches the ground (when its bone
+    /// probes aren't known).
     pub slide: Option<Vec3>,
+    /// The thrown rider's bone probes on the track and whether each is
+    /// under the ground; whether the rider is thrown (not still on the
+    /// bike in the bail); and the body's speed.
+    pub probes: [Option<(Vec3, bool)>; PROBES],
+    pub thrown: bool,
+    pub body_velocity: Vec3,
     /// The bike was put somewhere new: no trail from where it was.
     pub moved: bool,
     /// Whether the ground stands between the bike and the sun, found
@@ -217,6 +229,13 @@ struct Emitters {
     /// The thrown rider's last place and the clod it was on (+0x120).
     slide: Option<Vec3>,
     slide_cell: usize,
+    /// Each bone probe's last place (the Wrecker's +0x104), the chunk the
+    /// dirt spray is on (+0x124, 29 to 44), and its table of 256 random
+    /// numbers and the next one (+0x128, +0x528).
+    probes_last: [Option<Vec3>; PROBES],
+    spray_cell: usize,
+    spray_table: Vec<f32>,
+    spray_at: usize,
     /// In the ground's shadow, and the frame of six its check falls on,
     /// against the frame it is on now.
     shaded: bool,
@@ -269,6 +288,15 @@ impl Emitters {
             gas: 0.0,
             slide: None,
             slide_cell: 0,
+            probes_last: [None; PROBES],
+            spray_cell: 29,
+            // Its own run of the numbers, so the other emitters' tables
+            // come out as before.
+            spray_table: {
+                let mut r = Rand(rand.0 ^ 0x5eed);
+                (0..256).map(|_| r.next()).collect()
+            },
+            spray_at: 0,
             shaded: false,
             phase: 0,
             stagger: 0,
@@ -434,7 +462,13 @@ impl Particles {
         self.chunks(&mut e.chunks, dt);
         self.sparks(&mut e.sparks, dt);
         self.steam(&mut e.steam, e.shaded, dt);
-        self.slide(&mut e, feed.slide, dt);
+        if feed.probes.iter().any(Option::is_some) {
+            e.slide = None;
+            self.wreck_effects(&mut e, feed, dt);
+        } else {
+            e.probes_last = [None; PROBES];
+            self.slide(&mut e, feed.slide, dt);
+        }
         self.bikes[i] = e;
     }
 
@@ -615,9 +649,90 @@ impl Particles {
         }
     }
 
+    /// 0x537690: each bone probe under the ground, from where it was to
+    /// where it is, leaves its trail of puffs and throws its dirt.
+    fn wreck_effects(&mut self, e: &mut Emitters, feed: &Feed, dt: f32) {
+        for (k, probe) in feed.probes.iter().enumerate() {
+            let last = e.probes_last[k];
+            e.probes_last[k] = probe.map(|p| p.0);
+            let (Some((to, true)), Some(from)) = (*probe, last) else {
+                continue;
+            };
+            self.probe_trail(e, from, to, feed.thrown, dt);
+            self.probe_spray(e, from, to, feed.body_velocity, dt);
+        }
+    }
+
+    /// 0x537410: puffs along the probe's way, sized by its speed (under
+    /// 0.5 ft/s none); still on the bike at least a quarter foot, thrown
+    /// at least 1.5, at most 2.
+    fn probe_trail(&mut self, e: &mut Emitters, from: Vec3, to: Vec3, thrown: bool, dt: f32) {
+        let way = to - from;
+        let run = way.length();
+        let speed = run / dt;
+        if speed < 0.5 {
+            return;
+        }
+        let size = (speed * 0.013_333).clamp(if thrown { 1.5 } else { 0.25 }, 2.0);
+        let life = (size * 2000.0).clamp(500.0, 1000.0);
+        let n = ((run / (size * 0.6)) as i32).max(1);
+        for k in 0..n {
+            self.add(Particle {
+                position: from + way * (k as f32 / n as f32),
+                velocity: Vec3::ZERO,
+                colour: Vec3::ONE,
+                cell: e.slide_cell,
+                age: life * 0.25,
+                life,
+                size,
+                growth: size + size,
+                flags: GROWS | FADES,
+            });
+            e.slide_cell = if e.slide_cell >= 12 { 0 } else { e.slide_cell + 1 };
+        }
+    }
+
+    /// 0x536db0: 200 chunks of dirt a second along the probe's way, while
+    /// the body moves 1 ft/s or more: thrown along its way at its speed
+    /// and 2 ft/s more, spread sideways up to half its speed either way,
+    /// each a small random size, falling for 0.375 s. The later ones
+    /// along the way get less of the frame's fall.
+    fn probe_spray(&mut self, e: &mut Emitters, from: Vec3, to: Vec3, velocity: Vec3, dt: f32) {
+        let speed = velocity.length();
+        if speed < 1.0 {
+            return;
+        }
+        let ahead = velocity / speed * (speed + 2.0);
+        let side = ahead.cross(Vec3::Y).normalize_or_zero() * 0.5 * speed;
+        let count = dt * 200.0;
+        let inv = 1.0 / count;
+        let step = (to - from) * inv;
+        let fall = GRAVITY * dt * inv;
+        let mut k = 0;
+        while (k as f32) < count {
+            let r = e.spray_table[e.spray_at];
+            e.spray_at = (e.spray_at + 1) % 256;
+            let jitter = e.spray_table[e.spray_at] * 2.0 - 1.0;
+            e.spray_at = (e.spray_at + 1) % 256;
+            self.add(Particle {
+                position: from + step * k as f32,
+                velocity: side * jitter + ahead + fall * (count - k as f32),
+                colour: Vec3::ONE,
+                cell: e.spray_cell,
+                age: 0.0,
+                life: 375.0,
+                size: r * 0.15,
+                growth: r * 0.3,
+                flags: MOVES | FALLS,
+            });
+            e.spray_cell = if e.spray_cell >= 44 { 29 } else { e.spray_cell + 1 };
+            k += 1;
+        }
+    }
+
     /// 0x537410: the thrown rider's body, touching the ground, leaves a
     /// trail of puffs from where it was, sized by its speed (at least a
-    /// quarter foot).
+    /// quarter foot), when its bone probes aren't known.
     fn slide(&mut self, e: &mut Emitters, at: Option<Vec3>, dt: f32) {
         let (Some(to), Some(from)) = (at, e.slide) else {
             e.slide = at;
@@ -936,6 +1051,40 @@ mod tests {
             running: true,
             ..Default::default()
         }
+    }
+
+    fn wreck_feed(at: Vec3, under: bool) -> Feed {
+        let mut probes = [None; PROBES];
+        probes[0] = Some((at, under));
+        probes[1] = Some((at + Vec3::Y * 3.0, false));
+        Feed { probes, thrown: true, body_velocity: Vec3::new(0.0, 0.0, 20.0), ..Default::default() }
+    }
+
+    #[test]
+    fn a_thrown_rider_s_probes_on_the_ground_leave_dust_and_dirt() {
+        let mut p = Particles::new();
+        for k in 0..5 {
+            p.bike(0, &wreck_feed(Vec3::new(0.0, 0.0, k as f32 * 0.4), true), 0.02);
+        }
+        let puffs: Vec<_> = p.list.iter().filter(|q| q.flags == GROWS | FADES).collect();
+        let dirt: Vec<_> = p.list.iter().filter(|q| q.flags == MOVES | FALLS).collect();
+        assert!(!puffs.is_empty() && puffs.iter().all(|q| q.size >= 1.5 && q.size <= 2.0));
+        // Four frames of 0.02 s at 200 a second from the one probe down.
+        assert_eq!(dirt.len(), 16);
+        assert!(dirt.iter().all(|q| q.life == 375.0 && (29..=44).contains(&q.cell) && q.velocity.z > 20.0));
+        // Only the probe under the ground: nothing up at the other.
+        assert!(p.list.iter().all(|q| q.position.y < 1.0));
+    }
+
+    #[test]
+    fn a_probe_barely_moving_or_a_still_body_leaves_nothing() {
+        let mut p = Particles::new();
+        for _ in 0..5 {
+            let mut f = wreck_feed(Vec3::ZERO, true);
+            f.body_velocity = Vec3::new(0.0, 0.0, 0.5);
+            p.bike(0, &f, 0.02);
+        }
+        assert!(p.list.is_empty());
     }
 
     #[test]

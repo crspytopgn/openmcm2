@@ -130,6 +130,11 @@ fn clip_to_rim(a: [f32; 2], b: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
 const MESSAGE: [f32; 4] = [10.0, 460.0, 246.0, 20.0];
 const MESSAGE_TEXT: f32 = 17.0;
 const MESSAGE_TIME: f32 = 3.25;
+/// "Final Lap": its font's cell height, where it starts down the screen
+/// and how long it takes to fall a screen height (0x50a670).
+const FINAL_LAP_TEXT: f32 = 28.0;
+const FINAL_LAP_Y: f32 = 128.0;
+const FINAL_LAP_DROP: f32 = 3.0;
 /// The riders' labels' text height.
 const LABEL_TEXT: f32 = 14.0;
 /// A label hangs this far over its rider's head (0x55d9fc), and fades in
@@ -286,6 +291,10 @@ pub struct Hud {
     message: Option<(String, f32)>,
     /// The player's finish has been announced.
     told: bool,
+    /// "Final Lap" dropping down the screen, and how long it has been
+    /// falling; and whether it has shown this race (0x50a750).
+    final_lap: Option<f32>,
+    final_lap_shown: bool,
 }
 
 impl Default for Hud {
@@ -300,6 +309,8 @@ impl Default for Hud {
             zoom: 2.0,
             message: None,
             told: false,
+            final_lap: None,
+            final_lap_shown: false,
             label_shade: 0,
         }
     }
@@ -367,6 +378,7 @@ impl Hud {
             self.say(&ui.lang(5248 + place));
         }
         self.draw_message(ui, gfx, dt);
+        self.draw_final_lap(ui, gfx, race, dt);
         if self.show.radar {
             self.draw_radar(ui, gfx, race);
         }
@@ -835,6 +847,41 @@ impl Hud {
 }
 
 impl Hud {
+    /// "Final Lap" (`LANG.DLL` 2323), once a race as the player starts
+    /// the last lap (0x405c10 for Baja and Enduro, 0x50a750 for
+    /// Nationals and Supercross; not in practice or a ghost race). It
+    /// is the `DropTextOverlay` (0x51b070, 0x51b0f0): Arial bold italic
+    /// 28 pixels high at the left edge, 128 down, green over black one
+    /// pixel down and right, falling a screen height every 3 s until it
+    /// is past the bottom.
+    fn draw_final_lap(&mut self, ui: &mut Ui, gfx: &mut Gfx, race: &Race, dt: f32) {
+        let me = &race.racers[race.player];
+        let lap_race = !race.practice && !race.stunt_event && race.tag.is_none() && race.laps > 0;
+        if lap_race && !self.final_lap_shown && race.gate_down() && me.finished.is_none() && me.laps + 1 == race.laps {
+            self.final_lap_shown = true;
+            self.final_lap = Some(0.0);
+        }
+        let Some(age) = &mut self.final_lap else {
+            return;
+        };
+        *age += dt;
+        // The drop rounds as the game's fistp of `value − 0.5` does.
+        let y = FINAL_LAP_Y + (*age / FINAL_LAP_DROP * 480.0 - 0.5).round_ties_even();
+        if y > 480.0 {
+            self.final_lap = None;
+            return;
+        }
+        let text = ui.lang(2323);
+        let Some(t) = ui.cell_text_in(gfx, &text, FINAL_LAP_TEXT, true, true) else {
+            return;
+        };
+        let (w, h) = gfx.sprites.size(t);
+        let (w, h) = (w as f32, h as f32);
+        for (d, colour) in [(1.0, [0.0, 0.0, 0.0, 1.0]), (0.0, [0.0, 1.0, 0.0, 1.0])] {
+            gfx.sprites.quad(t, [0.0, 0.0, 1.0, 1.0], [d, y + d, w, h], colour);
+        }
+    }
+
     /// Green text with a black shadow, held for its time.
     fn draw_message(&mut self, ui: &mut Ui, gfx: &mut Gfx, dt: f32) {
         let Some((text, age)) = &mut self.message else {
