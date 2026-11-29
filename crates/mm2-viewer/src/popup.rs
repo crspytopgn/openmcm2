@@ -3,7 +3,11 @@
 //! base points in 3D digits (`0.slt` to `9.slt` in `RES/MODELS.RES`), the
 //! last two always zeros, and `×m.m` after them (`x.slt`, `DecimalPoint.slt`)
 //! when the multiplier is 1.05 or more. It swells, holds facing the camera,
-//! then spins away upwards over 6 s, kept the same size on screen.
+//! then spins away upwards over 6 s. Its size is set for the camera's
+//! distance on the first frame and then held, so it shrinks into the
+//! distance as it climbs away.
+
+use std::cell::Cell;
 
 use glam::{Mat4, Quat, Vec3, Vec4};
 use mm2_formats::scn::Placement;
@@ -32,9 +36,13 @@ const POINT: f32 = 1.67;
 const MULTIPLIER: [f32; 2] = [1.87, 1.87 - 0.41];
 /// Ahead of the bike along its rear tyre (0x48dc70).
 const AHEAD: f32 = 5.0;
-/// The size on screen holds as the distance grows: the scale is multiplied
-/// by distance × 60 / (focal length × 1.8) (+0x1e0, +0x1e4).
+/// The scale is multiplied by distance × 60 / (focal length × 1.8)
+/// (+0x1e0, +0x1e4, +0x1e8), the distance from the eye to the score before
+/// it is moved ahead, taken on the score's first frame and then kept
+/// (0x48dc70; 0x48e190 starts it).
 const SIZE: f32 = 60.0 / 1.8;
+/// A crashed rider's score goes once it is older than this (0x5557e0).
+pub const CRASHED_LIFE: f32 = 2.0;
 
 /// The score's models, as animated objects.
 #[derive(Debug, Clone, Default)]
@@ -44,6 +52,8 @@ pub struct Popup {
     multiplier: [[usize; 10]; 2],
     times: usize,
     point: usize,
+    /// The age last shown and the distance the size was set for (+0x1ec).
+    held: Cell<Option<(f32, f32)>>,
 }
 
 impl Popup {
@@ -80,6 +90,7 @@ impl Popup {
             multiplier: [ten(32), ten(42)],
             times: o[52],
             point: o[53],
+            held: Cell::new(None),
         })
     }
 
@@ -116,8 +127,18 @@ impl Popup {
                 shown.push((self.times, TIMES));
                 shown.push((self.point, POINT));
             }
-            Some(frame(age, bike, forward, eye, focal))
+            // A new score (younger than the last one shown) takes the
+            // distance afresh; the same score keeps it.
+            let distance = match self.held.get() {
+                Some((last, d)) if age >= last => d,
+                _ => (bike + Vec3::Y * key(age).2).distance(eye),
+            };
+            self.held.set(Some((age, distance)));
+            Some(frame(age, bike, forward, eye, distance, focal))
         });
+        if frame.is_none() {
+            self.held.set(None);
+        }
         let all = self
             .zeros
             .iter()
@@ -135,14 +156,27 @@ impl Popup {
     }
 }
 
-/// The score's frame at `age` (0x48dc70): keys blended in a straight line.
-fn frame(age: f32, bike: Vec3, forward: Vec3, eye: Vec3, focal: f32) -> Mat4 {
+/// The keys either side of `age` and how far between them it is.
+fn keys(age: f32) -> ((f32, f32, f32, f32), (f32, f32, f32, f32), f32) {
     let k = KEYS
         .windows(2)
         .position(|w| age < w[1].0)
         .unwrap_or(KEYS.len() - 2);
     let (a, b) = (KEYS[k], KEYS[k + 1]);
-    let t = ((age - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
+    (a, b, ((age - a.0) / (b.0 - a.0)).clamp(0.0, 1.0))
+}
+
+/// The keys blended at `age`: time, scale, height and turn.
+fn key(age: f32) -> (f32, f32, f32, f32) {
+    let (a, b, t) = keys(age);
+    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    (age, lerp(a.1, b.1), lerp(a.2, b.2), lerp(a.3, b.3))
+}
+
+/// The score's frame at `age` (0x48dc70): keys blended in a straight line,
+/// sized for an eye `distance` away.
+fn frame(age: f32, bike: Vec3, forward: Vec3, eye: Vec3, distance: f32, focal: f32) -> Mat4 {
+    let (a, b, t) = keys(age);
     let lerp = |x: f32, y: f32| x + (y - x) * t;
     let centre = bike + Vec3::Y * lerp(a.2, b.2) + forward * AHEAD;
     let turn = if a.3 == 0.0 && b.3 == 0.0 {
@@ -152,7 +186,7 @@ fn frame(age: f32, bike: Vec3, forward: Vec3, eye: Vec3, focal: f32) -> Mat4 {
     } else {
         Quat::from_rotation_y(lerp(a.3, b.3))
     };
-    let size = lerp(a.1, b.1) * centre.distance(eye) * SIZE / focal;
+    let size = lerp(a.1, b.1) * distance * SIZE / focal;
     Mat4::from_scale_rotation_translation(Vec3::splat(size), turn, centre)
 }
 
@@ -208,5 +242,29 @@ mod tests {
             .map(|p| p.0)
             .collect();
         assert_eq!(shown, [0, 1, 2 + 3, 12 + 2, 22 + 1]);
+    }
+
+    #[test]
+    fn holds_its_size() {
+        let objects: Vec<_> = (0..54).map(Some).collect();
+        let p = Popup::new(&objects).unwrap();
+        let size = |age: f32, eye: Vec3| {
+            p.places(Some((age, 4500.0, 1.0)), Vec3::ZERO, Vec3::Z, eye, 415.0)[0]
+                .1
+                .x_axis
+                .length()
+        };
+        let eye = Vec3::new(0.0, 8.0, -20.0);
+        let first = size(0.5, eye);
+        // The camera backing off doesn't grow the same score...
+        let held = size(0.6, eye * 3.0);
+        assert!((held - first * 2.09 / lerp_scale(0.5)).abs() < 1e-4, "{held} {first}");
+        // ...but a new score is sized afresh.
+        let again = size(0.5, eye * 3.0);
+        assert!((again / first - 3.0).abs() < 0.2, "{again} {first}");
+    }
+
+    fn lerp_scale(age: f32) -> f32 {
+        key(age).1
     }
 }
