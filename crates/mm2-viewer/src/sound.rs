@@ -696,6 +696,56 @@ fn seconds(s: &Sound) -> f32 {
     s.frames() as f32 / s.rate.max(1) as f32
 }
 
+/// The first Motocross Madness's engine, from the player's own MM1
+/// `audio` folder, for its bikes (as mcm.exe plays it: 0x425990 loads,
+/// 0x426be0 the player's, 0x427510 the others'). It never changes a
+/// sample's pitch. The player's bike plays `bike.wav`, one long recording
+/// of a ride up through the gears, looped while the throttle is held,
+/// starting at one of seven gear changes picked at random; let go, it
+/// stops and `decel.wav` plays once, with `idle.wav` looping in once
+/// the decel is past 4.04 s. The other riders loop `idleo.wav` below
+/// 5 ft/s and `maxother.wav` above.
+#[derive(Clone)]
+pub struct Mm1Engine {
+    pub bike: Arc<Sound>,
+    pub idle: Arc<Sound>,
+    pub decel: Arc<Sound>,
+    pub idle_other: Arc<Sound>,
+    pub max_other: Arc<Sound>,
+}
+
+/// Where `bike.wav` starts, in bytes of 16-bit mono (mcm.exe's table at
+/// 0x4e30f8): the gear changes in the recording.
+const MM1_STARTS: [u32; 7] = [331_264, 492_032, 665_088, 942_592, 1_364_480, 1_650_176, 1_769_984];
+/// How far into `decel.wav` the idle joins, bytes (0x2b750).
+const MM1_IDLE_AFTER: u32 = 0x2b750;
+/// Below this speed another rider idles, ft/s.
+const MM1_SLOW: f32 = 5.0;
+
+/// A byte offset into a 16-bit mono sample, in seconds.
+fn mm1_seconds(bytes: u32, s: &Sound) -> f32 {
+    bytes as f32 / 2.0 / s.rate.max(1) as f32
+}
+
+/// One MM1 engine's voices.
+#[derive(Default)]
+struct Mm1Voices {
+    main: Option<Voice>,
+    idle: Option<Voice>,
+    decel: Option<Voice>,
+    /// The throttle was held last frame (the player's), or the rider was
+    /// moving (another's).
+    on: bool,
+    /// Seconds since the decel started.
+    decel_clock: f32,
+}
+
+impl Mm1Voices {
+    fn all(&mut self) -> impl Iterator<Item = Voice> + '_ {
+        [self.main.take(), self.idle.take(), self.decel.take()].into_iter().flatten()
+    }
+}
+
 /// One bike's engine and crash sounds (a 0x54-byte record at +0x98).
 #[derive(Default)]
 struct Engine {
@@ -722,6 +772,8 @@ struct Engine {
     fall: usize,
     /// The free pack's loops, when its class has them.
     revs: Revs,
+    /// The first game's engine, on its bikes.
+    mm1: Mm1Voices,
 }
 
 /// A one-shot 3D sound still playing, where it was started.
@@ -836,6 +888,9 @@ pub struct RaceSounds {
     pub whistle: bool,
     /// The whistle playing, and whether it is on the way down yet.
     whistling: Option<(Voice, bool)>,
+    /// The first game's engine and which racers ride its bikes.
+    mm1: Option<Mm1Engine>,
+    mm1_racers: Vec<bool>,
 }
 
 impl RaceSounds {
@@ -972,6 +1027,8 @@ impl RaceSounds {
             hush: None,
             whistle: false,
             whistling: None,
+            mm1: None,
+            mm1_racers: Vec::new(),
         };
         // The crowd loops from the start, flat (0x4e81a0).
         if crowd_present {
@@ -981,6 +1038,83 @@ impl RaceSounds {
     }
 
     /// The game's `rand()`, near enough: the picks only need to vary.
+    /// The racers on the first game's bikes, by place in the race, and
+    /// its engine (none: they keep their class's engine).
+    pub fn set_mm1(&mut self, engine: Option<Mm1Engine>, racers: Vec<bool>) {
+        self.mm1_racers = if engine.is_some() { racers } else { Vec::new() };
+        self.mm1 = engine;
+    }
+
+    /// One MM1 bike's engine for this frame (see [`Mm1Engine`]).
+    #[allow(clippy::too_many_arguments)]
+    fn mm1_step(&mut self, audio: &Audio, m: &Mm1Engine, e: &mut Engine, mine: bool, heard: bool, gas: bool, (at, velocity, crashed): (Vec3, Vec3, bool), l: &Listener, dt: f32) {
+        if let Some(v) = e.voice.take() {
+            audio.stop(v);
+        }
+        let v = &mut e.mm1;
+        for slot in [&mut v.main, &mut v.idle, &mut v.decel] {
+            if slot.is_some_and(|x| !audio.playing(x)) {
+                *slot = None;
+            }
+        }
+        if !heard || self.options.gain <= 0.0 {
+            for x in v.all() {
+                audio.stop(x);
+            }
+            v.on = false;
+            return;
+        }
+        let stop = |slot: &mut Option<Voice>| {
+            if let Some(x) = slot.take() {
+                audio.stop(x);
+            }
+        };
+        if mine {
+            if gas {
+                stop(&mut v.decel);
+                stop(&mut v.idle);
+                if v.main.is_none() {
+                    let at = mm1_seconds(MM1_STARTS[self.random(MM1_STARTS.len())], &m.bike);
+                    v.main = Some(audio.play_from(&m.bike, at, 0.0, true));
+                }
+                v.on = true;
+            } else {
+                if v.on {
+                    stop(&mut v.main);
+                    stop(&mut v.decel);
+                    if !crashed {
+                        v.decel = Some(audio.play_from(&m.decel, 0.0, 0.0, false));
+                    }
+                    v.decel_clock = 0.0;
+                    v.on = false;
+                }
+                stop(&mut v.main);
+                v.decel_clock += dt;
+                let decelerating = v.decel.is_some() && v.decel_clock <= mm1_seconds(MM1_IDLE_AFTER, &m.decel);
+                if decelerating {
+                    stop(&mut v.idle);
+                } else if v.idle.is_none() {
+                    v.idle = Some(audio.play_from(&m.idle, 0.0, 0.0, true));
+                }
+            }
+        } else {
+            let fast = velocity.length() >= MM1_SLOW;
+            if fast != v.on || v.main.is_none() {
+                stop(&mut v.main);
+                let s = if fast { &m.max_other } else { &m.idle_other };
+                v.main = Some(audio.play_from(s, 0.0, 0.0, true));
+                v.on = fast;
+            }
+            stop(&mut v.idle);
+            stop(&mut v.decel);
+        }
+        // Placed like the game's 3D buffers, but never pitched: no Doppler.
+        let (volume, pan, _) = l.hear(at, velocity, ENGINE_RANGE);
+        for x in [v.main, v.idle, v.decel].into_iter().flatten() {
+            audio.place(x, volume * self.options.gain, pan, 1.0);
+        }
+    }
+
     fn random(&mut self, n: usize) -> usize {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 17;
@@ -1275,6 +1409,14 @@ impl RaceSounds {
                 e.fall = 0;
             }
             e.crashed = bike.crashed();
+
+            if self.mm1_racers.get(i).copied().unwrap_or(false) {
+                if let Some(m) = self.mm1.clone() {
+                    self.mm1_step(audio, &m, &mut e, i == player, heard, gas, (bike.position(), bike.velocity(), bike.crashed()), l, dt);
+                    self.engines[i] = e;
+                    continue;
+                }
+            }
 
             if let Some(loops) = self.banks[e.class].as_ref().and_then(|b| b.loops.as_ref()) {
                 let gas = if bike.crashed() { 0.0 } else { r.controls.throttle.clamp(0.0, 1.0) };
@@ -1572,6 +1714,9 @@ impl RaceSounds {
                 audio.stop(v);
             }
             for v in e.revs.voices.drain(..).flatten() {
+                audio.stop(v);
+            }
+            for v in e.mm1.all() {
                 audio.stop(v);
             }
         }

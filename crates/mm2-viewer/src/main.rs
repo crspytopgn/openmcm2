@@ -648,6 +648,10 @@ fn main() -> Result<(), BoxError> {
                     sound::Options::default(),
                 );
                 sounds.engines_only = true;
+                // `--engine-class mm1`: the first game's engine.
+                if flag("--engine-class").map(String::as_str) == Some("mm1") {
+                    sounds.set_mm1(mm1_rides::engine(), vec![true]);
+                }
                 Some((audio, sounds, Vec::<f32>::new(), 0.0f64))
             });
             let mut drive_sound = drive_sound::DriveSound::new();
@@ -5916,6 +5920,16 @@ impl App {
                 self.apply_reverb();
                 self.sounds = sound_res(track.res.as_deref()).map(|res| {
                     let mut s = sound::RaceSounds::load(&res, &self.audio, &classes, player, setup.event, track.crowd, options);
+                    // The first game's bikes play its own engine sounds.
+                    let mm1: Vec<bool> = (0..classes.len())
+                        .map(|i| {
+                            let ride = if i == player { setup.ride.as_ref() } else { setup.rides.get(i).and_then(Option::as_ref) };
+                            ride.is_some_and(|r| mm1_rides::is_bike(&r.bike.model))
+                        })
+                        .collect();
+                    if mm1.iter().any(|&m| m) {
+                        s.set_mm1(mm1_rides::engine(), mm1);
+                    }
                     s.set_scene(track.sounds.iter().cloned());
                     s.whistle = track.free && tweaks::more().whistle;
                     s
