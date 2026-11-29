@@ -266,7 +266,18 @@ fn fitted(list: Vec<NamedMotion>, rider: bool) -> Vec<NamedMotion> {
             continue;
         }
         if rider && RIDER_STEER.iter().any(|n| is(m, n)) {
-            if let Some(q) = quartered(&m.1) {
+            // The riding plays the seated turns (`D`) at speed; the first
+            // game mixes in its standing ones (`U`) there too (mcm.exe
+            // 0x4af710: rows 0x724 and 0x72c by the weight at 0x730), and
+            // its riders mostly stand. Its standing turns play there.
+            let source = match m.0.to_ascii_lowercase().as_str() {
+                d @ ("turn1d" | "turn2d" | "turn3d") => {
+                    let u = format!("{}u", &d[..d.len() - 1]);
+                    list.iter().find(|o| o.0.eq_ignore_ascii_case(&u)).unwrap_or(m)
+                }
+                _ => m,
+            };
+            if let Some(q) = quartered(&source.1) {
                 out.push((m.0.clone(), q, m.2, m.3));
             }
             continue;
