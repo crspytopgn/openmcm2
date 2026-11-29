@@ -302,7 +302,7 @@ pub fn parse_difficulty(text: &str) -> Option<[[u32; 3]; 4]> {
     (n.len() == 12 && n.iter().all(|v| (1..=MOST_STEP).contains(v))).then_some(t)
 }
 
-pub const UPGRADES: [(&str, &str, bool); 35] = [
+pub const UPGRADES: [(&str, &str, bool); 36] = [
     ("lighting", "Per-pixel lighting", true),
     ("shadows", "Sun shadows", true),
     ("distance", "Far draw distance and haze", true),
@@ -348,6 +348,9 @@ pub const UPGRADES: [(&str, &str, bool); 35] = [
     // Dirt building up on the bikes and riders through a race, very
     // gently.
     ("grime", "Dirt builds up on bikes and riders", true),
+    // The original's menu art scaled up with the xBR pixel-art filter as
+    // it loads: cheap, so on with every preset.
+    ("menus", "Sharper menu art", true),
 ];
 
 #[derive(Debug, Clone, PartialEq)]

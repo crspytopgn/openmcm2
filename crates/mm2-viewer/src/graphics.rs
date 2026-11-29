@@ -147,6 +147,10 @@ pub struct Enhanced {
     /// roost, going down or on wet ground; in place of `mud`'s quicker
     /// caking. Off unless asked.
     pub grime: bool,
+    /// The original game's menu art scaled up with an edge-aware
+    /// pixel-art filter as it loads (mm2_formats::xbr): smooth edges on a
+    /// big screen, no new art. Cheap, so on unless turned off.
+    pub menus: bool,
     /// How dirty the bikes start, 0 to 1.
     pub mud_start: f32,
     /// How strongly the new ground's detail shows, 0 to 1.
@@ -275,6 +279,7 @@ impl Default for Enhanced {
             bounce: false,
             fsr: false,
             grime: true,
+            menus: true,
             mud_start: 0.0,
             detail: 0.5,
             weather: Weather::Clear,
@@ -586,9 +591,10 @@ impl Enhanced {
                 "closeup" | "close-up" => e.close_up = on,
                 "wind" => e.wind = on,
                 "litair" | "lit-air" => e.lit_air = on,
+                "menus" | "sharp-menus" => e.menus = on,
                 _ => {
                     return Err(format!(
-                        "unknown upgrade {item:?}: try no-msaa, no-lighting, no-shadows, no-distance, no-bloom, no-ao, no-sky, no-grade, no-ground, no-grass, no-clouds, no-ruts, no-dust, no-roost, no-bikes, no-shafts, no-cinematic, no-mud, no-grime, no-smooth, no-scenery, no-surfaces, no-trees, no-soft, no-wear, no-round, no-floodlights, no-nightlights, no-gtao, no-contact, no-ssr, no-skylight, no-pbr, no-filmic, no-air, no-closeup, no-wind, no-litair, no-dynamic, raytracing, taa, supersample, far, bounce, fsr, mud=0.5, detail=0.5, msaa=8, quality=low/medium/high/raytraced/ultra/max/nextgen, look=warm, resolution=1080p or 85%, weather=rain or time=dusk"
+                        "unknown upgrade {item:?}: try no-msaa, no-lighting, no-shadows, no-distance, no-bloom, no-ao, no-sky, no-grade, no-ground, no-grass, no-clouds, no-ruts, no-dust, no-roost, no-bikes, no-shafts, no-cinematic, no-mud, no-grime, no-smooth, no-scenery, no-surfaces, no-trees, no-soft, no-wear, no-round, no-floodlights, no-nightlights, no-gtao, no-contact, no-ssr, no-skylight, no-pbr, no-filmic, no-air, no-closeup, no-wind, no-litair, no-menus, no-dynamic, raytracing, taa, supersample, far, bounce, fsr, mud=0.5, detail=0.5, msaa=8, quality=low/medium/high/raytraced/ultra/max/nextgen, look=warm, resolution=1080p or 85%, weather=rain or time=dusk"
                     ))
                 }
             }

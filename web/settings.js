@@ -41,6 +41,7 @@ export const UPGRADES = [
   ["litair", "Sunlight in the air", true, "Sunlight in the air near the ground, with darker streaks where trees and hills shade it, so beams of light show. Faint, plain on Enhanced+. Not in a browser except with Enhanced+: too heavy."],
   ["fsr", "AMD FSR upscaling", true, "AMD FidelityFX Super Resolution: on a big screen the 3D scene is drawn smaller to stay smooth; FSR stretches it back up along its edges and gently sharpens it, so it looks close to full sharpness instead of soft. With TAA it rebuilds the picture from several frames, as FSR 2 does. A big help on laptops."],
   ["grime", "Dirt builds up on bikes and riders", true, "Dirt builds up very slowly on the bikes and riders through a race, the colour of the track you ride: a light dust on the wheels and lower bike first, creeping up the boots and legs lap by lap. Riding in another rider's roost spatters your front, a crash scuffs dirt up your side, and wet tracks cake on mud much faster. Takes the place of the quicker mud caking. Looks only, light on frame rate."],
+  ["menus", "Sharper menu art", true, "The original menus' pictures, icons and lettering (from your own MM2 files or the demo) scaled up as they load with an edge-aware pixel-art filter (xBR), so their stair-stepped edges come out smooth on a big screen instead of blocky. Nothing is redrawn or downloaded and the colours stay the same: only the edges are rounded off. Costs nothing while you play. The new look menus are already sharp and don't change."],
 ];
 
 // In a browser, Ultra draws as High does (the game caps both: see
@@ -58,7 +59,7 @@ const GROUPS = [
   ["Ground and grass", ["ground", "closeup", "smooth", "grass", "wind", "ruts", "distance"]],
   ["Dirt and mud", ["dust", "roost", "mud"]],
   ["Bikes and scenery", ["bikes", "scenery", "cinematic"]],
-  ["Speed and sharpness", ["fsr"]],
+  ["Speed and sharpness", ["fsr", "menus"]],
 ];
 // Pairs that do one job, shown as one choice of three: off, the first
 // alone, or both (the launcher's PAIRS).
