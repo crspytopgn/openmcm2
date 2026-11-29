@@ -24,7 +24,8 @@ fn dust_through(world: vec3<f32>) -> f32 {
     return exp(-m.r * past);
 }
 
-// How much of the sun reaches `world`: past what is solid, then the dust.
+// How much of the sun reaches `world`: past what is solid, then the dust
+// and the clouds overhead.
 fn sun_visible(world: vec3<f32>, n: vec3<f32>, dist: f32, lift: f32) -> f32 {
-    return sun_solid(world, n, dist, lift) * dust_through(world);
+    return sun_solid(world, n, dist, lift) * dust_through(world) * cloud_shade(world);
 }

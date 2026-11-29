@@ -152,8 +152,9 @@ pub const LOOKS: [(&str, &str); 4] = [
 /// the ground's edges; TAA blends each frame, drawn a fraction of a pixel
 /// aside, with the ones before, smoothing those and the fine textures
 /// (billboards, leaves, fences) too, in place of MSAA.
-pub const ANTIALIASING: [(&str, &str, &str); 5] = [
+pub const ANTIALIASING: [(&str, &str, &str); 6] = [
     ("off", "Off", "msaa=1"),
+    ("smaa", "SMAA", "msaa=1,smaa"),
     ("msaa2", "MSAA 2×", "msaa=2"),
     ("msaa4", "MSAA 4×", "msaa=4"),
     ("msaa8", "MSAA 8×", "msaa=8"),
@@ -209,7 +210,7 @@ impl Quality {
 
     /// The anti-aliasing this preset draws with ([`ANTIALIASING`]).
     pub fn antialiasing(self) -> &'static str {
-        ["off", "taa", "msaa4", "msaa2", "msaa8", "msaa4", "taa"][self as usize]
+        ["smaa", "taa", "msaa4", "msaa2", "msaa8", "msaa4", "taa"][self as usize]
     }
 
     /// The most pixels this preset draws the scene with on Auto, as the
@@ -223,7 +224,7 @@ impl Quality {
     pub fn has(self, name: &str) -> bool {
         let off: &[&str] = match self {
             Quality::Low => &["ao", "shafts", "smooth", "cinematic", "grass", "gtao", "contact", "ssr", "bounce", "litair"],
-            Quality::Medium => &["shafts", "smooth", "gtao", "ssr", "bounce", "litair"],
+            Quality::Medium => &["shafts", "smooth", "ssr", "litair"],
             _ => &[],
         };
         // On with this preset though off unless asked. The trackside
@@ -302,7 +303,7 @@ pub fn parse_difficulty(text: &str) -> Option<[[u32; 3]; 4]> {
     (n.len() == 12 && n.iter().all(|v| (1..=MOST_STEP).contains(v))).then_some(t)
 }
 
-pub const UPGRADES: [(&str, &str, bool); 36] = [
+pub const UPGRADES: [(&str, &str, bool); 39] = [
     ("lighting", "Per-pixel lighting", true),
     ("shadows", "Sun shadows", true),
     ("distance", "Far draw distance and haze", true),
@@ -351,6 +352,10 @@ pub const UPGRADES: [(&str, &str, bool); 36] = [
     // The original's low-poly models rounded off (curved surfaces):
     // cheap, so on with every preset.
     ("curves", "Rounder riders and bikes", true),
+    // Cheap modern effects, on with Enhanced.
+    ("cloudshade", "Cloud shadows", true),
+    ("reuse", "Smarter shading (reuses frames)", true),
+    ("deband", "Smooth sky gradients", true),
 ];
 
 #[derive(Debug, Clone, PartialEq)]

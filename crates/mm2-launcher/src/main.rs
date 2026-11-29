@@ -3152,11 +3152,11 @@ fn set_preset(s: &mut Settings, q: Quality) {
 /// [`PAIRS`] shows with the first. Any switch in none shows in the last
 /// group (see [`grouped`]).
 const EFFECT_GROUPS: [(&str, &[&str]); 5] = [
-    ("Light and shadow", &["raytracing", "lighting", "shadows", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic"]),
+    ("Light and shadow", &["raytracing", "lighting", "shadows", "cloudshade", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic"]),
     ("Ground and grass", &["ground", "closeup", "smooth", "grass", "wind", "ruts", "distance", "far"]),
     ("Dirt and mud", &["dust", "roost", "mud"]),
     ("Bikes and scenery", &["bikes", "curves", "scenery", "cinematic"]),
-    ("Speed and sharpness", &["dynamic", "fsr", "supersample"]),
+    ("Speed and sharpness", &["dynamic", "reuse", "fsr", "supersample", "deband"]),
 ];
 
 /// Two switches doing one job, shown as one choice of three: off, the
@@ -3199,13 +3199,14 @@ fn advanced_graphics(ui: &mut egui::Ui, s: &mut Settings) {
     look::label(
         ui,
         "Anti-aliasing",
-        "MSAA smooths the edges of models and ground. TAA blends each frame with the ones before, so billboards, leaves and fences hold still too, and sharpens a scene drawn below 100%.",
+        "MSAA smooths the edges of models and ground. SMAA finds the edges in the finished picture and smooths them: crisp and very light. TAA blends each frame with the ones before, so billboards, leaves and fences hold still too, and sharpens a scene drawn below 100%.",
     );
     let current = ANTIALIASING.iter().find(|a| a.0 == s.antialiasing).map_or("msaa4", |a| a.0);
     let choices: Vec<_> = ANTIALIASING
         .iter()
         .map(|a| Choice::new(a.0, if a.0 == "taa" { "TAA" } else { a.1 }).hover(match a.0 {
             "off" => "None: the fastest, the roughest edges.",
+            "smaa" => "SMAA: finds the edges in the finished picture and smooths them, leaves and fences included. Crisp, never blurry, and very light: the best choice on a laptop.",
             "taa" => "Temporal: steadier and about as fast as MSAA 2×; a little softer.",
             _ => "Each step up costs frame rate, most with ray tracing.",
         }))
@@ -3339,6 +3340,9 @@ fn effect_about(name: &str) -> &'static str {
         "roost" => "Real roost: while the back tyre spins (or you pull hard, or slide through a turn) it throws a low jet of fine grit, crumbs and a few clods out from under it, with a brown plume of dirt hanging behind. The harder it spins, the more it throws. It all falls fast. Only on dirt; mud in the rain. Replaces the original's tiny dirt specks. Light on frame rate, and fewer pieces on Low.",
         "mud" => "Mud and spray caking bikes and riders.",
         "curves" => "The original game's low-poly riders, bikes, podium and round props (hay bales, barrels, tyres) drawn with gently curved surfaces, so helmets, tyres and fenders lose their flat facets and jagged outlines. Hard edges stay sharp, and the models' own shapes are kept: it only rounds off between their points. Worked out as a track loads; costs a little on a slower computer. The free graphics' models are already round, so they stay as they are.",
+        "cloudshade" => "Soft, faint shadows of clouds drift slowly across the land on open-air tracks, as on a real summer day: the sun dims a little where one passes over, hills and riders alike. Fainter when it's overcast, none at night or indoors. Costs next to nothing.",
+        "reuse" => "Ambient occlusion and bounce light are worked out a part at a time, each frame finishing what the last one started, and blended over a few frames. Looks the same, costs a third as much, so laptops and the browser get the better ambient occlusion and bounce light too. Costs nothing: it saves frame rate.",
+        "deband" => "Smooths out the faint stripes (banding) you can see in a clear sky, haze or dark shade, by adding noise far too fine to notice before the picture goes to the screen. Costs nothing.",
         "grime" => "Dirt builds up very slowly on the bikes and riders through a race, the colour of the track you ride: a light dust on the wheels and lower bike first, creeping up the boots and legs lap by lap. Riding in another rider's roost spatters your front, a crash scuffs dirt up your side, and wet tracks cake on mud much faster. Takes the place of the quicker mud caking. Looks only, light on frame rate.",
         "bikes" => "Shiny paint and metal, and smoother riders.",
         "shafts" => "Beams of sunlight past hills, trees and riders.",

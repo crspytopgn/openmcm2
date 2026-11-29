@@ -97,6 +97,7 @@ mod graphics;
 mod online;
 mod playclock;
 mod polish;
+mod smaa;
 mod post;
 mod finish;
 mod podium;

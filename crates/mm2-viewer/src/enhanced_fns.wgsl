@@ -575,3 +575,51 @@ fn shade_pbr(m: Pbr, v: vec3<f32>, l: vec3<f32>, sun_lin: vec3<f32>, lit: f32, s
     out.reflected += sky_reflected(r, rough) * env * reflection_seen(nv, m.ao, rough) * sky;
     return out;
 }
+
+// ---- The clouds' shadows over the land. ----
+//
+// A layer of fair-weather cloud 3000 ft up, drifting with the wind, its
+// shadow cast down the sun's way: soft at the edges (a cloud is no hard
+// thing, and the sun is half a degree wide), slow, and faint, the sun
+// dimmed by enh.modern.x at most. Value noise in a few octaves, fixed to
+// the land so a shadow stays put as the camera moves.
+
+fn cloud_hash(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1030));
+    let r = q + dot(q, q.yx + 33.33);
+    return fract((r.x + r.y) * r.x);
+}
+
+fn cloud_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(cloud_hash(i), cloud_hash(i + vec2<f32>(1.0, 0.0)), u.x), mix(cloud_hash(i + vec2<f32>(0.0, 1.0)), cloud_hash(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+}
+
+const CLOUD_HEIGHT: f32 = 3000.0;
+// Ft across a cloud's first octave: puffs a few hundred ft to a
+// thousand across.
+const CLOUD_SIZE: f32 = 1800.0;
+
+// How much of the sun gets past the clouds to `world`, 0 to 1.
+fn cloud_shade(world: vec3<f32>) -> f32 {
+    if (enh.modern.x <= 0.0) {
+        return 1.0;
+    }
+    let l = enh.to_sun.xyz;
+    let up = max(l.y, 0.2);
+    let on_layer = world.xz + l.xz / up * (CLOUD_HEIGHT - world.y) + vec2<f32>(enh.modern.y, enh.modern.y * 0.4);
+    var q = on_layer / CLOUD_SIZE;
+    var sum = 0.0;
+    var amp = 0.5;
+    // Two octaves: the shadow is soft, finer ones would not show (and
+    // each is a few dozen sums a pixel).
+    for (var k = 0; k < 2; k++) {
+        sum += cloud_noise(q) * amp;
+        q = vec2<f32>(q.x * 1.6 - q.y * 1.2, q.x * 1.2 + q.y * 1.6) + 7.1;
+        amp *= 0.5;
+    }
+    let density = smoothstep(0.42, 0.6, sum);
+    return 1.0 - density * enh.modern.x;
+}
