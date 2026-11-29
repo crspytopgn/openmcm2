@@ -1173,6 +1173,7 @@ impl TerrainRenderer {
         if let Some(e) = &mut self.enhanced {
             // FSR's targets made while it would be drawn.
             e.post.fsr_wanted = showing.is_some_and(|s| s.fsr) && (scene != (width, height) || showing.is_some_and(|s| s.taa)) && scene.0 <= width;
+            e.post.smaa(device, queue, showing.is_some_and(|s| s.smaa), (width, height));
         }
         let (start, end) = self.fog_range;
         // The enhanced haze: half as thick as the game's fog at its end,
@@ -1468,6 +1469,18 @@ impl TerrainRenderer {
                     }
                 },
                 sh: self.env_baked.as_ref().map_or([[0.0; 4]; 9], |b| b.2),
+                // Outdoors by day only (a stadium has no sky box), fainter as the
+                // sky clouds over and the sun's own light goes soft.
+                modern: [
+                    if on.cloud_shadows && self.sky.is_some() && night_lamps.is_none() {
+                        CLOUD_SHADE * (1.0 - day.as_ref().map_or(0.0, |d| d.cover.max(d.night)) * 0.8)
+                    } else {
+                        0.0
+                    },
+                    time * 30.0,
+                    0.0,
+                    0.0,
+                ],
             };
             queue.write_buffer(&e.shared.buffer, 0, bytemuck::bytes_of(&enh));
         }
@@ -2279,6 +2292,9 @@ const NIGHT_HAZE: f32 = 0.12;
 /// How thick the lit air is on the usual presets, of Enhanced+'s: a hint of
 /// light and shade in the air, not a haze.
 const LIT_AIR_SUBTLE: f32 = 0.5;
+/// How much of the sun a cloud's shadow takes away at most: faint, as a
+/// thin summer cloud's (enhanced_fns.wgsl `cloud_shade`).
+const CLOUD_SHADE: f32 = 0.3;
 const NIGHT_SKY: wgpu::Color = wgpu::Color { r: 0.006, g: 0.008, b: 0.016, a: 1.0 };
 
 /// How strongly the ray-traced light shafts show (crate::rt).

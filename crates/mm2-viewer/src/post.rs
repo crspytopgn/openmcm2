@@ -138,6 +138,12 @@ struct PostGlobals {
     view_up: [f32; 4],
     /// x 1 for the horizon-based occlusion (GTAO).
     extra: [f32; 4],
+    /// x 1 to dither the last step, so smooth skies show no bands; y 1
+    /// with the moving models' motion drawn; z the frame (0 to 63); w
+    /// settling over the frames: 1 starting, 2 with a history.
+    modern: [f32; 4],
+    /// From this frame's camera space to the last frame's screen.
+    settle_before: [[f32; 4]; 4],
 }
 
 /// What the screen-space effects need of the scene beyond the projection.
@@ -200,6 +206,15 @@ struct Targets {
     bounce: wgpu::TextureView,
     bounce_group: wgpu::BindGroup,
     bounce_blur_group: wgpu::BindGroup,
+    /// Settling over the frames (fs_settle): this frame's blurred
+    /// occlusion and bounce before they are settled into `blurred` and
+    /// `bounce`, copies of those kept for the next frame, the groups
+    /// settling them, and the textures to copy between.
+    ao_fresh: wgpu::TextureView,
+    bounce_fresh: wgpu::TextureView,
+    ao_settle_group: wgpu::BindGroup,
+    bounce_settle_group: wgpu::BindGroup,
+    settle_copies: [(wgpu::Texture, wgpu::Texture); 2],
     fsr: Option<FsrTargets>,
 }
 
@@ -234,6 +249,17 @@ pub struct Post {
     /// Whether FSR's targets are wanted at the next frame (the upgrade
     /// `fsr` on, and the scene drawn smaller or temporally anti-aliased).
     pub fsr_wanted: bool,
+    /// SMAA (crate::smaa) after the last step, made when first wanted.
+    smaa: Option<crate::smaa::Smaa>,
+    /// The screen's format, for SMAA's picture.
+    format: wgpu::TextureFormat,
+    /// Settling the occlusion and bounce over the frames (fs_settle).
+    ao_settle: wgpu::RenderPipeline,
+    bounce_settle: wgpu::RenderPipeline,
+    /// The last frame's from the drawing to its screen, whether it was
+    /// settled (so this one has a history), and the frames counted.
+    settle_last: std::cell::Cell<Option<Mat4>>,
+    frame: std::cell::Cell<u32>,
     /// Copies the anti-aliased depth's first sample (`depth_single`).
     depth_copy: Option<wgpu::RenderPipeline>,
     /// Which of the outputs is written next, and whether the other holds
@@ -384,6 +410,12 @@ impl Post {
                 mapped_at_creation: false,
             }),
             fsr_wanted: false,
+            smaa: None,
+            format,
+            ao_settle: pipeline(device, &single, "fs_settle", AO_FORMAT, None),
+            bounce_settle: pipeline(device, &single, "fs_settle", HDR_FORMAT, None),
+            settle_last: std::cell::Cell::new(None),
+            frame: std::cell::Cell::new(0),
             taa_next: std::cell::Cell::new(0),
             taa_valid: std::cell::Cell::new(false),
             targets: None,
@@ -466,7 +498,12 @@ impl Post {
         // The occlusion at half size.
         let half = (size.0.div_ceil(2), size.1.div_ceil(2));
         let ao = view(Self::texture(device, "ao", half, AO_FORMAT, 1, draw));
-        let blurred = view(Self::texture(device, "ao blurred", half, AO_FORMAT, 1, draw));
+        let copied = draw | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
+        let blurred_texture = keep(Self::texture(device, "ao blurred", half, AO_FORMAT, 1, copied));
+        let blurred = blurred_texture.create_view(&Default::default());
+        let ao_fresh = view(Self::texture(device, "ao this frame", half, AO_FORMAT, 1, draw));
+        let ao_kept_texture = keep(Self::texture(device, "ao settled before", half, AO_FORMAT, 1, copied));
+        let ao_kept = ao_kept_texture.create_view(&Default::default());
         let ssr = view(Self::texture(device, "reflections", half, HDR_FORMAT, 1, draw));
         let mut bloom = Vec::new();
         let mut s = size;
@@ -499,12 +536,18 @@ impl Post {
             .collect();
         let shafts = self.traced_shafts.clone().unwrap_or_else(|| self.blank.clone());
         let bounce_raw = view(Self::texture(device, "bounce", half, HDR_FORMAT, 1, draw));
-        let bounce = view(Self::texture(device, "bounce blurred", half, HDR_FORMAT, 1, draw));
+        let bounce_texture = keep(Self::texture(device, "bounce blurred", half, HDR_FORMAT, 1, copied));
+        let bounce = bounce_texture.create_view(&Default::default());
+        let bounce_fresh = view(Self::texture(device, "bounce this frame", half, HDR_FORMAT, 1, draw));
+        let bounce_kept_texture = keep(Self::texture(device, "bounce settled before", half, HDR_FORMAT, 1, copied));
+        let bounce_kept = bounce_kept_texture.create_view(&Default::default());
         let bounce_group = self.group(device, &self.bounce, &[(1, read), (2, &hdr)], true, false);
         let bounce_blur_group = self.group(device, &self.bounce_blur, &[(1, read), (4, &bounce_raw)], true, false);
         let composite = self.group(device, &self.composite, &[(1, &depth_only), (2, &hdr), (3, &blurred), (6, &bloom[0]), (7, &shafts), (9, &ssr), (10, &bounce)], true, true);
         let motion = view(Self::texture(device, "motion", size, MOTION_FORMAT, 1, draw));
         let motion_depth = view(Self::texture(device, "motion depth", size, MOTION_DEPTH, 1, wgpu::TextureUsages::RENDER_ATTACHMENT));
+        let ao_settle_group = self.group(device, &self.ao_settle, &[(1, read), (3, &ao_kept), (4, &ao_fresh), (8, &motion)], true, true);
+        let bounce_settle_group = self.group(device, &self.bounce_settle, &[(1, read), (3, &bounce_kept), (4, &bounce_fresh), (8, &motion)], true, true);
         // At the screen's size: drawn smaller, the scene is rebuilt from the
         // frames' shifted samples at the screen's own sharpness, not
         // stretched.
@@ -551,6 +594,7 @@ impl Post {
             }
         });
         self.taa_valid.set(false);
+        self.settle_last.set(None);
         self.targets = Some(Targets {
             _held: held.into_inner(),
             output,
@@ -564,6 +608,11 @@ impl Post {
             bounce,
             bounce_group,
             bounce_blur_group,
+            ao_fresh,
+            bounce_fresh,
+            ao_settle_group,
+            bounce_settle_group,
+            settle_copies: [(blurred_texture, ao_kept_texture), (bounce_texture, bounce_kept_texture)],
             fsr,
             size,
             msaa,
@@ -609,6 +658,17 @@ impl Post {
         self.targets.as_ref().map(|t| (&t.motion, &t.motion_depth))
     }
 
+    /// Makes SMAA's pictures for a screen of `size` when `on`, else lets
+    /// them go.
+    pub fn smaa(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, on: bool, size: (u32, u32)) {
+        if !on {
+            self.smaa = None;
+            return;
+        }
+        let format = self.format;
+        self.smaa.get_or_insert_with(|| crate::smaa::Smaa::new(device, queue, format)).ready(device, queue, size);
+    }
+
     /// Finishes the frame onto `target`: occlusion and bloom when on, and
     /// tone mapped unless the original look is showing.
     pub fn finish(
@@ -627,6 +687,11 @@ impl Post {
         mut timer: Option<&mut crate::gpu_time::GpuTimer>,
     ) {
         let Some(t) = &self.targets else { return };
+        // With SMAA the finished picture goes to its own, then onto the
+        // screen through its passes.
+        let smaa = self.smaa.as_ref().filter(|_| showing.is_some_and(|e| e.smaa)).and_then(|s| Some((s, s.input()?)));
+        let screen_target = target;
+        let target = smaa.map_or(target, |s| s.1);
         if taa.is_none_or(|a| a.fresh) {
             self.taa_valid.set(false);
         }
@@ -636,6 +701,14 @@ impl Post {
         let contact = showing.map_or(0.0, |e| if e.contact { screen_fx.contact } else { 0.0 });
         let wet = showing.map_or(0.0, |e| if e.ssr && !e.raytracing { screen_fx.wet } else { 0.0 });
         let bounce = showing.is_some_and(|e| e.bounce);
+        // The occlusion and the bounce settled over the frames, a part
+        // worked out each (fs_settle); the last frame's view to find
+        // where each surface was, when it was settled too.
+        let settle = showing.is_some_and(|e| e.settle) && (ao || contact > 0.0 || bounce);
+        let frame = self.frame.get().wrapping_add(1);
+        self.frame.set(frame);
+        let before = if settle { self.settle_last.get() } else { None };
+        self.settle_last.set(settle.then_some(proj * screen_fx.view));
         let bold = showing.is_some_and(|e| e.look == crate::graphics::Look::Bold);
         // FSR in place of the plain stretch (and of temporal anti-aliasing's
         // own sharpening): only drawn smaller than the screen, or temporally
@@ -708,6 +781,17 @@ impl Post {
                 _ if bounce => BOUNCE_STRENGTH,
                 _ => 0.0,
             }, BOUNCE_REACH, (fsr.is_some() && taa.is_some()) as u32 as f32],
+            modern: [
+                showing.is_some_and(|e| e.deband) as u32 as f32,
+                taa.is_some() as u32 as f32,
+                (frame % 64) as f32,
+                match (settle, before) {
+                    (false, _) => 0.0,
+                    (true, None) => 1.0,
+                    (true, Some(_)) => 2.0,
+                },
+            ],
+            settle_before: (before.unwrap_or(Mat4::IDENTITY) * screen_fx.view.inverse()).to_cols_array_2d(),
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
         if fsr.is_some() {
@@ -783,14 +867,32 @@ impl Post {
             pass(encoder, &t.ssr, false, &self.ssr, &t.ssr_group);
             mark(encoder, "post: reflections");
         }
+        // Settled: blurred into this frame's, settled with the last
+        // frame's into the one the last step reads, and that kept for the
+        // next frame.
+        let keep = |encoder: &mut wgpu::CommandEncoder, (from, to): &(wgpu::Texture, wgpu::Texture)| {
+            encoder.copy_texture_to_texture(from.as_image_copy(), to.as_image_copy(), from.size());
+        };
         if ao || contact > 0.0 {
             pass(encoder, &t.ao, false, &self.ao, &t.ao_group);
-            pass(encoder, &t.blurred, false, &self.ao_blur, &t.blur_group);
+            if settle {
+                pass(encoder, &t.ao_fresh, false, &self.ao_blur, &t.blur_group);
+                pass(encoder, &t.blurred, false, &self.ao_settle, &t.ao_settle_group);
+                keep(encoder, &t.settle_copies[0]);
+            } else {
+                pass(encoder, &t.blurred, false, &self.ao_blur, &t.blur_group);
+            }
             mark(encoder, "post: ao");
         }
         if bounce {
             pass(encoder, &t.bounce_raw, false, &self.bounce, &t.bounce_group);
-            pass(encoder, &t.bounce, false, &self.bounce_blur, &t.bounce_blur_group);
+            if settle {
+                pass(encoder, &t.bounce_fresh, false, &self.bounce_blur, &t.bounce_blur_group);
+                pass(encoder, &t.bounce, false, &self.bounce_settle, &t.bounce_settle_group);
+                keep(encoder, &t.settle_copies[1]);
+            } else {
+                pass(encoder, &t.bounce, false, &self.bounce_blur, &t.bounce_blur_group);
+            }
             mark(encoder, "post: bounce");
         }
         if bloom {
@@ -821,6 +923,10 @@ impl Post {
                 pass(encoder, target, false, &self.composite, composite);
                 mark(encoder, "post: composite");
             }
+        }
+        if let Some((s, _)) = smaa {
+            s.apply(encoder, screen_target);
+            mark(encoder, "post: smaa");
         }
     }
 }

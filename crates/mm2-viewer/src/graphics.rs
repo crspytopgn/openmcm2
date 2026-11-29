@@ -128,6 +128,13 @@ pub struct Enhanced {
     /// apart and blended with the ones before, so fine textures and thin
     /// edges hold still (crate::post).
     pub taa: bool,
+    /// SMAA 1x (crate::smaa) on the finished picture: crisp edges for
+    /// little cost, instead of (or with) the other anti-aliasing.
+    pub smaa: bool,
+    /// The occlusion and the bounce light worked out a part each frame
+    /// and settled over the frames (post.wgsl fs_settle): the better
+    /// occlusion for the plain one's cost, the bounce for a third of its.
+    pub settle: bool,
     /// The 3D scene drawn with more pixels than the screen has (up to
     /// 4K's worth, at most twice across) and shrunk to it: the finest
     /// edges, fences, leaves and far detail without shimmer (Max).
@@ -151,6 +158,14 @@ pub struct Enhanced {
     /// roost, going down or on wet ground; in place of `mud`'s quicker
     /// caking. Off unless asked.
     pub grime: bool,
+    /// The shadows of clouds drifting over the land (enhanced_fns.wgsl
+    /// `cloud_shade`): soft, slow and faint, the sun dimmed a little
+    /// where a cloud passes over. Off unless asked.
+    pub cloud_shadows: bool,
+    /// The picture's last step dithered by under a step of the screen's
+    /// colours (post.wgsl `dither_8bit`), so a smooth sky or haze shows
+    /// no bands.
+    pub deband: bool,
     /// The original game's menu art scaled up with an edge-aware
     /// pixel-art filter as it loads (mm2_formats::xbr): smooth edges on a
     /// big screen, no new art. Cheap, so on unless turned off.
@@ -284,6 +299,10 @@ impl Default for Enhanced {
             bounce: false,
             fsr: false,
             grime: true,
+            cloud_shadows: true,
+            deband: true,
+            smaa: false,
+            settle: true,
             menus: true,
             mud_start: 0.0,
             detail: 0.5,
@@ -311,6 +330,9 @@ fn preset(e: &mut Enhanced, name: &str) -> Result<(), String> {
         "low" => {
             LOW.store(true, Ordering::Relaxed);
             e.msaa = 1;
+            // SMAA's crisp edges for about half a millisecond on a
+            // laptop's graphics, where MSAA would cost several.
+            e.smaa = true;
             e.ao = false;
             e.shafts = false;
             e.smooth = false;
@@ -335,7 +357,10 @@ fn preset(e: &mut Enhanced, name: &str) -> Result<(), String> {
             e.taa = true;
             e.shafts = false;
             e.smooth = false;
-            e.gtao = false;
+            // The better occlusion and the bounce stay: settled over the
+            // frames (`settle`) they cost about what the plain occlusion
+            // did.
+            e.bounce = e.bounce || e.settle;
             e.ssr = false;
             e.lit_air = false;
             e.dust_amount = 0.75;
@@ -544,6 +569,9 @@ impl Enhanced {
                     _ => return Err(format!("msaa must be 1, 2, 4 or 8, not {n}")),
                 };
                 e.fewer_samples_past_qhd = false;
+                // An anti-aliasing chosen in place of the preset's: SMAA
+                // only when it says so too (`msaa=1,smaa`).
+                e.smaa = false;
                 continue;
             }
             let on = !off;
@@ -586,6 +614,8 @@ impl Enhanced {
                 "air" => e.air = on,
                 "raytracing" | "rt" => e.raytracing = on,
                 "taa" | "temporal" => e.taa = on,
+                "smaa" => e.smaa = on,
+                "reuse" => e.settle = on,
                 "dynamic" | "dynamic-resolution" => {
                     e.dynamic = on;
                     e.sheds = on;
@@ -593,6 +623,8 @@ impl Enhanced {
                 "supersample" | "ssaa" => e.supersample = on,
                 "far" | "far-detail" => e.far = on,
                 "bounce" | "gi" => e.bounce = on,
+                "cloudshade" => e.cloud_shadows = on,
+                "deband" => e.deband = on,
                 "fsr" | "upscaling" => e.fsr = on,
                 "closeup" | "close-up" => e.close_up = on,
                 "wind" => e.wind = on,
@@ -600,7 +632,7 @@ impl Enhanced {
                 "menus" | "sharp-menus" => e.menus = on,
                 _ => {
                     return Err(format!(
-                        "unknown upgrade {item:?}: try no-msaa, no-lighting, no-shadows, no-distance, no-bloom, no-ao, no-sky, no-grade, no-ground, no-grass, no-clouds, no-ruts, no-dust, no-roost, no-bikes, no-shafts, no-cinematic, no-mud, no-grime, no-smooth, no-scenery, no-surfaces, no-trees, no-soft, no-wear, no-round, no-curves, no-floodlights, no-nightlights, no-gtao, no-contact, no-ssr, no-skylight, no-pbr, no-filmic, no-air, no-closeup, no-wind, no-litair, no-menus, no-dynamic, raytracing, taa, supersample, far, bounce, fsr, mud=0.5, detail=0.5, msaa=8, quality=low/medium/high/raytraced/ultra/max/nextgen, look=warm, resolution=1080p or 85%, weather=rain or time=dusk"
+                        "unknown upgrade {item:?}: try no-msaa, no-lighting, no-shadows, no-distance, no-bloom, no-ao, no-sky, no-grade, no-ground, no-grass, no-clouds, no-ruts, no-dust, no-roost, no-bikes, no-shafts, no-cinematic, no-mud, no-grime, no-smooth, no-scenery, no-surfaces, no-trees, no-soft, no-wear, no-round, no-curves, no-floodlights, no-nightlights, no-gtao, no-contact, no-ssr, no-skylight, no-pbr, no-filmic, no-air, no-closeup, no-wind, no-litair, no-menus, no-dynamic, raytracing, taa, smaa, supersample, far, bounce, fsr, no-cloudshade, no-deband, no-reuse, mud=0.5, detail=0.5, msaa=8, quality=low/medium/high/raytraced/ultra/max/nextgen, look=warm, resolution=1080p or 85%, weather=rain or time=dusk"
                     ))
                 }
             }
@@ -906,9 +938,11 @@ impl Enhanced {
         }
         self.cinematic = false;
         // Screen-space reflections march far across the screen per pixel,
-        // and the horizon-based occlusion many taps a pixel: too heavy here.
+        // and the horizon-based occlusion many taps a pixel: too heavy here,
+        // but for the occlusion settled over the frames, a slice a frame
+        // (`settle`): as many taps as the plain one.
         self.ssr = false;
-        self.gtao = false;
+        self.gtao = self.gtao && self.settle;
         self.shadow_side = self.shadow_side.min(crate::enhance::SHADOW_SIDE);
         self.supersample = false;
         self.far = false;

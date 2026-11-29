@@ -42,6 +42,9 @@ export const UPGRADES = [
   ["fsr", "AMD FSR upscaling", true, "AMD FidelityFX Super Resolution: on a big screen the 3D scene is drawn smaller to stay smooth; FSR stretches it back up along its edges and gently sharpens it, so it looks close to full sharpness instead of soft. With TAA it rebuilds the picture from several frames, as FSR 2 does. A big help on laptops."],
   ["curves", "Rounder riders and bikes", true, "The original game's low-poly riders, bikes, podium and round props (hay bales, barrels, tyres) drawn with gently curved surfaces, so helmets, tyres and fenders lose their flat facets and jagged outlines. Hard edges stay sharp, and the models' own shapes are kept: it only rounds off between their points. Worked out as a track loads; costs a little on a slower computer. The free graphics' models are already round, so they stay as they are."],
   ["grime", "Dirt builds up on bikes and riders", true, "Dirt builds up very slowly on the bikes and riders through a race, the colour of the track you ride: a light dust on the wheels and lower bike first, creeping up the boots and legs lap by lap. Riding in another rider's roost spatters your front, a crash scuffs dirt up your side, and wet tracks cake on mud much faster. Takes the place of the quicker mud caking. Looks only, light on frame rate."],
+  ["cloudshade", "Cloud shadows", true, "Soft, faint shadows of clouds drift slowly across the land on open-air tracks, as on a real summer day: the sun dims a little where one passes over, hills and riders alike. Fainter when it's overcast, none at night or indoors. Costs next to nothing."],
+  ["reuse", "Smarter shading (reuses frames)", true, "Ambient occlusion and bounce light are worked out a part at a time, each frame finishing what the last one started, and blended over a few frames. Looks the same, costs a third as much, so laptops and the browser get the better ambient occlusion and bounce light too. Costs nothing: it saves frame rate."],
+  ["deband", "Smooth sky gradients", true, "Smooths out the faint stripes (banding) you can see in a clear sky, haze or dark shade, by adding noise far too fine to notice before the picture goes to the screen. Costs nothing."],
   ["menus", "Sharper menu art", true, "The original menus' pictures, icons and lettering (from your own MM2 files or the demo) scaled up as they load with an edge-aware pixel-art filter (xBR), so their stair-stepped edges come out smooth on a big screen instead of blocky. Nothing is redrawn or downloaded and the colours stay the same: only the edges are rounded off. Costs nothing while you play. The new look menus are already sharp and don't change."],
 ];
 
@@ -65,13 +68,13 @@ const GROUPS = [
 // Pairs that do one job, shown as one choice of three: off, the first
 // alone, or both (the launcher's PAIRS).
 const PAIRS = {
-  ao: ["gtao", "Ambient occlusion", ["Off", "Standard", "Better (GTAO)"], "Corners and contacts darkened, as ambient light is. Better: a truer ambient occlusion, deeper in creases and corners. Not in a browser: too heavy, so Better draws as Standard."],
+  ao: ["gtao", "Ambient occlusion", ["Off", "Standard", "Better (GTAO)"], "Corners and contacts darkened, as ambient light is. Better: a truer ambient occlusion, deeper in creases and corners. In a browser only with Smarter shading on (it makes Better as light as Standard)."],
   mud: ["grime", "Mud on bikes and riders", ["Off", "Quick caking", "Builds up slowly"], "Mud and spray on the bikes and riders. Quick caking: mud cakes on in a few minutes, as before. Builds up slowly: dirt the colour of the track creeps up the bike and rider lap by lap, roost spatters your front and a crash scuffs your side."],
 };
 // Whether a quality preset keeps an upgrade on (Quality::has).
 function presetHas(quality, name) {
   if (quality === "auto") quality = "low"; // browsers seldom name the graphics card
-  const off = { low: ["ao", "shafts", "smooth", "cinematic", "grass", "gtao", "contact", "ssr", "bounce", "litair"], medium: ["shafts", "smooth", "gtao", "ssr", "bounce", "litair"] }[quality] || [];
+  const off = { low: ["ao", "shafts", "smooth", "cinematic", "grass", "gtao", "contact", "ssr", "bounce", "litair"], medium: ["shafts", "smooth", "ssr", "litair"] }[quality] || [];
   if (quality === "nextgen" && ["bounce", "bloom", "bikes", "scenery"].includes(name)) return true;
   return !off.includes(name) && UPGRADES.some(([n, , on]) => n === name && on);
 }

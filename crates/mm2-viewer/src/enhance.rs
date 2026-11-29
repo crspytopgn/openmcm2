@@ -137,6 +137,9 @@ pub struct EnhGlobals {
     pub ibl: [f32; 4],
     /// Its irradiance as harmonics (crate::ibl::bake).
     pub sh: [[f32; 4]; 9],
+    /// x how dark the clouds' shadows over the land are (0 off), y their
+    /// drift (ft), zw unused.
+    pub modern: [f32; 4],
 }
 
 /// What the shared group is made of, kept to make it again.

@@ -52,6 +52,13 @@ struct Post {
     // y how strongly the light bounced off what is round about shows
     // (fs_bounce, 0 for none); z its reach (ft).
     extra: vec4<f32>,
+    // x 1 to dither the picture's last step (smooth skies, fs_composite);
+    // y 1 where the moving models' motion is drawn this frame; z the
+    // frame's number (0 to 63); w 1 when the occlusion and the bounce are
+    // worked out a part a frame and settled over the frames (fs_settle).
+    modern: vec4<f32>,
+    // From this frame's camera space to the last frame's screen (clip).
+    settle_before: mat4x4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> post: Post;
@@ -150,11 +157,16 @@ fn gtao(p: vec2<i32>, c: vec3<f32>, n: vec3<f32>, noise: f32, jitter: f32) -> f3
     let radius = post.params.x;
     let reach = clamp(radius * post.params.w / max(-c.z, 0.1), 3.0, 64.0);
     let eye = normalize(-c);
-    let slices = 3;
+    // Settling over the frames (fs_settle): one slice a frame, each
+    // frame's turned a third further round, so three frames hold what
+    // three slices would.
+    let settling = post.modern.w > 0.5;
+    let slices = select(3, 1, settling);
+    let turn = select(0.0, f32(u32(post.modern.z) % 3u), settling);
     let steps = 6;
     var seen = 0.0;
     for (var s = 0; s < slices; s++) {
-        let phi = (f32(s) + noise) * 3.14159 / f32(slices);
+        let phi = (f32(s) + turn + noise) * 3.14159 / 3.0;
         let way = vec2<f32>(cos(phi), sin(phi));
         // The slice's way in the camera's space (the screen's y is down).
         let dir = vec3<f32>(way.x, -way.y, 0.0);
@@ -241,7 +253,8 @@ fn fs_ao(in: Out) -> @location(0) vec4<f32> {
     let lifted = c + n * (0.03 + -c.z * 0.004);
     // A different turn each pixel; the blur after evens it out.
     let noise = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))));
-    let jitter = fract(noise * 7.31 + 0.5);
+    // Settling over the frames: the steps shifted each frame too.
+    let jitter = fract(noise * 7.31 + 0.5 + select(0.0, post.modern.z * 0.618034, post.modern.w > 0.5));
     var ao = 1.0;
     if (post.flags.x > 0.5) {
         if (post.extra.x > 0.5) {
@@ -291,12 +304,17 @@ fn fs_bounce(in: Out) -> @location(0) vec4<f32> {
     let n = normal_at(p, c);
     let radius = post.extra.z;
     let reach = clamp(radius * post.params.w / max(-c.z, 0.1), 4.0, 96.0);
-    let noise = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))));
-    let count = 10;
+    var noise = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))));
+    // Settling over the frames (fs_settle): 4 points a frame, turned and
+    // spread differently each frame, in place of 10 at once.
+    let settling = post.modern.w > 0.5;
+    let count = select(10, 4, settling);
+    let spread = select(0.5, fract(post.modern.z * 0.618034), settling);
+    noise = fract(noise + select(0.0, post.modern.z * 0.381966, settling));
     var sum = vec3<f32>(0.0);
     let scene = vec2<i32>(post.size.xy);
     for (var i = 0; i < count; i++) {
-        let t = (f32(i) + 0.5) / f32(count);
+        let t = (f32(i) + spread) / f32(count);
         let angle = f32(i) * 2.39996 + noise * 6.2832;
         let q = p + vec2<i32>(vec2<f32>(cos(angle), sin(angle)) * reach * sqrt(t));
         if (any(q < vec2<i32>(0)) || any(q >= scene) || depth_at(q) >= 1.0) {
@@ -340,6 +358,57 @@ fn fs_bounce_blur(in: Out) -> @location(0) vec4<f32> {
         }
     }
     return vec4<f32>(sum / max(weight, 1e-4), 1.0);
+}
+
+// ---- Settling over the frames. ----
+//
+// The occlusion and the bounce, worked out a part each frame (a third of
+// the occlusion's slices, under half the bounce's points), blended here
+// into what the frames before settled on: each half-size pixel's surface
+// found where it was a frame ago (by the camera's move, or on a moving
+// model by its own when drawn), and what was there kept within what the
+// pixels round about show now, so nothing trails. The same cost as the
+// plain occlusion for the better one, a third of it for the bounce.
+// `src_tex` is this frame's (blurred), `ao_tex` the settled last frame's.
+const SETTLE_KEEP: f32 = 0.8;
+
+@fragment
+fn fs_settle(in: Out) -> @location(0) vec4<f32> {
+    let half = vec2<i32>(in.position.xy);
+    let most = vec2<i32>(textureDimensions(src_tex)) - 1;
+    let now = textureLoad(src_tex, half, 0);
+    if (post.modern.w < 1.5) {
+        // The first frame, or after a jump: nothing to settle with.
+        return now;
+    }
+    var lo = now;
+    var hi = now;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let q = clamp(half + vec2<i32>(x, y), vec2<i32>(0), most);
+            let s = textureLoad(src_tex, q, 0);
+            lo = min(lo, s);
+            hi = max(hi, s);
+        }
+    }
+    let p = min(half * 2, vec2<i32>(post.size.xy) - 1);
+    let uv = (vec2<f32>(p) + 1.0) * post.size.zw;
+    var was = uv;
+    let m = textureLoad(motion_tex, p, 0);
+    if (post.modern.y > 0.5 && m.w > 0.5) {
+        was = uv + m.xy * post.size.zw;
+    } else {
+        let c = post.settle_before * vec4<f32>(view_at(p), 1.0);
+        if (c.w <= 0.0) {
+            return now;
+        }
+        was = vec2<f32>(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+    }
+    if (any(was < vec2<f32>(0.0)) || any(was > vec2<f32>(1.0))) {
+        return now;
+    }
+    let before = clamp(textureSampleLevel(ao_tex, smooth_sampler, was, 0.0), lo, hi);
+    return mix(now, before, SETTLE_KEEP);
 }
 
 // The occlusion blurred over 4×4 pixels, in four filtered taps.
@@ -614,6 +683,15 @@ fn traced_shafts(uv: vec2<f32>, p: vec2<i32>) -> f32 {
     return sum / weight;
 }
 
+// A triangle-shaped noise a step of an 8-bit screen wide (-1/255 to
+// 1/255, most of it near 0), from interleaved gradient noise (Jimenez
+// 2014) at two places so the pixels beside each other differ.
+fn dither_8bit(p: vec2<f32>) -> f32 {
+    let a = fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+    let b = fract(52.9829189 * fract(dot(p + vec2<f32>(47.0, 17.0), vec2<f32>(0.06711056, 0.00583715))));
+    return (a + b - 1.0) / 255.0;
+}
+
 @fragment
 fn fs_composite(in: Out) -> @location(0) vec4<f32> {
     var p = vec2<i32>(in.position.xy);
@@ -702,10 +780,22 @@ fn fs_composite(in: Out) -> @location(0) vec4<f32> {
     } else if (post.flags.w > 0.5) {
         c = grade(c, in.uv);
     }
-    let shown = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    var shown = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     // For FSR (fsr.wgsl) after: in gamma 2, as it wants it.
     if (post.scaled.w > 0.5) {
-        return vec4<f32>(sqrt(shown), 1.0);
+        var g = sqrt(shown);
+        if (post.modern.x > 0.5) {
+            g = clamp(g + vec3<f32>(dither_8bit(in.position.xy)), vec3<f32>(0.0), vec3<f32>(1.0));
+        }
+        return vec4<f32>(g, 1.0);
+    }
+    if (post.modern.x > 0.5) {
+        // Shifted up to half a step of the screen's 256 either way, in the
+        // screen's own (sRGB-like) steps: a smooth sky or haze no longer
+        // breaks into bands, and the noise is too fine to see.
+        // (Gamma 2 near enough for a step's size, and cheaper than 2.2.)
+        let g = clamp(sqrt(shown) + vec3<f32>(dither_8bit(in.position.xy)), vec3<f32>(0.0), vec3<f32>(1.0));
+        shown = g * g;
     }
     return vec4<f32>(shown, 1.0);
 }
