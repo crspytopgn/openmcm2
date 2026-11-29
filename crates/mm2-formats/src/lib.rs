@@ -21,6 +21,7 @@ pub mod glb;
 pub mod hires;
 pub mod lzw;
 pub mod mm1;
+pub mod mm1_bike;
 pub mod ogg;
 pub mod pe;
 mod reader;

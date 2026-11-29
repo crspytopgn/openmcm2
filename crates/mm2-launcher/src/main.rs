@@ -3578,12 +3578,12 @@ mod shots {
 const ABOUT_INTRO: &str = "Plays a video of your own in place of the original intro movie when the game starts, for example a remastered copy of the intro that you have. Pick an MP4 file with H.264 video (the most common kind, which most video tools save). It stays on your computer and is never uploaded or shared. A click or a key skips it, as with the original, and the game's own Intro Movie option still turns the intro off. If the file can't be played, the original intro plays instead (or none with the free version). A 4K video needs a fast computer: if yours can't keep up, it skips frames to stay in time with the sound, and a 1440p or 1080p copy plays more smoothly. Off unless you pick one.";
 
 /// The Extras' "Your own intro video": a file picked, or none.
-const ABOUT_MM1: &str = "Off unless you pick a folder. Point this at your own Motocross Madness (the first game, 1998) folder, or a folder of its add-on tracks (unzipped). Its outdoor tracks then show with the Nationals, their names ending in (MM1): the first game's own ground, textures and course, ridden on MM2's bikes. Your files stay where they are and nothing is downloaded or sent anywhere. The first game's skies are its own format, so these tracks borrow Voodoo Basin's, and the start line is put on the first level stretch of the course. Supercross tracks from the first game's editor aren't read yet.";
+const ABOUT_MM1: &str = "Off unless you pick a folder. Point this at your own Motocross Madness (the first game, 1998) folder, or a folder of its add-on tracks (unzipped). Its tracks then show in the race lists with (MM1) after their names, on the first game's own ground, textures and course: Nationals, the Canyon Country tracks with the Nationals, the waypoint races as Baja, the quarries as Stunt Quarries, and the season's Supercross tracks in MM2's Big Dome. Its bike and rider are added to the bike and outfit lists too (MM1 Red, Blue, Green and Yellow), riding with MM2's handling. Your files stay where they are and nothing is downloaded or sent anywhere. The first game's skies and stadiums are in its own formats, so these tracks borrow Voodoo Basin's sky and MM2's stadium.";
 
 fn mm1_folder(ui: &mut egui::Ui, path: &mut String) {
     use look::icon;
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Motocross Madness 1 tracks").family(look::bold_family())).on_hover_text(ABOUT_MM1);
+        ui.label(egui::RichText::new("Motocross Madness 1 tracks and bikes").family(look::bold_family())).on_hover_text(ABOUT_MM1);
         if ui.button(look::with(icon::ICON_FOLDER_OPEN, "Choose folder…")).on_hover_text(ABOUT_MM1).clicked() {
             if let Some(d) = rfd::FileDialog::new().set_title("Your Motocross Madness (1998) folder, or its add-on tracks").pick_folder() {
                 *path = d.display().to_string();

@@ -61,6 +61,7 @@ mod free_text;
 mod demo;
 mod demo_tracks;
 mod mm1_tracks;
+mod mm1_rides;
 mod drive;
 mod drive_sound;
 mod help;

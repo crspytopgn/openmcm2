@@ -416,11 +416,21 @@ struct Rides {
 fn rides() -> &'static Rides {
     static RIDES: std::sync::OnceLock<Rides> = std::sync::OnceLock::new();
     RIDES.get_or_init(|| {
-        let Some(root) = root() else { return Rides::default() };
-        let text = crate::fs::read_to_string(root.join("stockmap.toml")).unwrap_or_default();
-        let rides = parse_rides(&text, &root);
-        if !rides.bikes.is_empty() {
-            eprintln!("free pack: {} bikes, {} outfits", rides.bikes.len(), rides.outfits.len());
+        let mut rides = match root() {
+            Some(root) => {
+                let text = crate::fs::read_to_string(root.join("stockmap.toml")).unwrap_or_default();
+                let rides = parse_rides(&text, &root);
+                if !rides.bikes.is_empty() {
+                    eprintln!("free pack: {} bikes, {} outfits", rides.bikes.len(), rides.outfits.len());
+                }
+                rides
+            }
+            None => Rides::default(),
+        };
+        // The first game's bike and rider ride as the pack's do
+        // (crate::mm1_rides), their models and paints read from its files.
+        for (shape, rider) in crate::mm1_rides::shapes() {
+            rides.shapes.insert(shape.to_string(), (PathBuf::new(), rider));
         }
         rides
     })
@@ -517,6 +527,9 @@ pub fn winner_model(rider: &str) -> Option<String> {
 }
 
 pub fn outfit_model(outfit: &str) -> Option<String> {
+    if let Some(model) = crate::mm1_rides::outfit_model(outfit) {
+        return Some(model);
+    }
     let outfit = outfit.trim().to_ascii_lowercase();
     let o = rides().outfits.iter().find(|o| o.outfit == outfit).or_else(|| {
         // A mixed outfit goes on its set's rider.
@@ -821,12 +834,18 @@ pub fn rides_own_motions(name: &str) -> bool {
 
 /// Whether `name` is one of the pack's liveries or outfits.
 pub fn is_paint(name: &str) -> bool {
+    if crate::mm1_rides::is_paint(name) {
+        return true;
+    }
     let stem = stem_of(name);
     rides().paints.contains_key(&stem) || mixed(&stem).is_some()
 }
 
 /// A livery or outfit picture by its texture name.
 pub fn paint(name: &str) -> Option<crate::hires::Image> {
+    if let Some((w, h, rgba)) = crate::mm1_rides::paint(name) {
+        return Some(image(w, h, &rgba));
+    }
     let stem = stem_of(name);
     let Some(path) = rides().paints.get(&stem) else {
         return mix(&stem);
@@ -958,6 +977,9 @@ fn mix_pixels(mask: &[u8], base: &[u8], c: Mix) -> Vec<u8> {
 /// material first (the one a livery or outfit replaces), and the rest
 /// drawn in their own colours.
 fn shape(stem: &str) -> Option<(mm2_formats::slb::Model, Vec<mm2_formats::glb::Image>, PathBuf)> {
+    if let Some(model) = crate::mm1_rides::model(stem) {
+        return Some((model, Vec::new(), PathBuf::new()));
+    }
     let (path, rider) = rides().shapes.get(stem)?.clone();
     let data = crate::fs::read(&path).map_err(|e| eprintln!("{}: {e}", path.display())).ok()?;
     let frames: &[&str] = if rider { &RIDER_FRAMES } else { &BIKE_FRAMES };
