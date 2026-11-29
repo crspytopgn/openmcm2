@@ -29,7 +29,7 @@
 //! mm2-viewer ... --mute-in-background      // quiet while the window is in the background
 //! mm2-viewer ... --screenshot-key          // Ctrl+P saves a screenshot
 //! mm2-viewer ... --photo-mode              // F in a race: hold it still, fly the camera, Enter saves a picture
-//! mm2-viewer ... --big-head                // every rider's head grown, an old-school cheat (no leaderboard laps)
+//! mm2-viewer ... --big-head                // every rider's head grown, an old-school cheat (only the look)
 //! mm2-viewer ... --lap-gap                 // live gap to the best lap under the race panel
 //! mm2-viewer ... --steady-camera           // the chase camera turns and rises more gently
 //! mm2-viewer ... --fov=N                   // the Chase Cam's field of view (the game's 85)
@@ -5756,9 +5756,7 @@ impl App {
                     && setup.random_gates.is_none()
                     && setup.net.is_none_or(|n| !n.tag_ball && !n.tag_stunts);
                 let t = tweaks::get();
-                // Big Head changes only the picture, but it is a cheat: no
-                // leaderboard laps with it on either.
-                let fair = t.air_steer == 0 && t.air_brake == 0 && !t.quick_get_up && !t.forgiving_landings && !tweaks::more().big_head;
+                let fair = t.air_steer == 0 && t.air_brake == 0 && !t.quick_get_up && !t.forgiving_landings;
                 let lap_event = matches!(setup.event, frontend::EventKind::Baja | frontend::EventKind::Nationals | frontend::EventKind::Supercross | frontend::EventKind::Enduro);
                 playclock::race_began(self.tape.is_none().then(|| {
                     let cc = setup.ride.as_ref().map_or(250, |r| r.bike.cc);
