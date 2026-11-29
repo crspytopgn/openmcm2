@@ -65,9 +65,6 @@ pub fn smooth_upscale(img: &tga::Image, k: u32) -> tga::Image {
     tga::Image { width: bw, height: bh, rgba }
 }
 
-/// The magenta the game's art uses for "see through" (RGB555 0x7c1f).
-const KEY: [u8; 3] = [255, 0, 255];
-
 /// What drawing needs from the window.
 pub struct Gfx<'a> {
     pub sprites: &'a mut Sprites,
@@ -764,11 +761,10 @@ impl Ui {
         let original = bytes
             .and_then(|b| tga::parse(&b).map_err(|e| eprintln!("{name}: {e}")).ok())
             .map(|mut img| {
-                for p in img.rgba.chunks_exact_mut(4) {
-                    if p[..3] == KEY {
-                        p[3] = 0;
-                    }
-                }
+                // Clear with the art's own colour under it, so the filtered
+                // edge shows no magenta rim.
+                let (w, h) = (img.width as usize, img.height as usize);
+                mm2_formats::hires::key_rgba_for_drawing(&mut img.rgba, w, h);
                 img
             });
         // The free pack's picture in its place: drawn at twice the
