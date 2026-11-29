@@ -50,6 +50,8 @@ fn found(game: Option<&Path>) -> Option<PathBuf> {
     // In a browser the play page puts the MM1 folder the player picked
     // at /mm1 (web/index.html).
     if cfg!(target_arch = "wasm32") {
+        #[cfg(target_arch = "wasm32")]
+        unpack_demo_in_browser();
         places.push(PathBuf::from("/mm1"));
     }
     if let Some(game) = game {
@@ -67,6 +69,32 @@ fn found(game: Option<&Path>) -> Option<PathBuf> {
         eprintln!("Motocross Madness (1998) found at {}", p.display());
     }
     hit
+}
+
+/// Where the browser page keeps the first game's demo it downloaded
+/// (web/index.html): the Internet Archive's zip, as it came.
+#[cfg(target_arch = "wasm32")]
+const DEMO_ZIP: &str = "/mm1/MotocrossMadnessDemo.zip";
+
+/// In a browser: the first game's demo the page kept, unpacked into
+/// `/mm1` for this visit (`mm2_formats::mm1_demo`), when it is there and
+/// no MM1 folder was picked over it.
+#[cfg(target_arch = "wasm32")]
+fn unpack_demo_in_browser() {
+    if !crate::fs::is_file(DEMO_ZIP) || crate::fs::is_dir("/mm1/sbike") {
+        return;
+    }
+    let Ok(zip) = crate::fs::read(DEMO_ZIP) else {
+        return;
+    };
+    match mm2_formats::mm1_demo::unpack(&zip, |_, _| {}) {
+        Ok(files) => {
+            for (path, data) in files {
+                crate::fs::put_game(format!("/mm1/{path}"), &data);
+            }
+        }
+        Err(e) => eprintln!("the MM1 demo: {e}"),
+    }
 }
 
 /// Whether the extra is on.

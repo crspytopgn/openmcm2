@@ -5,7 +5,7 @@
 //! first game's code has not been read.
 //!
 //! ```text
-//! "TRN\0", u32 version (2)
+//! "TRN\0", u32 version (2; the trial version's 3, see [`DEMO_TRN_VERSION`])
 //! u32 has_palette
 //!     u32 first colour, u32 colours, u32 packed
 //!     palette (0x300), colour lookup (0x8000), colour lookup (0x10000)
@@ -52,6 +52,12 @@ use crate::{lzw, Error, Result};
 
 /// The first game's terrain version.
 pub const TRN_VERSION: u32 = 2;
+/// The trial version's (`mm1_demo`): laid out as version 2, its numbers
+/// lightly scrambled. A sample's height has `0x8000` plus the sample's
+/// place in its cell (0 to 288) added, wrapping, and a leaf's squash is
+/// a thousand times the full game's (worked out from the trial's
+/// `NATION16.TRN` beside the full game's: the same track otherwise).
+pub const DEMO_TRN_VERSION: u32 = 3;
 /// Feet per terrain unit across the ground.
 pub const GRID_FT: f32 = 3.0;
 
@@ -66,7 +72,7 @@ pub const EDITOR_PAD: u32 = 256;
 pub fn is_trn(bytes: &[u8]) -> bool {
     bytes.len() >= 8
         && bytes.starts_with(crate::trn::MAGIC)
-        && bytes[4..8] == TRN_VERSION.to_le_bytes()
+        && (bytes[4..8] == TRN_VERSION.to_le_bytes() || bytes[4..8] == DEMO_TRN_VERSION.to_le_bytes())
 }
 
 /// Reads a first-game `.trn`.
@@ -74,6 +80,7 @@ pub fn parse_trn(bytes: &[u8]) -> Result<Terrain> {
     if !is_trn(bytes) {
         return Err(Error::BadMagic);
     }
+    let trial = bytes[4..8] == DEMO_TRN_VERSION.to_le_bytes();
     let mut r = Reader::new(bytes, 8);
     let palette = if r.u32("palette flag")? != 0 {
         read_palette(&mut r)?
@@ -113,6 +120,11 @@ pub fn parse_trn(bytes: &[u8]) -> Result<Terrain> {
     let mut leaves = Vec::new();
     // One more than the levels: the root's own.
     walk(bytes, root, levels + 1, &mut leaves)?;
+    if trial {
+        for l in &mut leaves {
+            l.squash /= 1000.0;
+        }
+    }
     // The track editor's square, laid in the middle of ground three
     // times as wide (as the second game's Supercross tracks are), the
     // stadium's floor round it.
@@ -143,7 +155,11 @@ pub fn parse_trn(bytes: &[u8]) -> Result<Terrain> {
         let k = leaf.squash;
         for (i, s) in cell.chunks_exact(SAMPLE_BYTES).enumerate() {
             let (x, z) = (leaf.x as usize + i % SAMPLES, leaf.z as usize + i / SAMPLES);
-            let raw = f32::from(u16::from_le_bytes([s[2], s[3]]));
+            let mut h = u16::from_le_bytes([s[2], s[3]]);
+            if trial {
+                h = h.wrapping_sub(0x8000).wrapping_sub(i as u16);
+            }
+            let raw = f32::from(h);
             let at = z * size + x;
             heights[at] = ((raw - leaf.base) * k + leaf.base) * step;
             surfaces[at] = s[0];
