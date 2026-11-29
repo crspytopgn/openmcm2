@@ -556,7 +556,10 @@ impl Frontend {
     /// The main menu's clips play on the screen of the Single Player
     /// pull-down: four seconds after it is all the way down they start,
     /// and go round until it goes up again (`0x44c1d0`, `0x44d6f0`,
-    /// `0x44c190`).
+    /// `0x44c190`). Going up only hides the video, which keeps its place,
+    /// so the next time down it goes on from there: one 2:14 reel of
+    /// Baja, Stunts, Enduro, Nationals and Supercross, new from Baja
+    /// only when the main menu is opened again.
     fn events_tick(&mut self, dt: f32) {
         let Screen::Main(d) = &self.screen else {
             self.events = None;
@@ -569,14 +572,14 @@ impl Frontend {
             Movie::open(&self.ui.game().join("UI/EVENTS.AVI"), true).unwrap_or_else(Movie::none)
         });
         if !down {
-            events.stop();
+            events.pause(self.now);
             self.events_wait = 0.0;
         } else if events.playing() {
             events.tick(audio, self.now);
         } else {
             self.events_wait += dt;
             if self.events_wait >= 4.0 {
-                events.play(audio, self.now);
+                events.resume(audio, self.now);
             }
         }
     }
