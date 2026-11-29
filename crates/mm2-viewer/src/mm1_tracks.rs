@@ -14,7 +14,7 @@ use mm2_formats::mm1::{self, Kind};
 use std::path::{Path, PathBuf};
 
 /// The making of the tracks: a newer one remakes those made before it.
-const MADE: &str = "mm1-4";
+const MADE: &str = "mm1-5";
 /// How deep under the folder tracks are looked for.
 const DEPTH: usize = 5;
 
@@ -50,6 +50,8 @@ fn found(game: Option<&Path>) -> Option<PathBuf> {
     // In a browser the play page puts the MM1 folder the player picked
     // at /mm1 (web/index.html).
     if cfg!(target_arch = "wasm32") {
+        #[cfg(target_arch = "wasm32")]
+        unpack_demo_in_browser();
         places.push(PathBuf::from("/mm1"));
     }
     if let Some(game) = game {
@@ -67,6 +69,32 @@ fn found(game: Option<&Path>) -> Option<PathBuf> {
         eprintln!("Motocross Madness (1998) found at {}", p.display());
     }
     hit
+}
+
+/// Where the browser page keeps the first game's demo it downloaded
+/// (web/index.html): the Internet Archive's zip, as it came.
+#[cfg(target_arch = "wasm32")]
+const DEMO_ZIP: &str = "/mm1/MotocrossMadnessDemo.zip";
+
+/// In a browser: the first game's demo the page kept, unpacked into
+/// `/mm1` for this visit (`mm2_formats::mm1_demo`), when it is there and
+/// no MM1 folder was picked over it.
+#[cfg(target_arch = "wasm32")]
+fn unpack_demo_in_browser() {
+    if !crate::fs::is_file(DEMO_ZIP) || crate::fs::is_dir("/mm1/sbike") {
+        return;
+    }
+    let Ok(zip) = crate::fs::read(DEMO_ZIP) else {
+        return;
+    };
+    match mm2_formats::mm1_demo::unpack(&zip, |_, _| {}) {
+        Ok(files) => {
+            for (path, data) in files {
+                crate::fs::put_game(format!("/mm1/{path}"), &data);
+            }
+        }
+        Err(e) => eprintln!("the MM1 demo: {e}"),
+    }
 }
 
 /// Whether the extra is on.
@@ -185,7 +213,11 @@ fn file_stem(stem: &str) -> String {
 
 /// Makes `path` from `s` unless it is there from this making.
 fn make(s: &Source, path: &Path) -> Result<(), String> {
-    if crate::fs::is_file(path) && crate::fs::read(marker(path)).is_ok_and(|m| m == MADE.as_bytes()) {
+    // The first game's own gates, when the folder has them: a folder
+    // that gains them later remakes its tracks.
+    let gates = folder().is_some_and(|f| crate::mm1_rides::has_gates(&f));
+    let made = if gates { format!("{MADE}+gates") } else { MADE.to_string() };
+    if crate::fs::is_file(path) && crate::fs::read(marker(path)).is_ok_and(|m| m == made.as_bytes()) {
         return Ok(());
     }
     let read = |p: &Path| crate::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
@@ -193,13 +225,15 @@ fn make(s: &Source, path: &Path) -> Result<(), String> {
     let dir = s.scene.parent().unwrap_or(Path::new("."));
     let preview = find_in(dir, &format!("{}.tga", s.stem)).and_then(|p| crate::fs::read(p).ok());
     let course = s.course.as_deref().map(read).transpose()?;
-    let env = mm1::env(&file_stem(&s.stem), s.kind, &scene, &read(&s.terrain)?, course.as_deref(), preview.as_deref())
+    // The scene's own sky, beside it.
+    let sky = mm1::cube_file(&scene).and_then(|c| find_in(dir, bare(&c))).and_then(|p| crate::fs::read(p).ok());
+    let env = mm1::env(&file_stem(&s.stem), s.kind, &scene, &read(&s.terrain)?, course.as_deref(), preview.as_deref(), gates, sky.as_deref())
         .map_err(|e| format!("{}: {e}", s.scene.display()))?;
     if let Some(dir) = path.parent() {
         let _ = crate::fs::create_dir_all(dir);
     }
     crate::fs::write(path, &env).map_err(|e| format!("{}: {e}", path.display()))?;
-    let _ = crate::fs::write(marker(path), MADE.as_bytes());
+    let _ = crate::fs::write(marker(path), made.as_bytes());
     Ok(())
 }
 

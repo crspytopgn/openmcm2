@@ -153,6 +153,8 @@ struct Launcher {
     pack_download: Option<Arc<freepack::Progress>>,
     /// The Motocross Madness 2 demo being downloaded and unpacked.
     demo_download: Option<Arc<freepack::Progress>>,
+    /// The first Motocross Madness's demo being downloaded and unpacked.
+    mm1_download: Option<Arc<freepack::Progress>>,
     /// A newer Free Pack, once looked for.
     pack_update: Slot<Option<freepack::Update>>,
     /// The new look menus alone being downloaded or updated.
@@ -597,6 +599,7 @@ impl Launcher {
             pack_import: None,
             pack_download: None,
             demo_download: None,
+            mm1_download: None,
             pack_update: Arc::new(Mutex::new(None)),
             menus_download: None,
             menus_update: Arc::new(Mutex::new(None)),
@@ -788,6 +791,22 @@ impl Launcher {
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
         }
+        if let Some(p) = self.mm1_download.clone() {
+            let r = p.result.lock().unwrap().take();
+            if let Some(r) = r {
+                match r {
+                    Ok(dir) => {
+                        self.settings.more.mm1_folder = dir.display().to_string();
+                        self.note = Some(("The MM1 demo is ready: its tracks are in the race lists with (MM1) after their names, and its bike and riders in the bike and outfit lists.".into(), false));
+                        let _ = self.settings.save();
+                    }
+                    Err(e) => self.note = Some((e, true)),
+                }
+                self.mm1_download = None;
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
+        }
         if let Some(p) = self.pack_import.clone() {
             let r = p.result.lock().unwrap().take();
             if let Some(r) = r {
@@ -931,7 +950,8 @@ impl Launcher {
             || self.pack_import.is_some()
             || self.pack_download.is_some()
             || self.menus_download.is_some()
-            || self.demo_download.is_some();
+            || self.demo_download.is_some()
+            || self.mm1_download.is_some();
         egui::Panel::left("nav")
             .exact_size(236.0)
             .resizable(false)
@@ -2070,9 +2090,9 @@ impl Launcher {
         });
         look::card(ui, icon::ICON_TWO_WHEELER, "Tracks, bikes and riders", |ui| {
             tile(ui, &mut s.more.all_gear, "All gear in every event", "The bikes and outfits the Pro Circuit gives out, in single races too.");
-            tile(ui, &mut s.more.cut_content, "Cut content", "Things the original's files hold but the game never shows. Two bikes it never lists: a KTM 520EXC in its own black and white flame graphics, and a Yamaha YZ400F (the YZ426F's paint as it was for the older 400). A rider suit no list names (yellow and blue with a red skull and crossbones). And the replay player's full controls (fast forward, rewind, frame by frame and dragging the time bar), which the original hides unless a secret registry setting is on. Off, replays have only the original's play, pause, camera and rider buttons, as in MM2 (the Replay editor brings the full controls back too). Uses your own MM2 files.");
+            tile(ui, &mut s.more.cut_content, "Cut content", "Things the original's files hold but the game never shows. Two bikes it never lists: a KTM 520EXC in its own black and white flame graphics, and a Yamaha YZ400F (the YZ426F's paint as it was for the older 400). A rider suit no list names (yellow and blue with a red skull and crossbones). And the replay player's full controls (fast forward, rewind, frame by frame and dragging the time bar), which the original hides unless a secret registry setting is on. Also the original's hidden developer keys: Ctrl+F freezes the race and holds the camera (Ctrl+Q then moves the point it looks at with the number pad, E steps one frame), and holding ` (the key left of 1) and pressing D shows the developer overlay's pages (frame times, then the bike's place, heading and time to 60 mph), off after the last. Off, replays have only the original's play, pause, camera and rider buttons, as in MM2 (the Replay editor brings the full controls back too). Uses your own MM2 files.");
             tile(ui, &mut s.more.track_filter, "Track filter", "All tracks, the base game's or only the ones you added, on the event page.");
-            tile(ui, &mut s.more.big_head, "Big Head", "Every rider's head (and helmet) grows to over twice its size, like the big-head cheats of old games. Only the look changes, not the riding. Off is the original game. Laps don't go on the leaderboards while it's on.");
+            tile(ui, &mut s.more.big_head, "Big Head", "Every rider's head (and helmet) grows to over twice its size, like the big-head cheats of old games. Only the look changes, not the riding. Off is the original game. Your laps still go on the leaderboards.");
             tile(ui, &mut s.more.drive_vehicles, "Drive the scenery", "In Practice and free roam, press V (or the pad's D-pad down) next to one of a track's cars, trucks or trains to get in and drive it, or press V anywhere to jump into the nearest plane, helicopter or blimp in the sky and fly it. Each one has its own springs, weight, power and grip. Each one sounds like what it is, and your bike goes quiet meanwhile. V again puts you back on your bike beside it. The Enduro tracks (Airfield, Farm, Open Pit, Ski Lodge, Trailer) have the most, and the free tracks get a car park by the start and planes, a helicopter, a blimp and a UFO out on open ground.");
             tile(ui, &mut s.more.free_tracks, "Our own free tracks", "The tracks we made for the Free Pack, in the single race and multiplayer track lists. Off, they only show for an event that has no other track, so add player-made tracks (the starter set on the Tracks page) to ride those instead. The Pro Circuit with the Free Pack and races hosted on one of them work either way.");
             tile(ui, &mut s.more.demo_tracks, "Rebuilt demo tracks", "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included.");
@@ -3135,7 +3155,7 @@ const EFFECT_GROUPS: [(&str, &[&str]); 5] = [
     ("Light and shadow", &["raytracing", "lighting", "shadows", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic"]),
     ("Ground and grass", &["ground", "closeup", "smooth", "grass", "wind", "ruts", "distance", "far"]),
     ("Dirt and mud", &["dust", "roost", "mud"]),
-    ("Bikes and scenery", &["bikes", "scenery", "cinematic"]),
+    ("Bikes and scenery", &["bikes", "curves", "scenery", "cinematic"]),
     ("Speed and sharpness", &["dynamic", "fsr", "supersample", "menus"]),
 ];
 
@@ -3318,6 +3338,7 @@ fn effect_about(name: &str) -> &'static str {
         "dust" => "Soft clouds of dust the colour of the ground behind the bikes: thicker when you pull hard or spin, a ring of it when you land a jump, and on a dry track a thin haze that hangs and drifts on the wind. The clouds are lit by the sun and cast shadows. Fewer, bigger puffs on Low and Medium, so it stays light on frame rate (Steam Deck included).",
         "roost" => "Real roost: while the back tyre spins (or you pull hard, or slide through a turn) it throws a low jet of fine grit, crumbs and a few clods out from under it, with a brown plume of dirt hanging behind. The harder it spins, the more it throws. It all falls fast. Only on dirt; mud in the rain. Replaces the original's tiny dirt specks. Light on frame rate, and fewer pieces on Low.",
         "mud" => "Mud and spray caking bikes and riders.",
+        "curves" => "The original game's low-poly riders, bikes, podium and round props (hay bales, barrels, tyres) drawn with gently curved surfaces, so helmets, tyres and fenders lose their flat facets and jagged outlines. Hard edges stay sharp, and the models' own shapes are kept: it only rounds off between their points. Worked out as a track loads; costs a little on a slower computer. The free graphics' models are already round, so they stay as they are.",
         "menus" => "The original menus' pictures, icons and lettering (from your own MM2 files or the demo) scaled up as they load with an edge-aware pixel-art filter (xBR), so their stair-stepped edges come out smooth on a big screen instead of blocky. Nothing is redrawn or downloaded and the colours stay the same: only the edges are rounded off. Costs nothing while you play. The new look menus are already sharp and don't change.",
         "grime" => "Dirt builds up very slowly on the bikes and riders through a race, the colour of the track you ride: a light dust on the wheels and lower bike first, creeping up the boots and legs lap by lap. Riding in another rider's roost spatters your front, a crash scuffs dirt up your side, and wet tracks cake on mud much faster. Takes the place of the quicker mud caking. Looks only, light on frame rate.",
         "bikes" => "Shiny paint and metal, and smoother riders.",
@@ -3589,6 +3610,9 @@ const ABOUT_INTRO: &str = "Plays a video of your own in place of the original in
 /// The Extras' "Your own intro video": a file picked, or none.
 const ABOUT_MM1: &str = "Found by itself when your own Motocross Madness (the first game, 1998) is installed in the usual place or sits beside your MM2 folder; otherwise point this at its folder, or a folder of its add-on tracks (unzipped). Nothing changes for players without it. Its tracks then show in the race lists with (MM1) after their names, on the first game's own ground, textures and course: Nationals, the Canyon Country tracks with the Nationals, the waypoint races as Baja, the quarries as Stunt Quarries, and the season's Supercross tracks in MM2's Big Dome. Its bike and rider are added to the bike and outfit lists too (MM1 Bike 1 to 12 and MM1 Rider 1 to 12, numbered as the first game's menus had them), riding with MM2's handling. Your files stay where they are and nothing is downloaded or sent anywhere. The first game's skies and stadiums are in its own formats, so these tracks borrow Voodoo Basin's sky and MM2's stadium.";
 
+/// What "Get the free MM1 demo" does, for its hover.
+const ABOUT_MM1_DEMO: &str = "Downloads Microsoft's free Motocross Madness (1998) trial version from the Internet Archive (19 MB), checks it, and unpacks what this game reads: its two tracks (a Nationals track and a stunt quarry, listed with (MM1) after their names), the bike and riders in all four colour sets (MM1 Bike 1 to 12, MM1 Rider 1 to 12) and the bike's engine sounds. They ride with MM2's handling. Nothing of the demo comes with OpenMCM2 itself. Got the full first game? Choose its folder instead for every track.";
+
 /// Where a first-game install is looked for when none was picked, as the
 /// game looks (crates/mm2-viewer/src/mm1_tracks.rs).
 const MM1_INSTALLS: [&str; 4] = [
@@ -3662,11 +3686,18 @@ fn mm1_found(s: &Settings) -> Option<(std::path::PathBuf, bool, usize)> {
 impl Launcher {
     /// The first Motocross Madness, for players who have it: where it
     /// was found, and a folder to pick if it wasn't.
-    fn mm1_card(&mut self, ui: &mut egui::Ui, _busy: bool) {
+    fn mm1_card(&mut self, ui: &mut egui::Ui, busy: bool) {
         use look::icon;
         let found = mm1_found(&self.settings);
+        let on_demo = found.as_ref().is_some_and(|(d, _, _)| demo::is_mm1_demo(d));
         look::card(ui, icon::ICON_SPORTS_MOTORSPORTS, "Motocross Madness 1", |ui| {
             match &found {
+                Some(_) if on_demo => {
+                    ui.label(look::weak(
+                        "Playing with the free MM1 demo: its two tracks, the Nationals track and the stunt quarry, are in the race lists with (MM1) after their names, and its bike and riders are in the bike and outfit lists (MM1 Bike 1 to 12, MM1 Rider 1 to 12). Got the full game? Choose its folder for every track.",
+                    ))
+                    .on_hover_text(ABOUT_MM1_DEMO);
+                }
                 Some((dir, picked, n)) => {
                     let how = if *picked { "Using your MM1 folder" } else { "Found your MM1 by itself" };
                     ui.label(look::weak(format!(
@@ -3682,14 +3713,40 @@ impl Launcher {
             }
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
+                // No first game of their own: Microsoft's free 1998 demo.
+                if found.is_none() || on_demo {
+                    let can = !busy && !on_demo;
+                    if ui
+                        .add_enabled(can, egui::Button::new(look::with(icon::ICON_DOWNLOAD, "Get the free MM1 demo (19 MB)")))
+                        .on_hover_text(ABOUT_MM1_DEMO)
+                        .on_disabled_hover_text(if on_demo { "The MM1 demo is already here." } else { "Wait for the download that's running to finish." })
+                        .clicked()
+                    {
+                        self.note = None;
+                        self.mm1_download = Some(demo::install_mm1(settings::user_dir().join("MM1DEMO")));
+                    }
+                }
+                if on_demo
+                    && ui
+                        .add_enabled(!busy, egui::Button::new("Remove the MM1 demo"))
+                        .on_hover_text("Deletes the MM1 demo's files to free the space. Its tracks, bike and riders leave the lists; your saves and records stay.")
+                        .clicked()
+                {
+                    if let Some((dir, _, _)) = &found {
+                        let _ = std::fs::remove_dir_all(dir);
+                    }
+                    self.settings.more.mm1_folder.clear();
+                    let _ = self.settings.save();
+                }
                 let path = &mut self.settings.more.mm1_folder;
-                let label = if found.is_some() { "Use another folder…" } else { "Choose MM1 folder…" };
+                let label = if found.is_some() && !on_demo { "Use another folder…" } else { "Choose MM1 folder…" };
                 if ui.button(look::with(icon::ICON_DRIVE_FOLDER_UPLOAD, label)).on_hover_text(ABOUT_MM1).clicked() {
                     if let Some(d) = rfd::FileDialog::new().set_title("Your Motocross Madness (1998) folder, or its add-on tracks").pick_folder() {
                         *path = d.display().to_string();
                     }
                 }
                 if !path.is_empty()
+                    && !on_demo
                     && ui
                         .button("Back to finding it by itself")
                         .on_hover_text("Forgets the folder you chose. An MM1 installed in the usual place or beside your MM2 folder is still found. Your MM1 files are left where they are.")
@@ -3698,6 +3755,19 @@ impl Launcher {
                     path.clear();
                 }
             });
+            if let Some(p) = &self.mm1_download {
+                let total = p.total.load(Ordering::Relaxed).max(1);
+                let done = p.done.load(Ordering::Relaxed);
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.add(egui::ProgressBar::new(done as f32 / total as f32).show_percentage().desired_width(ui.available_width() - 90.0));
+                    if ui.button("Cancel").clicked() {
+                        p.cancel.store(true, Ordering::Relaxed);
+                    }
+                });
+                let stage = p.stage.lock().unwrap().clone();
+                ui.label(look::weak(if total > 1 << 20 { format!("{stage} {} of {} MB", done >> 20, total >> 20) } else { stage }));
+            }
         });
     }
 }

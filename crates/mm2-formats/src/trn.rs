@@ -558,6 +558,29 @@ fn read_image_in(r: &mut Reader, size: u32, stored: Stored, palette: Option<&[u8
     })
 }
 
+/// One unmipped level as the first game keeps its sky tiles: u32 size,
+/// then that many bytes, LZW packed (its own length first) unless they
+/// are the whole level; the smaller levels made here.
+pub(crate) fn read_level(r: &mut Reader, size: u32, stored: Stored) -> Result<Texture> {
+    if !size.is_power_of_two() || size > 1024 {
+        return Err(Error::Corrupt("texture size is not a power of two"));
+    }
+    let side = size as usize;
+    let len = side * side * stored.bytes;
+    let n = r.u32("level size")? as usize;
+    let src = r.take(n, "level")?;
+    let data = if n == len || !stored.packed { src.to_vec() } else { lzw::decompress(src, len)? };
+    if data.len() < len {
+        return Err(Error::Corrupt("level too short"));
+    }
+    let mut levels = vec![stored.pixels(&data[..len], None)];
+    while levels.len() <= size.trailing_zeros() as usize {
+        let half = side >> levels.len();
+        levels.push(halve(levels.last().unwrap(), half, stored.format));
+    }
+    Ok(Texture { size, format: stored.format, levels })
+}
+
 /// A level half the size of `level`, each pixel the mean of four.
 pub(crate) fn halve(level: &[u16], side: usize, format: PixelFormat) -> Vec<u16> {
     // Each layout's fields: shift and bit count.

@@ -641,6 +641,34 @@ impl Ui {
         }
     }
 
+    /// The original's developer overlay rows (DebugOverlay 0x447de0): 8
+    /// pixel rows from (3, 3) a letter at a time on a Courier-like grid,
+    /// white at 0xa0 alpha, titles red at 0xc0. Drawn before the HUD's
+    /// panels in the original (Render3D), so they cover it there too.
+    pub fn dev_rows(&mut self, gfx: &mut Gfx, rows: &[(String, bool)]) {
+        const ROW: f32 = 8.0;
+        const ADVANCE: f32 = 4.5;
+        // Kept in the left third, where a wide window keeps every letter
+        // to the left edge (see Sprites::render).
+        const MOST: usize = 46;
+        for (i, (row, title)) in rows.iter().enumerate() {
+            let y = 3.0 + i as f32 * ROW;
+            let color = if *title { [1.0, 0.0, 0.0, 0.75] } else { [1.0, 1.0, 1.0, 0.63] };
+            for (c, ch) in row.chars().take(MOST).enumerate() {
+                if ch == ' ' {
+                    continue;
+                }
+                let Some(t) = self.cell_text(gfx, &ch.to_string(), ROW, false) else {
+                    continue;
+                };
+                let (tw, th) = gfx.sprites.size(t);
+                let (w, h) = (tw as f32, th as f32);
+                let x = 3.0 + c as f32 * ADVANCE + (ADVANCE - w) / 2.0;
+                gfx.sprites.quad(t, [0.0, 0.0, 1.0, 1.0], [x, y, w, h], color);
+            }
+        }
+    }
+
     /// The mouse pointer, the classic arrow with its tip at (`x`, `y`), for
     /// where the system's is not shown (see [`draws_pointer`]).
     pub fn pointer(&mut self, gfx: &mut Gfx, (x, y): (f32, f32)) {

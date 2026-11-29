@@ -2488,6 +2488,7 @@ name = "mm2-formats"
 version = "0.6.1"
 dependencies = [
  "cab",
+ "flate2",
  "lewton",
  "serde_json",
 ]

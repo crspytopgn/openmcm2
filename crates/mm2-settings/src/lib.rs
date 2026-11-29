@@ -302,7 +302,7 @@ pub fn parse_difficulty(text: &str) -> Option<[[u32; 3]; 4]> {
     (n.len() == 12 && n.iter().all(|v| (1..=MOST_STEP).contains(v))).then_some(t)
 }
 
-pub const UPGRADES: [(&str, &str, bool); 36] = [
+pub const UPGRADES: [(&str, &str, bool); 37] = [
     ("lighting", "Per-pixel lighting", true),
     ("shadows", "Sun shadows", true),
     ("distance", "Far draw distance and haze", true),
@@ -348,6 +348,9 @@ pub const UPGRADES: [(&str, &str, bool); 36] = [
     // Dirt building up on the bikes and riders through a race, very
     // gently.
     ("grime", "Dirt builds up on bikes and riders", true),
+    // The original's low-poly models rounded off (curved surfaces):
+    // cheap, so on with every preset.
+    ("curves", "Rounder riders and bikes", true),
     // The original's menu art scaled up with the xBR pixel-art filter as
     // it loads: cheap, so on with every preset.
     ("menus", "Sharper menu art", true),
@@ -539,8 +542,8 @@ pub struct More {
     /// Photo mode: in a race, F freezes it with the display hidden, the
     /// camera flies free and Enter saves a picture (`--photo-mode`).
     pub photo_mode: bool,
-    /// Big Head: every rider's head grown, an old-school cheat; laps
-    /// don't go on the leaderboards with it on (`--big-head`).
+    /// Big Head: every rider's head grown, an old-school cheat; only the
+    /// look, so laps still go on the leaderboards (`--big-head`).
     pub big_head: bool,
     /// The replay editor: in a replay, a free camera, slow motion, In and
     /// Out marks, camera keys and clips saved as movies

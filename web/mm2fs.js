@@ -368,10 +368,11 @@ function remove(path) {
 }
 
 // The game folder unpacked from the demo's installer (in the game, at its
-// start): kept in memory for this visit, like a picked folder.
+// start), or the first game's demo under /mm1: kept in memory for this
+// visit, like a picked folder.
 function putGame(path, data) {
   path = norm(path);
-  if (!path.toLowerCase().startsWith("/game/")) return false;
+  if (!/^\/(game|mm1)\//i.test(path)) return false;
   put(path, new Uint8Array(data));
   return true;
 }

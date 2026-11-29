@@ -1,11 +1,11 @@
 //! Motocross Madness (1998) tracks: the first game's outdoor terrain
 //! (`.trn` version 2) and its course (`.dat`), read into the same shapes
 //! as the second game's so the port can ride them. Worked out from the
-//! files themselves (the Holiday and Special Edition track packs); the
-//! first game's code has not been read.
+//! files themselves (the Holiday and Special Edition track packs), the
+//! courses' direction and starts from the first game's `mcm.exe`.
 //!
 //! ```text
-//! "TRN\0", u32 version (2)
+//! "TRN\0", u32 version (2; the trial version's 3, see [`DEMO_TRN_VERSION`])
 //! u32 has_palette
 //!     u32 first colour, u32 colours, u32 packed
 //!     palette (0x300), colour lookup (0x8000), colour lookup (0x10000)
@@ -39,8 +39,8 @@
 //! The season's and the canyon tracks were laid out in the first game's
 //! track editor from 16×16 track pieces, and their `.dat` is that grid
 //! (`parse_pieces`): u32 start row, u32 start column (from 1), then 256
-//! cells of six i32s, row by row: the cell before (row, column from 1),
-//! the cell after, the piece's kind and its scenery. Their terrain is
+//! cells of six i32s, row by row: the cell after (row, column from 1),
+//! the cell before, the piece's kind and its scenery. Their terrain is
 //! the 256-unit grid alone, a piece 16 units across, and its `levels` is
 //! 1. A row is a step along x; a column a step back along z. The port
 //! lays that square in the middle of ground three times as wide, its
@@ -52,6 +52,12 @@ use crate::{lzw, Error, Result};
 
 /// The first game's terrain version.
 pub const TRN_VERSION: u32 = 2;
+/// The trial version's (`mm1_demo`): laid out as version 2, its numbers
+/// lightly scrambled. A sample's height has `0x8000` plus the sample's
+/// place in its cell (0 to 288) added, wrapping, and a leaf's squash is
+/// a thousand times the full game's (worked out from the trial's
+/// `NATION16.TRN` beside the full game's: the same track otherwise).
+pub const DEMO_TRN_VERSION: u32 = 3;
 /// Feet per terrain unit across the ground.
 pub const GRID_FT: f32 = 3.0;
 
@@ -66,7 +72,7 @@ pub const EDITOR_PAD: u32 = 256;
 pub fn is_trn(bytes: &[u8]) -> bool {
     bytes.len() >= 8
         && bytes.starts_with(crate::trn::MAGIC)
-        && bytes[4..8] == TRN_VERSION.to_le_bytes()
+        && (bytes[4..8] == TRN_VERSION.to_le_bytes() || bytes[4..8] == DEMO_TRN_VERSION.to_le_bytes())
 }
 
 /// Reads a first-game `.trn`.
@@ -74,6 +80,7 @@ pub fn parse_trn(bytes: &[u8]) -> Result<Terrain> {
     if !is_trn(bytes) {
         return Err(Error::BadMagic);
     }
+    let trial = bytes[4..8] == DEMO_TRN_VERSION.to_le_bytes();
     let mut r = Reader::new(bytes, 8);
     let palette = if r.u32("palette flag")? != 0 {
         read_palette(&mut r)?
@@ -113,6 +120,11 @@ pub fn parse_trn(bytes: &[u8]) -> Result<Terrain> {
     let mut leaves = Vec::new();
     // One more than the levels: the root's own.
     walk(bytes, root, levels + 1, &mut leaves)?;
+    if trial {
+        for l in &mut leaves {
+            l.squash /= 1000.0;
+        }
+    }
     // The track editor's square, laid in the middle of ground three
     // times as wide (as the second game's Supercross tracks are), the
     // stadium's floor round it.
@@ -134,7 +146,11 @@ pub fn parse_trn(bytes: &[u8]) -> Result<Terrain> {
     let mut heights = vec![0.0; size * size];
     let mut normals = vec![[0, 127, 0]; size * size];
     let mut surfaces = vec![0u8; size * size];
-    // Textured leaves, by their 64-unit square.
+    // The track editor's terrains give every leaf (a 16-unit track
+    // piece) a texture of its own, the floor's adverts among them; the
+    // others one to each 64-unit square.
+    let tile = if levels == 1 { SAMPLES as u32 - 1 } else { 64 };
+    // Textured leaves, by their tile.
     let mut textured = std::collections::BTreeMap::new();
     for leaf in &leaves {
         let cell = cells
@@ -143,7 +159,11 @@ pub fn parse_trn(bytes: &[u8]) -> Result<Terrain> {
         let k = leaf.squash;
         for (i, s) in cell.chunks_exact(SAMPLE_BYTES).enumerate() {
             let (x, z) = (leaf.x as usize + i % SAMPLES, leaf.z as usize + i / SAMPLES);
-            let raw = f32::from(u16::from_le_bytes([s[2], s[3]]));
+            let mut h = u16::from_le_bytes([s[2], s[3]]);
+            if trial {
+                h = h.wrapping_sub(0x8000).wrapping_sub(i as u16);
+            }
+            let raw = f32::from(h);
             let at = z * size + x;
             heights[at] = ((raw - leaf.base) * k + leaf.base) * step;
             surfaces[at] = s[0];
@@ -158,7 +178,7 @@ pub fn parse_trn(bytes: &[u8]) -> Result<Terrain> {
             };
         }
         if let Some(t) = leaf.texture.filter(|&t| (t as usize) < large_tex.len()) {
-            textured.insert((leaf.x / 64, leaf.z / 64), t);
+            textured.insert((leaf.x / tile, leaf.z / tile), t);
         }
     }
 
@@ -181,7 +201,7 @@ pub fn parse_trn(bytes: &[u8]) -> Result<Terrain> {
     let filler = (!small_tex.is_empty()).then(|| textures.len() as u16);
     textures.extend(small_tex);
     let mut tiles = Vec::new();
-    let span = (size - 1).div_ceil(64) as u32;
+    let span = (size as u32 - 1).div_ceil(tile);
     for z in 0..span {
         for x in 0..span {
             let texture = match textured.get(&(x, z)) {
@@ -192,9 +212,9 @@ pub fn parse_trn(bytes: &[u8]) -> Result<Terrain> {
                 },
             };
             tiles.push(Tile {
-                x: x * 64,
-                z: z * 64,
-                size: 64,
+                x: x * tile,
+                z: z * tile,
+                size: tile,
                 texture,
             });
         }
@@ -360,9 +380,9 @@ pub fn parse_dat(bytes: &[u8]) -> Result<Vec<Point>> {
 }
 
 /// Reads a track editor `.dat`: the grid of track pieces, ridden from the
-/// start piece cell to cell. Each straight cell gives its middle, each
-/// turn the middle of its curve (a quarter circle round the corner the
-/// course turns about).
+/// start piece cell to cell (each cell's first pair names the next).
+/// Each straight cell gives its middle, each turn the middle of its
+/// curve (a quarter circle round the corner the course turns about).
 pub fn parse_pieces(bytes: &[u8]) -> Result<Vec<Point>> {
     const N: usize = 16;
     const CELL: f32 = 16.0;
@@ -376,7 +396,9 @@ pub fn parse_pieces(bytes: &[u8]) -> Result<Vec<Point>> {
     let mut kind = vec![0u32; N * N];
     for i in 0..N * N {
         let v: Vec<i32> = (0..6).map(|_| r.u32("piece").map(|v| v as i32)).collect::<Result<_>>()?;
-        let (row, col) = (v[2], v[3]);
+        // The cell after is the first pair: the first game walks its
+        // course that way (0x4a2f02) and stands its gate in it (0x45696f).
+        let (row, col) = (v[0], v[1]);
         if (1..=N as i32).contains(&row) && (1..=N as i32).contains(&col) {
             next[i] = Some((row as usize - 1) * N + col as usize - 1);
         }
@@ -430,8 +452,8 @@ pub fn parse_course(bytes: &[u8]) -> Result<Vec<Point>> {
     parse_dat(bytes).or_else(|_| parse_pieces(bytes))
 }
 
-/// The sky a first-game track gets: its own cubes are in the first game's
-/// files, in a layout of their own, so it borrows Voodoo Basin's.
+/// The sky a first-game track borrows when it has none of its own (the
+/// track editor's scenes name none): Voodoo Basin's.
 pub const SKY: &str = "Terra18.cub";
 /// Half the width the course is ridden to: the first game's track pieces
 /// are about 14 units (42 ft) across; the second game's Nationals' courses
@@ -473,52 +495,153 @@ impl Kind {
     }
 }
 
+/// The first game's start gate, as the second game's scene names it: a
+/// model the port reads from the player's own first-game folder
+/// (`geometry/finish01.slt`).
+pub const START_GATE: &str = "mm1_finish01.slt";
+/// Its Baja arch (`geometry/waypnt.slt`).
+pub const ARCH: &str = "mm1_waypnt.slt";
+
+/// Where the first game stands its start gate (0x4564e0): at the start,
+/// facing along the course, `scale` times its size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Gate {
+    position: [f32; 3],
+    look: [f32; 2],
+    scale: f32,
+}
+
 /// A first-game track as a second-game `.ENV` archive: its own terrain
 /// unchanged, its scene with the second game's names, and its course:
 /// for laps a `.tdf` made from the `.dat` (`course`), for gates its
 /// `.wpt` as it is. `preview` is the menu picture. `stem` names the
-/// files inside, as the second game's tracks do.
-pub fn env(stem: &str, kind: Kind, scene: &str, trn: &[u8], course_file: Option<&[u8]>, preview: Option<&[u8]>) -> Result<Vec<u8>> {
+/// files inside, as the second game's tracks do. With `own_gates` (the
+/// player's first-game folder has them) the first game's start gate and
+/// Baja arches stand, as it stands them. `sky` is the scene's own sky
+/// box (its `CubeFile`), kept in the archive as `<stem>.cub`; without one
+/// the track borrows a second-game sky (`SKY`).
+#[allow(clippy::too_many_arguments)]
+pub fn env(
+    stem: &str,
+    kind: Kind,
+    scene: &str,
+    trn: &[u8],
+    course_file: Option<&[u8]>,
+    preview: Option<&[u8]>,
+    own_gates: bool,
+    sky: Option<&[u8]>,
+) -> Result<Vec<u8>> {
     if !is_trn(trn) {
         return Err(Error::BadMagic);
     }
-    let scn = scene_text(stem, kind, scene);
-    let mut files: Vec<(String, Vec<u8>)> = vec![(format!("{stem}.scn"), scn.into_bytes()), (format!("{stem}.trn"), trn.to_vec())];
+    let mut gate = None;
+    let mut extra: Vec<(String, Vec<u8>)> = Vec::new();
     match kind {
         Kind::Laps | Kind::Supercross => {
-            let points = parse_course(course_file.ok_or(Error::Corrupt("MM1 lap track has no course"))?)?;
-            let terrain = parse_trn(trn)?;
-            let points = from_start(&points, |x, z| ground(&terrain, x, z));
-            files.push((format!("{stem}.tdf"), course(&points)));
+            let file = course_file.ok_or(Error::Corrupt("MM1 lap track has no course"))?;
+            let points = parse_course(file)?;
+            // The first game's start (0x45a1a0, where its gate stands): a
+            // point course's first point, facing the second; a piece
+            // grid's start cell 7.4 units on towards the next cell.
+            let points_file = parse_dat(file).is_ok();
+            let ahead = if points_file { 0.0 } else { PIECE_START * GRID_FT };
+            extra.push((format!("{stem}.tdf"), course(&points, ahead)));
             if let Some(p) = preview {
-                files.push((format!("{stem}.tga"), p.to_vec()));
+                extra.push((format!("{stem}.tga"), p.to_vec()));
+            }
+            if own_gates && points.len() >= 2 {
+                let (a, b) = ([points[0].x, points[0].z], [points[1].x, points[1].z]);
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let l = (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-3);
+                let d = [d[0] / l, d[1] / l];
+                let at = [a[0] + d[0] * ahead, a[1] + d[1] * ahead];
+                let terrain = parse_trn(trn)?;
+                let ground = ground(&terrain, at[0], at[1]);
+                // A point course's gate is the scene's StartGateScale (2
+                // if it has none) times the terrain's 3 ft, sunk 25 ft
+                // (0x456d68); a piece grid's is the 3 ft, on the ground.
+                gate = Some(if points_file {
+                    let scale = start_gate_scale(scene).unwrap_or(2.0) * GRID_FT;
+                    Gate { position: [at[0], ground - 25.0, at[1]], look: d, scale }
+                } else {
+                    Gate { position: [at[0], ground, at[1]], look: d, scale: GRID_FT }
+                });
             }
         }
         Kind::Gates => {
             let wpt = course_file.ok_or(Error::Corrupt("MM1 waypoint track has no .wpt"))?;
-            if !String::from_utf8_lossy(wpt).to_ascii_lowercase().contains("numwaypoints") {
+            let text = String::from_utf8_lossy(wpt);
+            if !text.to_ascii_lowercase().contains("numwaypoints") {
                 return Err(Error::Corrupt("MM1 .wpt has no waypoints"));
             }
-            files.push((format!("{stem}01.wpt"), wpt.to_vec()));
+            let wpt = gates_from_the_second(&text, own_gates.then_some(ARCH)).into_bytes();
+            extra.push((format!("{stem}01.wpt"), wpt));
             if let Some(p) = preview {
-                files.push((format!("{stem}01.tga"), p.to_vec()));
+                extra.push((format!("{stem}01.tga"), p.to_vec()));
             }
         }
         Kind::Stunt => {
             if let Some(p) = preview {
-                files.push((format!("{stem}.tga"), p.to_vec()));
+                extra.push((format!("{stem}.tga"), p.to_vec()));
             }
         }
+    }
+    // Its own sky, if it reads.
+    let sky = sky.filter(|b| crate::cub::Cube::parse(b).is_ok());
+    let sky_name = sky.map(|_| format!("{stem}.cub"));
+    let scn = scene_text(stem, kind, scene, gate, sky_name.as_deref());
+    let mut files: Vec<(String, Vec<u8>)> = vec![(format!("{stem}.scn"), scn.into_bytes()), (format!("{stem}.trn"), trn.to_vec())];
+    files.extend(extra);
+    if let (Some(name), Some(b)) = (sky_name, sky) {
+        files.push((name, b.to_vec()));
     }
     let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
     Ok(crate::rs2::build(&refs))
 }
 
-/// The `.wpt` a scene names (`WaypointFile`), if any.
-pub fn waypoint_file(scene: &str) -> Option<String> {
+/// The scene's `StartGateScale`.
+fn start_gate_scale(scene: &str) -> Option<f32> {
     let ini = crate::scn::Ini::parse(scene);
-    let name = ini.section("Environment")?.get("WaypointFile")?.trim().to_string();
-    (!name.is_empty()).then_some(name)
+    ini.section("Environment")?.get("StartGateScale")?.trim().parse().ok().filter(|s: &f32| *s > 0.0 && *s < 100.0)
+}
+
+/// A `.wpt` for the second game's gate races: the first game starts its
+/// riders at its first gate, facing the second (0x45a7ae), and they come
+/// back through it; the second game starts them at its last gate, the
+/// finish. So the first gate goes last, the rest moved up one (the port
+/// lines the riders up at it as the first game does). `arch` names the
+/// gates' model (`DefaultSLT`).
+fn gates_from_the_second(wpt: &str, arch: Option<&str>) -> String {
+    let ini = crate::scn::Ini::parse(wpt);
+    let section = ini.section("Waypoints");
+    let count = section.and_then(|s| s.get("NumWaypoints")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
+    let mut out = String::new();
+    for line in wpt.lines() {
+        let trimmed = line.trim_start();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("defaultslt") {
+            continue;
+        }
+        // PointNX and the like: the number moved down one, the first last.
+        let renumbered = lower
+            .strip_prefix("point")
+            .map(|rest| rest.chars().take_while(char::is_ascii_digit).collect::<String>())
+            .filter(|d| !d.is_empty())
+            .and_then(|d| Some((d.len(), d.parse::<usize>().ok()?)))
+            .filter(|_| count >= 2);
+        match renumbered {
+            Some((digits, n)) => {
+                let to = if n == 1 { count } else { n - 1 };
+                out.push_str(&format!("Point{to}{}", &trimmed[5 + digits..]));
+            }
+            None => out.push_str(line),
+        }
+        out.push_str("\r\n");
+        if let Some(arch) = arch.filter(|_| line.trim().eq_ignore_ascii_case("[Waypoints]")) {
+            out.push_str(&format!("DefaultSLT={arch}\r\n"));
+        }
+    }
+    out
 }
 
 /// The ground's height in feet at `x`, `z` (feet), from the nearest sample.
@@ -527,53 +650,11 @@ fn ground(t: &Terrain, x: f32, z: f32) -> f32 {
     t.height(at(x), at(z)) * t.scale
 }
 
-/// The course turned to start where the riders can line up: the first
-/// game's first point can be on a jump (its own start gate stands where
-/// its files don't say), so the start is the point nearest the first,
-/// going back, with level ground for 60 ft before it and 30 ft after.
-fn from_start(points: &[Point], height: impl Fn(f32, f32) -> f32) -> Vec<Point> {
-    let n = points.len();
-    let at = |i: usize, t: f32| {
-        let (a, b) = (points[i % n], points[(i + 1) % n]);
-        (a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)
-    };
-    let seg = |i: usize| {
-        let (a, b) = (points[i % n], points[(i + 1) % n]);
-        ((b.x - a.x).powi(2) + (b.z - a.z).powi(2)).sqrt().max(1e-3)
-    };
-    // Heights every 5 ft from `back` ft before point `i` to `ahead` after.
-    let rough = |i: usize| {
-        let h0 = height(points[i].x, points[i].z);
-        let mut worst = 0.0f32;
-        let mut walk = |dir: isize, reach: f32| {
-            let (mut k, mut left) = (i, reach);
-            while left > 0.0 {
-                let j = if dir > 0 { k } else { (k + n - 1) % n };
-                let len = seg(j);
-                let mut d = 5.0;
-                while d <= len && d <= left {
-                    let t = if dir > 0 { d / len } else { 1.0 - d / len };
-                    let (x, z) = at(j, t);
-                    worst = worst.max((height(x, z) - h0).abs());
-                    d += 5.0;
-                }
-                left -= len;
-                k = if dir > 0 { (k + 1) % n } else { j };
-            }
-        };
-        walk(-1, 60.0);
-        walk(1, 30.0);
-        worst
-    };
-    let best = (0..n)
-        .map(|back| (n - back) % n)
-        .map(|i| (i, rough(i)))
-        .enumerate()
-        .min_by(|(ka, (_, ra)), (kb, (_, rb))| {
-            (ra + *ka as f32 * 0.05).total_cmp(&(rb + *kb as f32 * 0.05))
-        })
-        .map_or(0, |(_, (i, _))| i);
-    (0..n).map(|k| points[(best + k) % n]).collect()
+/// The `.wpt` a scene names (`WaypointFile`), if any.
+pub fn waypoint_file(scene: &str) -> Option<String> {
+    let ini = crate::scn::Ini::parse(scene);
+    let name = ini.section("Environment")?.get("WaypointFile")?.trim().to_string();
+    (!name.is_empty()).then_some(name)
 }
 
 /// The scene's name (`SceneName`), or `None`.
@@ -585,6 +666,13 @@ pub fn scene_name(scene: &str) -> Option<String> {
         .trim()
         .trim_matches('"')
         .to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// The sky box a scene names (`CubeFile`).
+pub fn cube_file(scene: &str) -> Option<String> {
+    let ini = crate::scn::Ini::parse(scene);
+    let name = ini.section("Environment")?.get("CubeFile")?.trim().to_string();
     (!name.is_empty()).then_some(name)
 }
 
@@ -603,7 +691,8 @@ pub fn terrain_file(scene: &str) -> Option<String> {
 /// differently: the files by `stem`, the event, a sky of the second
 /// game's, the particle sheet without its folder, and the sun as a
 /// directional light (the first game's is a point at infinity).
-fn scene_text(stem: &str, kind: Kind, scene: &str) -> String {
+fn scene_text(stem: &str, kind: Kind, scene: &str, gate: Option<Gate>, sky: Option<&str>) -> String {
+    let sky = sky.unwrap_or(SKY);
     let mut out = String::new();
     let name = scene_name(scene).unwrap_or_else(|| stem.to_string());
     for line in scene.lines() {
@@ -611,7 +700,7 @@ fn scene_text(stem: &str, kind: Kind, scene: &str) -> String {
         let value = line.split_once('=').map_or("", |(_, v)| v.trim());
         let line = match key.to_ascii_lowercase().as_str() {
             "terrainfile" => format!("TerrainFile={stem}.trn"),
-            "cubefile" => format!("CubeFile={SKY}"),
+            "cubefile" => format!("CubeFile={sky}"),
             "particletexturemapname" => {
                 let file = value.rsplit(['\\', '/']).next().unwrap_or(value);
                 format!("ParticleTextureMapName={file}")
@@ -634,12 +723,13 @@ fn scene_text(stem: &str, kind: Kind, scene: &str) -> String {
         // The track editor's scenes name only their terrain: the rest
         // as the first game's Nationals have it.
         if key.eq_ignore_ascii_case("TerrainFile") && !has(scene, "CubeFile") && kind != Kind::Supercross {
-            out.push_str(&format!("CubeFile={SKY}\r\nParticleTextureMapName=ltBrown.tga\r\n"));
+            out.push_str(&format!("CubeFile={sky}\r\nParticleTextureMapName=ltBrown.tga\r\n"));
         }
     }
     if !has(scene, "[Lights]") {
         out.push_str(PLAIN_LIGHTS);
     }
+    let mut models = Vec::new();
     if kind == Kind::Supercross {
         // The second game's own stadium round the track editor's square
         // (768 ft across, the stadium's floor), and its crowd.
@@ -647,8 +737,22 @@ fn scene_text(stem: &str, kind: Kind, scene: &str) -> String {
         // first game's floor being at 0.
         let c = (EDITOR_PAD as f32 + 128.0) * GRID_FT;
         out.push_str(&format!("[Sounds]\r\nCrowdPresent=T\r\n[Stadium]\r\nFileName={STADIUM}\r\nTop=500.0\r\nBottom=0.0\r\nScale=3.0\r\nPosition={c:.1},-1.4,{c:.1}\r\n"));
-        out.push_str(&format!("[StaticModels]\r\nNumberOfStaticModels=1\r\n[Model1]\r\nSLT={STADIUM_MODEL}\r\nPosition={c:.1},-1.4,{c:.1}\r\nUseLighting=F\r\nLookVector=0.0,0.0,1.0\r\nUpVector=0.0,1.0,0.0\r\nScale=1.0,1.0,1.0\r\n"));
+        models.push(format!("SLT={STADIUM_MODEL}\r\nPosition={c:.1},-1.4,{c:.1}\r\nUseLighting=F\r\nLookVector=0.0,0.0,1.0\r\nUpVector=0.0,1.0,0.0\r\nScale=1.0,1.0,1.0\r\n"));
         out.push_str(&format!("[ResourceFiles]\r\nResourceFile1={STADIUM_TEXTURES}\r\n"));
+    }
+    if let Some(g) = gate {
+        let [x, y, z] = g.position;
+        let s = g.scale;
+        models.push(format!(
+            "SLT={START_GATE}\r\nPosition={x:.2},{y:.2},{z:.2}\r\nLookVector={:.4},0.0,{:.4}\r\nUpVector=0.0,1.0,0.0\r\nScale={s:.3},{s:.3},{s:.3}\r\n",
+            g.look[0], g.look[1]
+        ));
+    }
+    if !models.is_empty() && !has(scene, "[StaticModels]") {
+        out.push_str(&format!("[StaticModels]\r\nNumberOfStaticModels={}\r\n", models.len()));
+        for (i, m) in models.iter().enumerate() {
+            out.push_str(&format!("[Model{}]\r\n{m}", i + 1));
+        }
     }
     out
 }
@@ -669,10 +773,14 @@ fn has(scene: &str, key: &str) -> bool {
 /// The first game's Nationals' daylight, its sun as a directional light.
 const PLAIN_LIGHTS: &str = "[Lights]\r\nNumberOfLights=2\r\n[Light1]\r\nType=Ambient\r\nColorRGB=120,120,120\r\n[Light2]\r\nType=Directional\r\nColorRGB=200,200,200\r\nPosition=-633.864,1809.6,131.766\r\nTargetPosition=0.0,0.0,0.0\r\nPlaceLightAtInfinity=T\r\nCastsShadows=T\r\nEmitsLight=T\r\n[Fog]\r\nColorRGB=130,130,190\r\n";
 
+/// How far on from the start cell's middle a piece grid's start is,
+/// towards the next cell, in terrain units (0x45acf9: 7.4).
+const PIECE_START: f32 = 7.4;
+
 /// A lap course through the points, in the second game's `.tdf` tags:
 /// one node of cross-sections round the loop and back to the first, the
-/// start at the first point and the finish 7 ft behind it.
-fn course(points: &[Point]) -> Vec<u8> {
+/// start `ahead` ft on from the first point and the finish 7 ft behind it.
+fn course(points: &[Point], ahead: f32) -> Vec<u8> {
     let mut out = Vec::new();
     let tag = |out: &mut Vec<u8>, t: u8| out.push(t);
     let f = |out: &mut Vec<u8>, v: f32| out.extend_from_slice(&v.to_le_bytes());
@@ -724,12 +832,13 @@ fn course(points: &[Point]) -> Vec<u8> {
     tag(&mut out, 14);
     u(&mut out, 0);
     u(&mut out, 0);
-    let (c, d) = (p(0), {
+    let d = {
         let (a, b) = (p(0), p(1));
         let d = [b[0] - a[0], b[1] - a[1]];
         let l = (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-3);
         [d[0] / l, d[1] / l]
-    });
+    };
+    let c = [p(0)[0] + d[0] * ahead, p(0)[1] + d[1] * ahead];
     let across = [-d[1] * HALF_WIDTH, d[0] * HALF_WIDTH];
     for (t, back) in [(15u8, 0.0f32), (16, 7.0)] {
         tag(&mut out, t);
@@ -776,7 +885,7 @@ mod tests {
         ];
         let pts = parse_dat(&dat(&square)).unwrap();
         assert_eq!(pts.len(), 4);
-        let def = crate::tdf::parse(&course(&pts)).unwrap();
+        let def = crate::tdf::parse(&course(&pts, 0.0)).unwrap();
         assert_eq!(def.nodes.len(), 1);
         assert_eq!(def.nodes[0].sections.len(), 5);
         let s = &def.nodes[0].sections[1];
@@ -788,33 +897,9 @@ mod tests {
     }
 
     #[test]
-    fn start_on_level_ground() {
-        let pts: Vec<Point> = (0..8)
-            .map(|i| Point {
-                x: i as f32 * 50.0,
-                z: 0.0,
-                width: 0.0,
-                kind: 0,
-            })
-            .collect();
-        // A jump round the first point: the start moves back to level ground.
-        let h = |x: f32, _z: f32| if x < 40.0 || x > 340.0 { 10.0 } else { 0.0 };
-        let turned = from_start(&pts, h);
-        assert_eq!(turned.len(), 8);
-        assert_ne!(turned[0].x, 0.0);
-        assert!(
-            turned[0].x >= 150.0 && turned[0].x <= 300.0,
-            "{}",
-            turned[0].x
-        );
-        // All level: it stays.
-        assert_eq!(from_start(&pts, |_, _| 0.0)[0].x, 0.0);
-    }
-
-    #[test]
     fn scene_gets_second_game_names() {
         let scn = "[SceneInfo]\r\nSceneName=Pit Peeve\r\n[Environment]\r\nTerrainFile=Nation09x.trn\r\nCubeFile=day12.cub\r\nParticleTextureMapName=particles\\Track15P.tga\r\n[Light2]\r\nType=ObjectPoint\r\n";
-        let out = scene_text("MM1_NATION09X", Kind::Laps, scn);
+        let out = scene_text("MM1_NATION09X", Kind::Laps, scn, None, None);
         assert!(out.contains("TerrainFile=MM1_NATION09X.trn"));
         assert!(out.contains("EventType=National"));
         assert!(out.contains(&format!("CubeFile={SKY}")));
@@ -828,11 +913,11 @@ mod tests {
     fn gate_scene_names_its_race() {
         let scn = "[SceneInfo]\r\nSceneName=Arizona Waypoint #1\r\n[Environment]\r\nTerrainFile=Baja00.trn\r\nWaypointFile=Q00_B01.wpt\r\n";
         assert_eq!(waypoint_file(scn).as_deref(), Some("Q00_B01.wpt"));
-        let out = scene_text("MM1_Q00_B01", Kind::Gates, scn);
+        let out = scene_text("MM1_Q00_B01", Kind::Gates, scn, None, None);
         assert!(out.contains("EventType=Baja"));
         assert!(out.contains("WaypointRaceName1=Arizona Waypoint #1"));
         assert!(out.contains("WaypointFile=\r\n"));
-        assert!(scene_text("X", Kind::Stunt, scn).contains("EventType=Quarry"));
+        assert!(scene_text("X", Kind::Stunt, scn, None, None).contains("EventType=Quarry"));
     }
 
     #[test]
@@ -843,7 +928,7 @@ mod tests {
         for v in [3u32, 5] {
             b.extend_from_slice(&v.to_le_bytes());
         }
-        let link = |r: i32, c: i32, nr: i32, nc: i32| [r, c, nr, nc, 2, 0];
+        let link = |pr: i32, pc: i32, r: i32, c: i32| [r, c, pr, pc, 2, 0];
         let mut cells = vec![[0i32; 6]; 256];
         cells[2 * 16 + 4] = link(4, 5, 3, 6);
         cells[2 * 16 + 5] = link(3, 5, 4, 6);
@@ -869,16 +954,37 @@ mod tests {
     #[test]
     fn editor_scene_gets_sky_and_lights() {
         let scn = "[SceneInfo]\r\nSceneName=Week 01 - San Diego\r\n\r\n[Environment]\r\nTerrainFile=week01.trn\r\n";
-        let out = scene_text("MM1_WEEK01", Kind::Laps, scn);
+        let out = scene_text("MM1_WEEK01", Kind::Laps, scn, None, None);
         assert!(out.contains(&format!("CubeFile={SKY}")));
         assert!(out.contains("[Lights]"));
-        let sx = scene_text("MM1_WEEK01", Kind::Supercross, scn);
+        let sx = scene_text("MM1_WEEK01", Kind::Supercross, scn, None, None);
         assert!(sx.contains("EventType=Supercross"));
         assert!(sx.contains(&format!("FileName={STADIUM}")));
         assert!(!sx.contains("CubeFile"));
-        let full = scene_text("X", Kind::Laps, "[Environment]\r\nTerrainFile=a.trn\r\nCubeFile=c.cub\r\n[Lights]\r\n");
+        let full = scene_text("X", Kind::Laps, "[Environment]\r\nTerrainFile=a.trn\r\nCubeFile=c.cub\r\n[Lights]\r\n", None, None);
         assert_eq!(full.matches("CubeFile").count(), 1);
         assert_eq!(full.matches("[Lights]").count(), 1);
+    }
+
+    #[test]
+    fn baja_gates_start_from_the_second_with_the_first_games_arch() {
+        let wpt = "[Waypoints]\r\nNumWaypoints=3\r\nPoint1X=100\r\nPoint1Z=200\r\nPoint2X=300\r\nPoint3LookZ=1.0\r\n";
+        let out = gates_from_the_second(wpt, Some(ARCH));
+        assert!(out.contains(&format!("[Waypoints]\r\nDefaultSLT={ARCH}\r\n")));
+        assert!(out.contains("Point3X=100\r\nPoint3Z=200\r\nPoint1X=300\r\nPoint2LookZ=1.0\r\n"));
+        let w = crate::scn::Ini::parse(&out);
+        assert_eq!(w.section("Waypoints").unwrap().get("Point3Z").map(str::trim), Some("200"));
+        assert!(!gates_from_the_second(wpt, None).contains("DefaultSLT"));
+    }
+
+    #[test]
+    fn start_gate_stands_with_the_stadium() {
+        let scn = "[SceneInfo]\r\nSceneName=Week 01\r\n[Environment]\r\nTerrainFile=week01.trn\r\n";
+        let gate = Gate { position: [10.0, 0.0, 20.0], look: [1.0, 0.0], scale: 3.0 };
+        let out = scene_text("MM1_WEEK01", Kind::Supercross, scn, Some(gate), None);
+        assert!(out.contains("NumberOfStaticModels=2"));
+        assert!(out.contains(&format!("[Model2]\r\nSLT={START_GATE}\r\nPosition=10.00,0.00,20.00")));
+        assert_eq!(start_gate_scale("[Environment]\r\nStartGateScale=1.95\r\n"), Some(1.95));
     }
 
     #[test]

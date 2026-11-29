@@ -385,7 +385,7 @@
         title="Add the most raced tracks players have made, or a track .zip from MDX Racing. They join the game's track lists.">
         <b>Your own tracks</b><span>Add tracks players made</span></button>
       <button type="button" class="tool" id="openmm1"
-        title="Got the first Motocross Madness (1998)? Pick its folder and its tracks, bike and riders join this game's lists. They come from your own copy and stay in this browser.">
+        title="Got the first Motocross Madness (1998)? Pick its folder and its tracks, bike and riders join this game's lists. No copy? Get Microsoft's free MM1 demo: two tracks, the bike and the riders. Either way the files stay in this browser.">
         <b>Motocross Madness 1</b><span id="mm1tile">Add your MM1 tracks and bikes</span></button>
       <button type="button" class="tool" id="opencontrols"
         title="Game pads, the keyboard and touch: what's found and how it works.">
@@ -472,14 +472,18 @@
         Its tracks join this game's lists, marked (MM1): the nationals, the Baja and stunt maps, the season's
         supercross tracks and the canyons. Its bike and riders join the bike and rider lists as MM1 Bike 1 to 12
         and MM1 Rider 1 to 12. They ride with MM2's handling, with the graphics and sounds picked above.</p>
-      <p class="hint">Nothing is uploaded: only the files the tracks and bikes need (about 230 MB) are kept in this
-        browser, and none of them come with OpenMCM2 itself.</p>
+      <p class="hint">No copy? Get Microsoft's free MM1 demo from 1998 (19 MB, from the Internet Archive): its Sky Lane
+        nationals track and its stunt quarry, and the bike and riders in all four colours.</p>
+      <p class="hint">Nothing is uploaded: only the files the tracks and bikes need (about 230 MB for the full game) are
+        kept in this browser, and none of them come with OpenMCM2 itself.</p>
       <p id="mm1status" class="hint" aria-live="polite">No MM1 files kept in this browser.</p>
       <div class="row">
         <label class="button" for="mm1folder"
           title="The folder Motocross Madness 1 is installed in: the one with the sbike and teraform folders in it. Its tracks, bike and riders are added the next time Play starts.">Choose MM1 folder</label>
         <label class="button plainbutton" for="mm1file"
-          title="A .zip of the Motocross Madness 1 folder. On a phone or tablet, a .zip is the way.">MM1 .zip</label>
+          title="A .zip of the Motocross Madness 1 folder (or the demo's MotocrossMadnessDemo.zip, if you have it). On a phone or tablet, a .zip is the way.">MM1 .zip</label>
+        <button type="button" id="getmm1demo"
+          title="Downloads Microsoft's free Motocross Madness (1998) trial version from the Internet Archive (19 MB), checks it and keeps it in this browser. Its two tracks join the lists with (MM1) after their names (Sky Lane, a nationals track, and its stunt quarry), and its bike and riders join the bike and rider lists as MM1 Bike 1 to 12 and MM1 Rider 1 to 12, riding with MM2's handling. Nothing of the demo comes with OpenMCM2 itself.">Get the free MM1 demo (19 MB)</button>
         <button type="button" class="ghost" id="forgetmm1b" hidden
           title="Takes the MM1 files out of this browser again. The MM1 tracks and bikes leave the lists; your saves and records stay.">Remove them</button>
       </div>
@@ -2704,7 +2708,7 @@ let menusKept = !keptPack && !downloaded && (await fs.packGet("menusmanifest").c
 // ---- Motocross Madness 1 (1998), from the player's own copy ----
 // Only what its tracks, bike, riders and sounds need: the rest (its
 // videos, help, programs) stays where it is.
-const MM1_KEEP = /^(teraform|sbike|stadiums|audio|geometry)\//i;
+const MM1_KEEP = /^(teraform|sbike|stadiums|audio|geometry)\/|^maps\/(objects|stadiums)\.(tex|cmp)$/i;
 const MM1_SKIP = /\.(bmp|asc|avi|exe|dll|htm|html|gif|bik|jpg|txt)$/i;
 function mm1Files(all) {
   // The folder the install is in: the one holding sbike/ or teraform/,
@@ -2725,18 +2729,83 @@ function mm1Files(all) {
   return out;
 }
 const mm1Count = (list) => list.filter(([p]) => /^\/mm1\/teraform\/.+\.scn$/i.test(p)).length;
+// The first game's free demo (Microsoft's 1998 trial version), kept by
+// the Internet Archive as a zip of its installer: fetched only when the
+// player asks, checked, and kept in this browser as it came. The game
+// unpacks it under /mm1 as it starts (crates/mm2-formats/src/mm1_demo.rs).
+const MM1DEMO = {
+  url: "https://cors.archive.org/cors/MotocrossMadnessDemo/MotocrossMadnessDemo.zip",
+  path: "/mm1/MotocrossMadnessDemo.zip",
+  size: 19711156,
+  sha256: "57489edca8a2e25c96fd64056950b7e531d39bc9719747379550f2876d309756",
+};
+const isMM1Demo = (list) => !!list?.some(([p]) => p === MM1DEMO.path);
 function showMM1() {
+  const demo = isMM1Demo(keptMM1);
   const n = keptMM1 ? mm1Count(keptMM1) : 0;
   const bikes = !!keptMM1?.some(([p]) => /^\/mm1\/sbike\/bike\.slt$/i.test(p));
   const mb = keptMM1 ? MB(keptMM1.reduce((t, [, b]) => t + b.size, 0)) : 0;
-  $("mm1status").textContent = keptMM1
-    ? `Kept in this browser: ${n} MM1 tracks${bikes ? ", the bike and the riders" : ""} (${mb} MB). They're in the lists the next time Play starts.`
-    : "No MM1 files kept in this browser.";
-  $("mm1tile").textContent = keptMM1 ? "Your MM1 tracks and bikes are in" : "Add your MM1 tracks and bikes";
-  $("mm1state").textContent = keptMM1 ? `Your Motocross Madness 1 files (${mb} MB)` : "No MM1 files kept";
+  $("mm1status").textContent = demo
+    ? `The free MM1 demo is kept in this browser (${mb} MB): its two tracks, the bike and the riders are in the lists the next time Play starts.`
+    : keptMM1
+      ? `Kept in this browser: ${n} MM1 tracks${bikes ? ", the bike and the riders" : ""} (${mb} MB). They're in the lists the next time Play starts.`
+      : "No MM1 files kept in this browser.";
+  $("mm1tile").textContent = demo ? "The MM1 demo is in" : keptMM1 ? "Your MM1 tracks and bikes are in" : "Add your MM1 tracks and bikes";
+  $("mm1state").textContent = demo ? `The Motocross Madness 1 demo (${mb} MB)` : keptMM1 ? `Your Motocross Madness 1 files (${mb} MB)` : "No MM1 files kept";
   $("forgetmm1").hidden = $("forgetmm1b").hidden = !keptMM1;
+  $("getmm1demo").hidden = !!keptMM1;
   readySummary();
 }
+// The demo, from the Internet Archive or the zip the player picked:
+// checked against its size and SHA-256, then kept in place of any MM1
+// files before.
+async function useMM1Demo(file) {
+  const status = $("mm1status");
+  let bytes;
+  try {
+    if (file) {
+      status.textContent = "Checking the MM1 demo…";
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } else {
+      $("getmm1demo").disabled = true;
+      status.textContent = "Downloading the MM1 demo from the Internet Archive…";
+      const r = await fetch(MM1DEMO.url);
+      if (!r.ok) throw new Error(`the Internet Archive answered ${r.status} ${r.statusText}`);
+      bytes = new Uint8Array(MM1DEMO.size);
+      let got = 0;
+      const reader = r.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (got + value.length > MM1DEMO.size) throw new Error("the download is bigger than the demo should be");
+        bytes.set(value, got);
+        got += value.length;
+        status.textContent = `Downloading the MM1 demo from the Internet Archive: ${MB(got)} of ${MB(MM1DEMO.size)} MB`;
+      }
+      if (got !== MM1DEMO.size) throw new Error(`the download stopped at ${MB(got)} MB`);
+    }
+    if (bytes.length !== MM1DEMO.size || (await sha256(bytes)) !== MM1DEMO.sha256)
+      throw new Error(file ? "That isn't the Motocross Madness demo's zip." : "The MM1 demo came down damaged (wrong checksum). Try again.");
+  } catch (err) {
+    console.warn(err);
+    status.textContent = file ? String(err.message || err) : `Couldn't download the MM1 demo: ${err.message || err}. Check your internet connection and try again.`;
+    $("getmm1demo").disabled = false;
+    return;
+  }
+  $("getmm1demo").disabled = false;
+  const list = [[MM1DEMO.path, new Blob([bytes], { type: "application/zip" })]];
+  try {
+    navigator.storage?.persist?.().catch(() => {});
+    await fs.keepMM1(list);
+    keptMM1 = list;
+  } catch (e) {
+    console.warn("MM1 demo not kept", e);
+    status.textContent = "This browser couldn't keep the MM1 demo (it may be out of space). Free some space and try again.";
+    return;
+  }
+  showMM1();
+}
+$("getmm1demo").addEventListener("click", () => useMM1Demo());
 async function useMM1(all) {
   const list = mm1Files(all);
   if (!list || !list.length) {
@@ -2762,6 +2831,8 @@ $("mm1folder").addEventListener("change", (e) => useMM1([...e.target.files].map(
 $("mm1file").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
+  // The demo's own zip (its installer inside): kept as it is.
+  if (file.size === MM1DEMO.size) return useMM1Demo(file);
   const all = await zip.entries(file).catch((err) => {
     $("mm1status").textContent = String(err.message || err);
     return null;
@@ -2823,7 +2894,9 @@ function readySummary() {
       ? `Plays the demo with ${menus} and ${sound}: original bikes, the real Voodoo Basin (National) and Donner Pass (Stunt Quarry) tracks, and Free Pack tracks for the other events.`
       : `Plays your Motocross Madness 2 with ${menus} and ${sound}.`) +
     ` Drawn in ${lookName}.` +
-    (keptMM1 ? " Your Motocross Madness 1 tracks and bikes are in the lists too." : "");
+    (isMM1Demo(keptMM1)
+      ? " The Motocross Madness 1 demo's tracks and bikes are in the lists too."
+      : keptMM1 ? " Your Motocross Madness 1 tracks and bikes are in the lists too." : "");
 }
 // Ready (one Play button) or the choice, as the files kept and the last
 // pick have it.

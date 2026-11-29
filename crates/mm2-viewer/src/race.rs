@@ -2221,6 +2221,30 @@ impl Race {
         self.chase.freeze()
     }
 
+    /// Ctrl+F (the cut content extra): the camera held for a race that
+    /// holds still, or let go.
+    pub fn hold_camera(&mut self, on: bool) {
+        self.chase.hold(on);
+    }
+
+    /// Ctrl+Q while held: the Numpad keys move the point looked at, or the
+    /// eye. Whether they move the point now.
+    pub fn flip_pin_move(&mut self) -> bool {
+        self.chase.flip_pin_move()
+    }
+
+    /// While the race is held (0x41e0b0 with the game's +0x1c4 set): only
+    /// the camera moves, round the bike where it stands.
+    pub fn camera_only(&mut self, terrain: &mm2_formats::trn::Terrain, dt: f32) -> (Vec3, Vec3) {
+        let watched = &self.racers[self.watching()];
+        let me = crate::ride::Followed {
+            head: self.cam_head,
+            finished_alone: watched.finished.is_some() && self.net_players() <= 1,
+            ..watched.bike.followed()
+        };
+        self.chase.follow(&me, self.cam_keys, terrain, dt)
+    }
+
     /// Home and End: the view narrows or widens 3°.
     pub fn zoom(&mut self, by: f32) {
         self.chase.zoom(by);
