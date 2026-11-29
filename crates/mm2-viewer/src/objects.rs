@@ -817,6 +817,20 @@ impl ObjectMesh {
                     motions = own;
                 }
             }
+            // The first game's bike and rider ride its own motions where it
+            // has them, the second game's (or the pack's) for the rest.
+            if let Some(("Bike.mcf" | "Rider.mcf", shape)) = crate::freepack::animated(&a.model) {
+                if crate::mm1_rides::is_shape(&shape) {
+                    for m in crate::mm1_rides::motions(
+                        shape.eq_ignore_ascii_case(crate::mm1_rides::RIDER),
+                    ) {
+                        match motions.iter_mut().find(|o| o.0.eq_ignore_ascii_case(&m.0)) {
+                            Some(o) => *o = m,
+                            None => motions.push(m),
+                        }
+                    }
+                }
+            }
             if motions.is_empty() {
                 if let Some(rider) = crate::freepack::ridden(&a.model) {
                     motions = crate::freepack::own_motions(rider);
