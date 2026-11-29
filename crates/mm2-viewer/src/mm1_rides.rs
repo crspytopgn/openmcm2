@@ -276,6 +276,15 @@ pub fn motions(rider: bool) -> Vec<NamedMotion> {
     .clone()
 }
 
+/// The frame of a swing where its root (the lowest frame its keys move)
+/// faces most nearly straight ahead.
+fn straight(motion: &mm2_formats::anim::Motion) -> usize {
+    let sideways = |keys: &Vec<mm2_formats::anim::Key>| keys.iter().min_by_key(|k| k.frame).map_or(f32::MAX, |k| k.look[0].abs());
+    (0..motion.frames.len())
+        .min_by(|&a, &b| sideways(&motion.frames[a]).total_cmp(&sideways(&motion.frames[b])))
+        .unwrap_or(motion.frames.len() / 2)
+}
+
 /// One frame of `motion`, held.
 fn held(motion: &mm2_formats::anim::Motion, frame: usize) -> Option<mm2_formats::anim::Motion> {
     let keys = motion.frames.get(frame.min(motion.frames.len().checked_sub(1)?))?;
@@ -321,7 +330,7 @@ const BIKE_STEER: [&str; 3] = ["BTurn2D", "BTurn2U", "BLeanR02"];
 /// - `CrosOv1`-`3` and `CrosBik1`-`3` are the second game's air poses,
 ///   which it plays on every jump and turns the bike by itself; the first
 ///   game's swing the whole bike and rider through a cross-up, so on every
-///   jump the rider came off the bike. Their straight middle frame, held,
+///   jump the rider came off the bike. Their straight frame, held,
 ///   is the air pose instead.
 fn fitted(list: Vec<NamedMotion>, rider: bool) -> Vec<NamedMotion> {
     let is = |m: &NamedMotion, n: &str| m.0.eq_ignore_ascii_case(n);
@@ -349,10 +358,17 @@ fn fitted(list: Vec<NamedMotion>, rider: bool) -> Vec<NamedMotion> {
             out.extend(BIKE_STEER.iter().map(|n| (n.to_string(), q.0.clone(), q.1, false)));
         }
     }
-    let (from, names) = if rider { ("CrosOv2", ["CrosOv1", "CrosOv2", "CrosOv3"]) } else { ("CrosBik2", ["CrosBik1", "CrosBik2", "CrosBik3"]) };
-    if let Some((_, m, fps, _)) = list.iter().find(|m| is(m, from)) {
-        if let Some(h) = held(m, m.frames.len() / 2) {
-            out.extend(names.iter().map(|n| (n.to_string(), h.clone(), *fps, true)));
+    // Each one held at its straight frame: the one where the swing's root
+    // (the rider's pelvis, the bike) faces straight ahead (frame 14 of 30
+    // in the first game's). The middle frame (15) is already a little way
+    // through the swing, and held there the rider sat 0.3 ft to the side,
+    // a leg inside the bike.
+    let names = if rider { ["CrosOv1", "CrosOv2", "CrosOv3"] } else { ["CrosBik1", "CrosBik2", "CrosBik3"] };
+    for n in names {
+        if let Some((_, m, fps, _)) = list.iter().find(|m| is(m, n)) {
+            if let Some(h) = held(m, straight(m)) {
+                out.push((n.to_string(), h, *fps, true));
+            }
         }
     }
     out
