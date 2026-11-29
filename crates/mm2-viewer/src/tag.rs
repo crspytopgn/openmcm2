@@ -35,9 +35,11 @@ pub const SIGN_HEIGHT: f32 = 4.25;
 /// Where the carried ball rides, in the bike's frame (0x4ae192).
 pub const CARRY: Vec3 = Vec3::new(0.0, 4.2, -2.5);
 /// The signs turn about the upright, in degrees a second (0x41a01c's
-/// 0x42960000), at the model's size (`0x401310`'s 2.0).
+/// 0x42960000), at 0.6 of the model's own size (0x4addb4 and 0x419d4e's
+/// 0x3f19999a; `0x401310` leaves the model's size alone, since its fit-to
+/// flag is 0, and its 2.0 is only used with that flag).
 const SIGN_SPIN: f32 = 75.0;
-const SIGN_SIZE: f32 = 2.0;
+const SIGN_SIZE: f32 = 0.6;
 /// The ball's radius: `BBHighLod.slb` is one unit across each way; the
 /// game's ball is bigger than a helmet, so our pick is this size.
 pub const BALL_RADIUS: f32 = 1.5;
@@ -371,11 +373,11 @@ impl Tag {
 }
 
 /// The player's own sign over their bike (`youind.slt`), turning, at
-/// 0.6 of the model's size (0x418cd0's 0x3f19999a).
+/// 0.6 of the model's size (0x418cd0's 0x3f19999a), as the IT sign is.
 pub fn own_sign(r: &Rider, time: f32) -> Mat4 {
     let spin = glam::Quat::from_rotation_y((time * SIGN_SPIN).to_radians());
     Mat4::from_scale_rotation_translation(
-        Vec3::splat(SIGN_SIZE * 0.6),
+        Vec3::splat(SIGN_SIZE),
         spin,
         r.centre() + Vec3::Y * SIGN_HEIGHT,
     )
