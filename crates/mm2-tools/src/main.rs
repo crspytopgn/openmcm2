@@ -29,7 +29,8 @@ usage:
   mm2-tools preview <track.env> <out.png>  draw a track's preview picture from its ground
   mm2-tools free-previews <ground-dir> <out-dir>  the free tracks' pictures (.tga), for the pack's previews/
   mm2-tools course <in.course|mode|track.env> <out.env>  bake a Course Builder track (mode: sx, national, baja, enduro; an .env: a copy of it)
-  mm2-tools original <in.course|mode|track.env> <out.env>  the same, made for the original game";
+  mm2-tools original <in.course|mode|track.env> <out.env>  the same, made for the original game
+  mm2-tools mm1 <track.scn> <out.env>   make a Motocross Madness (1998) track (.scn, .trn, .dat beside it) a National, Supercross, Baja or Stunt Quarry";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -39,6 +40,7 @@ fn main() -> ExitCode {
         ["extract", file, out] => extract(file, Path::new(out)),
         ["decode", file, out] => decode(file, Path::new(out)),
         ["terrain", file, out] => export_terrain(file, Path::new(out)),
+        ["mm1", scene, out] => mm1_track(Path::new(scene), Path::new(out)),
         ["model", file] => model(file),
         ["textures", game, out] => textures::export(Path::new(game), Path::new(out)),
         ["dialog", file] => dialog(file, None),
@@ -250,6 +252,43 @@ fn export_terrain(path: &str, out: &Path) -> BoxResult {
     );
     terrain::export(&t, out)?;
     println!("wrote heightmap.pgm and map.tga to {}", out.display());
+    Ok(())
+}
+
+fn mm1_track(scene: &Path, out: &Path) -> BoxResult {
+    use mm2_formats::mm1;
+    let dir = scene.parent().unwrap_or(Path::new("."));
+    // The first game's files go in any case.
+    let find = |name: &str| -> Result<Vec<u8>, String> {
+        let hit = std::fs::read_dir(dir)
+            .map_err(|e| e.to_string())?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name)))
+            .ok_or(format!("no {name} beside the scene"))?;
+        std::fs::read(&hit).map_err(|e| format!("{}: {e}", hit.display()))
+    };
+    let text = String::from_utf8_lossy(&std::fs::read(scene)?).into_owned();
+    let stem = scene.file_stem().ok_or("no scene name")?.to_string_lossy().to_ascii_uppercase();
+    let bare = |n: String| n.rsplit(['\\', '/']).next().unwrap_or(&n).to_string();
+    let trn = find(&bare(mm1::terrain_file(&text).ok_or("the scene names no TerrainFile")?))?;
+    let quarry = dir.file_name().is_some_and(|d| d.eq_ignore_ascii_case("quarries"));
+    let season = dir.file_name().is_some_and(|d| d.eq_ignore_ascii_case("season"));
+    let wpt = match mm1::waypoint_file(&text) {
+        Some(w) => Some(find(&bare(w))?),
+        None => find(&format!("{stem}.wpt")).ok(),
+    };
+    let (kind, course) = match wpt {
+        Some(w) => (mm1::Kind::Gates, Some(w)),
+        None if quarry => (mm1::Kind::Stunt, None),
+        None if season => (mm1::Kind::Supercross, Some(find(&format!("{stem}.dat"))?)),
+        None => (mm1::Kind::Laps, Some(find(&format!("{stem}.dat"))?)),
+    };
+    let preview = find(&format!("{stem}.tga")).ok();
+    let out_stem = out.file_stem().ok_or("no output name")?.to_string_lossy().to_string();
+    let env = mm1::env(&out_stem, kind, &text, &trn, course.as_deref(), preview.as_deref())?;
+    std::fs::write(out, &env)?;
+    let t = trn::parse(&trn)?;
+    println!("{}: {kind:?} ({}), {}x{} samples, {} textures", out.display(), kind.folder(), t.size, t.size, t.textures.len());
     Ok(())
 }
 

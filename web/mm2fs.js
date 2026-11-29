@@ -116,10 +116,11 @@ function request(r) {
 
 export async function open() {
   if (db) return db;
-  const r = indexedDB.open("openmcm2", 2);
+  const r = indexedDB.open("openmcm2", 3);
   r.onupgradeneeded = () => {
-    // Version 2 added the downloaded Free Pack's files, by their hash.
-    for (const name of ["user", "game", "pack"]) {
+    // Version 2 added the downloaded Free Pack's files, by their hash;
+    // version 3 the player's first Motocross Madness files.
+    for (const name of ["user", "game", "pack", "mm1"]) {
       if (!r.result.objectStoreNames.contains(name)) r.result.createObjectStore(name);
     }
   };
@@ -184,6 +185,34 @@ export async function keepIntro(file) {
 export async function forgetIntro() {
   await open();
   await request(store("game", "readwrite").delete(INTRO));
+}
+
+// ---- The player's first Motocross Madness (1998) files, if they picked
+// them: only what its tracks, bike and rider need, under /mm1. ----
+
+/// The kept MM1 files ([path, Blob]), or null.
+export async function keptMM1() {
+  await open();
+  const keys = await request(store("mm1", "readonly").getAllKeys());
+  const values = await request(store("mm1", "readonly").getAll());
+  return keys.length ? keys.map((k, i) => [k, values[i]]) : null;
+}
+
+/// Keeps `list` ([path, Blob]) as the MM1 files, in place of any before.
+export async function keepMM1(list) {
+  await open();
+  const s = store("mm1", "readwrite");
+  s.clear();
+  for (const [path, blob] of list) s.put(blob, path);
+  await new Promise((ok, fail) => {
+    s.transaction.oncomplete = ok;
+    s.transaction.onerror = () => fail(s.transaction.error);
+  });
+}
+
+export async function forgetMM1() {
+  await open();
+  await request(store("mm1", "readwrite").clear());
 }
 
 export async function keepGame(list) {
@@ -300,8 +329,9 @@ function write(path, data) {
   // The Course Builder's tracks and the Free Pack's built tracks join the
   // track folders (the game's, or the pack's without it) for this visit;
   // both are kept among the saves too (/user/Tracks, /user/FreeTracks).
-  // So does a rebuilt demo track's note of which making built it.
-  if (/^\/(game|freepack)\/teraform\/[^/]+\/[^/]+\.(env|lights|made|rebuilt)$/i.test(path)) {
+  // So does a rebuilt demo track's (or an MM1 track's) note of which
+  // making built it.
+  if (/^\/(game|freepack)\/teraform\/[^/]+\/[^/]+\.(env|lights|made|rebuilt|mm1)$/i.test(path)) {
     const old = files.get(path.toLowerCase());
     put(old ? old.path : path, new Uint8Array(data));
     return true;

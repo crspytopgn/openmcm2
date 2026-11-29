@@ -384,6 +384,9 @@
       <button type="button" class="tool" id="opentracks"
         title="Add the most raced tracks players have made, or a track .zip from MDX Racing. They join the game's track lists.">
         <b>Your own tracks</b><span>Add tracks players made</span></button>
+      <button type="button" class="tool" id="openmm1"
+        title="Got the first Motocross Madness (1998)? Pick its folder and its tracks, bike and riders join this game's lists. They come from your own copy and stay in this browser.">
+        <b>Motocross Madness 1</b><span id="mm1tile">Add your MM1 tracks and bikes</span></button>
       <button type="button" class="tool" id="opencontrols"
         title="Game pads, the keyboard and touch: what's found and how it works.">
         <b>Controls</b><span>Game pad and keys</span></button>
@@ -460,6 +463,30 @@
       <label title="Play opens the Course Builder instead of the main menu. Esc in a ride comes back to it."><input id="builder" type="checkbox"> Start in the Course Builder</label>
     </fieldset>
   </details>
+  <details class="more" id="mm1box">
+    <summary>Motocross Madness 1</summary>
+    <fieldset>
+      <legend>Your MM1 tracks and bikes</legend>
+      <p class="hint">Got the first Motocross Madness from 1998? Pick the folder it's installed in (the one with the
+        sbike and teraform folders in it, usually Program Files, Microsoft Games, Motocross Madness), or a .zip of it.
+        Its tracks join this game's lists, marked (MM1): the nationals, the Baja and stunt maps, the season's
+        supercross tracks and the canyons. Its bike and riders join the bike and rider lists as MM1 Bike 1 to 12
+        and MM1 Rider 1 to 12. They ride with MM2's handling, with the graphics and sounds picked above.</p>
+      <p class="hint">Nothing is uploaded: only the files the tracks and bikes need (about 230 MB) are kept in this
+        browser, and none of them come with OpenMCM2 itself.</p>
+      <p id="mm1status" class="hint" aria-live="polite">No MM1 files kept in this browser.</p>
+      <div class="row">
+        <label class="button" for="mm1folder"
+          title="The folder Motocross Madness 1 is installed in: the one with the sbike and teraform folders in it. Its tracks, bike and riders are added the next time Play starts.">Choose MM1 folder</label>
+        <label class="button plainbutton" for="mm1file"
+          title="A .zip of the Motocross Madness 1 folder. On a phone or tablet, a .zip is the way.">MM1 .zip</label>
+        <button type="button" class="ghost" id="forgetmm1b" hidden
+          title="Takes the MM1 files out of this browser again. The MM1 tracks and bikes leave the lists; your saves and records stay.">Remove them</button>
+      </div>
+      <input id="mm1folder" type="file" webkitdirectory multiple hidden>
+      <input id="mm1file" type="file" accept=".zip,application/zip" hidden>
+    </fieldset>
+  </details>
   <details class="more" id="setbox">
     <summary>Settings</summary>
     <fieldset>
@@ -481,6 +508,9 @@
       <div class="line"><span id="freestate">Free Pack not downloaded</span>
         <button type="button" class="ghost small" id="forgetpack" hidden
           title="Deletes the Free Pack (and the new look menus) from this browser to free the space. Your saves and own tracks stay. Download it again any time.">Remove the Free Pack</button></div>
+      <div class="line"><span id="mm1state">No MM1 files kept</span>
+        <button type="button" class="ghost small" id="forgetmm1" hidden
+          title="Takes the Motocross Madness 1 files out of this browser to free the space. Your saves and records stay.">Remove them</button></div>
     </fieldset>
     <div id="settings"></div>
   </details>
@@ -1633,7 +1663,7 @@ async function start(list) {
   engine.catch(() => {});
   try {
     loader.step("files");
-    await readAll(list);
+    await readAll(keptMM1 ? list.concat(keptMM1) : list);
     at.step = "saves";
     loader.step("saves");
     await fs.loadUser().catch((e) => console.warn("saves not read", e));
@@ -2663,10 +2693,88 @@ try {
 } catch {}
 const keptPackFile = await fs.keptPack().catch(() => null);
 let keptPack = keptPackFile ? await packFrom(keptPackFile).catch(() => null) : null;
+// The first Motocross Madness's files, if the player picked them: the
+// game finds them at /mm1 (crates/mm2-viewer/src/mm1_tracks.rs).
+let keptMM1 = await fs.keptMM1().catch(() => null);
 // A downloaded pack: Play checks for an update first.
 let downloaded = !keptPack && (await fs.packGet("manifest").catch(() => null));
 // Only the new look menus, downloaded for the MM2 graphics.
 let menusKept = !keptPack && !downloaded && (await fs.packGet("menusmanifest").catch(() => null));
+
+// ---- Motocross Madness 1 (1998), from the player's own copy ----
+// Only what its tracks, bike, riders and sounds need: the rest (its
+// videos, help, programs) stays where it is.
+const MM1_KEEP = /^(teraform|sbike|stadiums|audio|geometry)\//i;
+const MM1_SKIP = /\.(bmp|asc|avi|exe|dll|htm|html|gif|bik|jpg|txt)$/i;
+function mm1Files(all) {
+  // The folder the install is in: the one holding sbike/ or teraform/,
+  // wherever it sits in what was picked.
+  const at = all
+    .map(([p]) => p.replaceAll("\\", "/").match(/^(.*?)(?:^|\/)(sbike|teraform)\//i))
+    .filter(Boolean)
+    .map((m) => (m[1] ? m[1] + "/" : ""))
+    .sort((a, b) => a.length - b.length)[0];
+  if (at === undefined) return null;
+  const out = [];
+  for (const [p, blob] of all) {
+    const rel = p.replaceAll("\\", "/");
+    if (!rel.startsWith(at)) continue;
+    const inside = rel.slice(at.length);
+    if (MM1_KEEP.test(inside) && !MM1_SKIP.test(inside)) out.push(["/mm1/" + inside, blob]);
+  }
+  return out;
+}
+const mm1Count = (list) => list.filter(([p]) => /^\/mm1\/teraform\/.+\.scn$/i.test(p)).length;
+function showMM1() {
+  const n = keptMM1 ? mm1Count(keptMM1) : 0;
+  const bikes = !!keptMM1?.some(([p]) => /^\/mm1\/sbike\/bike\.slt$/i.test(p));
+  const mb = keptMM1 ? MB(keptMM1.reduce((t, [, b]) => t + b.size, 0)) : 0;
+  $("mm1status").textContent = keptMM1
+    ? `Kept in this browser: ${n} MM1 tracks${bikes ? ", the bike and the riders" : ""} (${mb} MB). They're in the lists the next time Play starts.`
+    : "No MM1 files kept in this browser.";
+  $("mm1tile").textContent = keptMM1 ? "Your MM1 tracks and bikes are in" : "Add your MM1 tracks and bikes";
+  $("mm1state").textContent = keptMM1 ? `Your Motocross Madness 1 files (${mb} MB)` : "No MM1 files kept";
+  $("forgetmm1").hidden = $("forgetmm1b").hidden = !keptMM1;
+  readySummary();
+}
+async function useMM1(all) {
+  const list = mm1Files(all);
+  if (!list || !list.length) {
+    $("mm1status").textContent =
+      "That doesn't look like Motocross Madness 1: there's no sbike or teraform folder in it. Pick the folder the game is installed in.";
+    return;
+  }
+  $("mm1status").textContent = `Keeping ${list.length} files…`;
+  try {
+    navigator.storage?.persist?.().catch(() => {});
+    // Blobs, so a .zip's files keep too.
+    const blobs = await Promise.all(list.map(async ([p, b]) => [p, b instanceof Blob ? b : new Blob([await b.arrayBuffer()])]));
+    await fs.keepMM1(blobs);
+    keptMM1 = blobs;
+  } catch (e) {
+    console.warn("MM1 files not kept", e);
+    $("mm1status").textContent = "This browser couldn't keep the MM1 files (it may be out of space). Free some space and try again.";
+    return;
+  }
+  showMM1();
+}
+$("mm1folder").addEventListener("change", (e) => useMM1([...e.target.files].map((f) => [f.webkitRelativePath, f])));
+$("mm1file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const all = await zip.entries(file).catch((err) => {
+    $("mm1status").textContent = String(err.message || err);
+    return null;
+  });
+  if (all) useMM1(all);
+});
+for (const id of ["forgetmm1", "forgetmm1b"]) {
+  $(id).addEventListener("click", async () => {
+    await fs.forgetMM1().catch(() => {});
+    keptMM1 = null;
+    showMM1();
+  });
+}
 
 function showReady() {
   // The demo has only some of the original menus: it wears the new look.
@@ -2695,6 +2803,7 @@ function showReady() {
   // A demo or a full game kept: the demo would replace it.
   $("demorow").hidden = !!kept;
   pageReady = true;
+  showMM1();
   layout();
 }
 // One line under the Ready card's switches saying, in plain words, what
@@ -2712,7 +2821,9 @@ function readySummary() {
     ? `Plays the free version: all-new bikes and tracks, with ${menus} and ${sound}.`
     : demo
       ? `Plays the demo with ${menus} and ${sound}: original bikes, the real Voodoo Basin (National) and Donner Pass (Stunt Quarry) tracks, and Free Pack tracks for the other events.`
-      : `Plays your Motocross Madness 2 with ${menus} and ${sound}.`) + ` Drawn in ${lookName}.`;
+      : `Plays your Motocross Madness 2 with ${menus} and ${sound}.`) +
+    ` Drawn in ${lookName}.` +
+    (keptMM1 ? " Your Motocross Madness 1 tracks and bikes are in the lists too." : "");
 }
 // Ready (one Play button) or the choice, as the files kept and the last
 // pick have it.
@@ -2812,7 +2923,7 @@ $("buildercancel").addEventListener("click", () => {
   $("buildernote").hidden = true;
 });
 $("openbuilder").addEventListener("click", () => openBuilder());
-for (const [button, box] of [["opentracks", "tracksbox"], ["opencontrols", "controlsbox"]]) {
+for (const [button, box] of [["opentracks", "tracksbox"], ["opencontrols", "controlsbox"], ["openmm1", "mm1box"]]) {
   $(button).addEventListener("click", () => {
     $(box).open = true;
     $(box).scrollIntoView({ behavior: "smooth", block: "start" });

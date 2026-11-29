@@ -160,6 +160,7 @@ impl Roster {
             }
             roster.add_own(game);
         }
+        roster.add_mm1();
         roster.add_free();
         roster
     }
@@ -260,6 +261,27 @@ impl Roster {
         }
         for (file, name) in own_files(game, "RIDERS") {
             self.outfits.push(Outfit { name, file: own_key("RIDERS", &file) });
+        }
+    }
+
+    /// The first game's bikes and outfits (crate::mm1_rides), after the
+    /// game's: "MM1 Red 1" and so on.
+    fn add_mm1(&mut self) {
+        let shape = crate::mm1_rides::BIKE;
+        for (name, paint) in crate::mm1_rides::bikes() {
+            self.bikes.push(BikeChoice {
+                name,
+                model: format!("{shape}.mcf"),
+                ui_model: format!("ui{shape}.mcf"),
+                texture: paint,
+                cc: 250,
+                four_stroke: false,
+                own: false,
+                sizes: Vec::new(),
+            });
+        }
+        for (name, file) in crate::mm1_rides::outfits() {
+            self.outfits.push(Outfit { name, file });
         }
     }
 

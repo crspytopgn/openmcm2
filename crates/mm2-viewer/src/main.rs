@@ -60,6 +60,8 @@ mod gpu_free;
 mod free_text;
 mod demo;
 mod demo_tracks;
+mod mm1_tracks;
+mod mm1_rides;
 mod drive;
 mod drive_sound;
 mod help;
@@ -2396,6 +2398,8 @@ async fn load_track_steps(
     freepack::set_track(path);
     // A demo track rebuilt the first time (an extra).
     demo_tracks::ensure(path)?;
+    // A first-game track (an extra), put together from the player's MM1 files.
+    mm1_tracks::ensure(path)?;
     let track_bytes = read_archive(path)?;
     let archive = rs2::Archive::parse(&track_bytes)?;
     let find = |ext: &str| {

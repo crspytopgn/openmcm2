@@ -224,6 +224,10 @@ pub fn parse(bytes: &[u8]) -> Result<Terrain> {
     if !bytes.starts_with(MAGIC) {
         return Err(Error::BadMagic);
     }
+    // The first game's terrains (Motocross Madness, 1998).
+    if crate::mm1::is_trn(bytes) {
+        return crate::mm1::parse_trn(bytes);
+    }
     let mut r = Reader::new(bytes, MAGIC.len());
     if r.u32("version")? != 5 {
         return Err(Error::Corrupt("unsupported TRN version"));
