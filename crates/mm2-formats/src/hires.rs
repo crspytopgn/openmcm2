@@ -100,11 +100,34 @@ pub fn key_rgba(rgba: &mut [u8], width: usize, height: usize) {
     }
 }
 
+/// Makes pure magenta pixels of a top-down RGBA8 image clear for drawing
+/// with filtering: they take their opaque neighbours' colour two pixels
+/// deep (black beyond), so a filtered edge fades the art's own colour out
+/// instead of showing a magenta rim. The game drew its keyed art with hard
+/// edges, where the key colour never showed.
+pub fn key_rgba_for_drawing(rgba: &mut [u8], width: usize, height: usize) {
+    let mut keyed = false;
+    for px in rgba.chunks_exact_mut(4) {
+        if px[..3] == [255, 0, 255] {
+            px.copy_from_slice(&[0; 4]);
+            keyed = true;
+        }
+    }
+    if keyed {
+        bleed_rings(rgba, width, height, 2);
+    }
+}
+
 /// Gives transparent pixels the average colour of their opaque (or already
 /// filled) neighbours, spreading outwards, leaving alpha alone.
 pub fn bleed(rgba: &mut [u8], width: usize, height: usize) {
+    bleed_rings(rgba, width, height, usize::MAX);
+}
+
+/// [`bleed`], spreading at most `rings` pixels out from the opaque ones.
+pub fn bleed_rings(rgba: &mut [u8], width: usize, height: usize, rings: usize) {
     let mut filled: Vec<bool> = rgba.chunks_exact(4).map(|p| p[3] != 0).collect();
-    loop {
+    for _ in 0..rings {
         let mut next = filled.clone();
         let mut changed = false;
         for y in 0..height {
@@ -273,6 +296,19 @@ pub fn downsample(src: &[u8], side: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyed_menu_art_leaves_no_magenta_under_its_edges() {
+        // One opaque green pixel at the left of a 5x1 row of magenta.
+        let mut rgba = vec![0, 200, 0, 255];
+        for _ in 0..4 {
+            rgba.extend([255, 0, 255, 255]);
+        }
+        key_rgba_for_drawing(&mut rgba, 5, 1);
+        assert_eq!(&rgba[..4], &[0, 200, 0, 255], "art untouched");
+        assert_eq!(&rgba[4..12], &[0, 200, 0, 0, 0, 200, 0, 0], "two pixels take the art's colour");
+        assert_eq!(&rgba[12..], &[0; 8], "clear black beyond");
+    }
 
     fn keyed_texture() -> Texture {
         // 2x2, bottom-up: bottom row red + key, top row green + blue.

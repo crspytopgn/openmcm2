@@ -285,6 +285,9 @@ pub fn paints(tex: &[u8], cmp: &[u8]) -> Result<Vec<Paint>> {
                 let clear = c == [255, 0, 255];
                 rgba.extend_from_slice(&[c[0], c[1], c[2], if clear { 0 } else { 255 }]);
             }
+            // The clear texels take their neighbours' colour, so filtering
+            // and mipmaps fade the paint out with no magenta rim.
+            crate::hires::key_rgba_for_drawing(&mut rgba, w, h);
             Ok((name, w as u32, h as u32, rgba))
         })
         .collect()
