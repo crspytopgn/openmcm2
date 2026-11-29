@@ -14,13 +14,17 @@
 //!   tiles, face by face: u32 (2), mip chain as in model textures
 //! ```
 //!
+//! The first game's skies (a track's own `cube13.cub`) are laid out the
+//! same, their tiles one RGB555 level each (format 7): u32 size, then the
+//! LZW packed level.
+//!
 //! Each face is four tiles by four, tile `t` at column `t & 3` and row
 //! `t >> 2` from the top left; the side faces keep only their top two rows
 //! (the sky above the horizon). The faces, as the game lays them out
 //! (0x43ec00), look along +z, −x, −z, +x, then up and down.
 
 use crate::reader::Reader;
-use crate::trn::{read_mips, PixelFormat, Texture};
+use crate::trn::{read_level, read_mips, Stored, Texture};
 use crate::{Error, Result};
 
 /// Tiles across a face.
@@ -43,7 +47,8 @@ impl Cube {
         r.take(4 * palettes, "palette offsets")?;
         let at = r.u32("cube offset")? as usize;
         r.seek(at, "cube")?;
-        let format = PixelFormat::from_code(r.u32("cube pixel format")?)
+        let stored = Stored::from_code(r.u32("cube pixel format")?)
+            .filter(|s| s.bytes == 2)
             .ok_or(Error::Corrupt("unknown sky pixel format"))?;
         let flags = r.u16("cube flags")?;
         r.u16("cube field")?;
@@ -80,8 +85,13 @@ impl Cube {
                     r.seek(at + o[face * 16 + t], "sky tile")?;
                 }
                 let size = tile_size(sizes[face], t);
-                r.u32("sky tile version")?;
-                tiles.push(Some(read_mips(&mut r, size, format)?));
+                if stored.mipped {
+                    r.u32("sky tile version")?;
+                    tiles.push(Some(read_mips(&mut r, size, stored.format)?));
+                } else {
+                    // The first game's: one level each (format 7).
+                    tiles.push(Some(read_level(&mut r, size, stored)?));
+                }
             }
             faces.push(tiles);
         }

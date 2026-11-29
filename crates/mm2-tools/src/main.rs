@@ -285,7 +285,10 @@ fn mm1_track(scene: &Path, out: &Path) -> BoxResult {
     };
     let preview = find(&format!("{stem}.tga")).ok();
     let out_stem = out.file_stem().ok_or("no output name")?.to_string_lossy().to_string();
-    let env = mm1::env(&out_stem, kind, &text, &trn, course.as_deref(), preview.as_deref())?;
+    // The first game's own gates are read from its folder by the viewer:
+    // a track made here stands the second game's.
+    let sky = mm1::cube_file(&text).and_then(|c| find(&bare(c)).ok());
+    let env = mm1::env(&out_stem, kind, &text, &trn, course.as_deref(), preview.as_deref(), false, sky.as_deref())?;
     std::fs::write(out, &env)?;
     let t = trn::parse(&trn)?;
     println!("{}: {kind:?} ({}), {}x{} samples, {} textures", out.display(), kind.folder(), t.size, t.size, t.textures.len());

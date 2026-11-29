@@ -831,6 +831,16 @@ impl ObjectMesh {
                     }
                 }
             }
+            if let Some(("UIRider.mcf", shape)) = crate::freepack::animated(&a.model) {
+                if crate::mm1_rides::is_shape(&shape) {
+                    for m in crate::mm1_rides::menu_motions() {
+                        match motions.iter_mut().find(|o| o.0.eq_ignore_ascii_case(&m.0)) {
+                            Some(o) => *o = m,
+                            None => motions.push(m),
+                        }
+                    }
+                }
+            }
             if motions.is_empty() {
                 if let Some(rider) = crate::freepack::ridden(&a.model) {
                     motions = crate::freepack::own_motions(rider);

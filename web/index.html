@@ -2704,7 +2704,7 @@ let menusKept = !keptPack && !downloaded && (await fs.packGet("menusmanifest").c
 // ---- Motocross Madness 1 (1998), from the player's own copy ----
 // Only what its tracks, bike, riders and sounds need: the rest (its
 // videos, help, programs) stays where it is.
-const MM1_KEEP = /^(teraform|sbike|stadiums|audio|geometry)\//i;
+const MM1_KEEP = /^(teraform|sbike|stadiums|audio|geometry)\/|^maps\/(objects|stadiums)\.(tex|cmp)$/i;
 const MM1_SKIP = /\.(bmp|asc|avi|exe|dll|htm|html|gif|bik|jpg|txt)$/i;
 function mm1Files(all) {
   // The folder the install is in: the one holding sbike/ or teraform/,

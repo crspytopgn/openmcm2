@@ -14,7 +14,7 @@ use mm2_formats::mm1::{self, Kind};
 use std::path::{Path, PathBuf};
 
 /// The making of the tracks: a newer one remakes those made before it.
-const MADE: &str = "mm1-4";
+const MADE: &str = "mm1-5";
 /// How deep under the folder tracks are looked for.
 const DEPTH: usize = 5;
 
@@ -185,7 +185,11 @@ fn file_stem(stem: &str) -> String {
 
 /// Makes `path` from `s` unless it is there from this making.
 fn make(s: &Source, path: &Path) -> Result<(), String> {
-    if crate::fs::is_file(path) && crate::fs::read(marker(path)).is_ok_and(|m| m == MADE.as_bytes()) {
+    // The first game's own gates, when the folder has them: a folder
+    // that gains them later remakes its tracks.
+    let gates = folder().is_some_and(|f| crate::mm1_rides::has_gates(&f));
+    let made = if gates { format!("{MADE}+gates") } else { MADE.to_string() };
+    if crate::fs::is_file(path) && crate::fs::read(marker(path)).is_ok_and(|m| m == made.as_bytes()) {
         return Ok(());
     }
     let read = |p: &Path| crate::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
@@ -193,13 +197,15 @@ fn make(s: &Source, path: &Path) -> Result<(), String> {
     let dir = s.scene.parent().unwrap_or(Path::new("."));
     let preview = find_in(dir, &format!("{}.tga", s.stem)).and_then(|p| crate::fs::read(p).ok());
     let course = s.course.as_deref().map(read).transpose()?;
-    let env = mm1::env(&file_stem(&s.stem), s.kind, &scene, &read(&s.terrain)?, course.as_deref(), preview.as_deref())
+    // The scene's own sky, beside it.
+    let sky = mm1::cube_file(&scene).and_then(|c| find_in(dir, bare(&c))).and_then(|p| crate::fs::read(p).ok());
+    let env = mm1::env(&file_stem(&s.stem), s.kind, &scene, &read(&s.terrain)?, course.as_deref(), preview.as_deref(), gates, sky.as_deref())
         .map_err(|e| format!("{}: {e}", s.scene.display()))?;
     if let Some(dir) = path.parent() {
         let _ = crate::fs::create_dir_all(dir);
     }
     crate::fs::write(path, &env).map_err(|e| format!("{}: {e}", path.display()))?;
-    let _ = crate::fs::write(marker(path), MADE.as_bytes());
+    let _ = crate::fs::write(marker(path), made.as_bytes());
     Ok(())
 }
 
