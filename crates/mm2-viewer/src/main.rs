@@ -2486,6 +2486,23 @@ async fn load_track_steps(
             };
         }
     }
+    // A first-game Baja starts at its first gate (made its last, see
+    // `mm2_formats::mm1`), facing the next, in a line 4.66 ft back as its
+    // laps do (mcm.exe 0x45a7ae).
+    if gates_only && !random_course && crate::mm1_tracks::is_made(path) && gate_list.len() >= 2 {
+        let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
+        let (a, b) = (gate_list[gate_list.len() - 1].position, gate_list[0].position);
+        let d = flat(b - a).normalize_or(Vec3::Z);
+        let side = gate_list.get(1).map_or(-1.0, |c| {
+            let p1 = flat(c.position - b).normalize_or_zero();
+            if p1.x * d.z - d.x * p1.z <= 0.0 { 1.0 } else { -1.0 }
+        });
+        start = Start {
+            position: Vec3::new(a.x, ride::ground(&terrain, a.x, a.z), a.z),
+            direction: d,
+            layout: Layout::Line { side, cell: terrain.scale },
+        };
+    }
     let name = scene.as_ref().map(|s| s.name.clone()).unwrap_or_default();
     let (mut grid, mut gate, mut free_gate, mut arch_objects) = (Vec::new(), None, None, Vec::new());
     let mut people = Finish::default();
@@ -2516,7 +2533,7 @@ async fn load_track_steps(
         .as_deref()
         .map(|res| player_spec(res, cc))
         .unwrap_or_default();
-    let sky = load_sky(res.as_deref(), scene.as_ref());
+    let sky = load_sky(res.as_deref(), scene.as_ref(), &archive);
     load_step().await;
     let fog = scene.as_ref().and_then(|s| s.fog_color);
     let haze = scene
@@ -2652,7 +2669,10 @@ async fn load_track_steps(
                 .as_ref()
                 .and_then(|c| c.finish)
                 .filter(|l| l.direction[0] != 0.0 || l.direction[2] != 0.0)
-                .filter(|_| gate_list.is_empty());
+                .filter(|_| gate_list.is_empty())
+                // A first-game track standing its own start gate has
+                // neither arch nor flag girl, as the first game had none.
+                .filter(|_| !statics.iter().any(|p| p.model.eq_ignore_ascii_case(mm2_formats::mm1::START_GATE)));
             // Without the game, the pack's arch (and its flag girl) stand in.
             let arch_width = rs2::Archive::parse(&model_files[0])
                 .ok()
@@ -3129,11 +3149,13 @@ fn dirt_sheet(res: &std::path::Path) -> Option<mm2_formats::tga::Image> {
 fn load_sky(
     res: Option<&Path>,
     scene: Option<&scn::Scene>,
+    track: &rs2::Archive,
 ) -> Option<(mm2_formats::cub::Cube, hires::SkyImages)> {
     let name = scene?.cube_file.as_deref()?;
     let skies = res.and_then(|res| read_archive(&res.join("SKIES.RES")).ok());
     let skies = skies.as_deref().and_then(|s| rs2::Archive::parse(s).ok());
-    let Some(data) = skies.as_ref().and_then(|s| s.get(name)) else {
+    // A track carrying its own (a first-game track's) before the game's.
+    let Some(data) = track.get(name).or_else(|| skies.as_ref().and_then(|s| s.get(name))) else {
         // Not in the game's files: the free pack's.
         return freepack::sky(name);
     };

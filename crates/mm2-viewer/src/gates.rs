@@ -77,7 +77,8 @@ impl Waypoints {
             .iter()
             .enumerate()
             .map(|(i, g)| scn::Placement {
-                model: if i + 1 == gates.len() {
+                // The first game's tracks have no finish arch of their own.
+                model: if i + 1 == gates.len() && !self.model.to_ascii_lowercase().starts_with("mm1_") {
                     FINISH.to_string()
                 } else {
                     self.model.clone()

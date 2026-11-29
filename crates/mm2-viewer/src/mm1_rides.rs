@@ -144,6 +144,71 @@ pub fn model(shape: &str) -> Option<mm2_formats::slb::Model> {
     mm1_bike::parse_model(&bytes, frames).map_err(|e| eprintln!("{}: {e}", path.display())).ok()
 }
 
+/// The first game's scenery models: `mm1_finish01` is `geometry/finish01.slt`
+/// (its start gate), `mm1_waypnt` its Baja arch, `mm1_stddom01` a
+/// stadium; their pictures from `maps/objects.tex` (or `stadiums.tex`
+/// for a stadium), named for the model alone (`mm1:finish01:Arch01`),
+/// width, height and RGBA, each material's `ColorKey` see-through.
+pub fn scenery_model(model_name: &str) -> Option<(mm2_formats::slb::Model, Vec<(String, u32, u32, Vec<u8>)>)> {
+    let name = model_name.to_ascii_lowercase().strip_prefix("mm1_")?.to_string();
+    if !crate::mm1_tracks::on() || name.contains(['/', '\\', '.']) {
+        return None;
+    }
+    let root = crate::mm1_tracks::folder()?;
+    let (path, set) = [("geometry", "objects"), ("stadiums", "stadiums")]
+        .into_iter()
+        .find_map(|(dir, set)| Some((entry(&entry(&root, dir)?, &format!("{name}.slt"))?, set)))?;
+    let bytes = crate::fs::read(&path).map_err(|e| eprintln!("{}: {e}", path.display())).ok()?;
+    let (mut model, keys) = mm1_bike::parse_static(&bytes).map_err(|e| eprintln!("{}: {e}", path.display())).ok()?;
+    let pictures = map_set(set);
+    let mut images = Vec::new();
+    for (m, key) in model.materials.iter_mut().zip(keys) {
+        let wanted = stem(&m.texture);
+        let Some((w, h, rgba)) = pictures.as_ref().and_then(|p| p.get(&wanted)) else {
+            eprintln!("MM1 {name}: no picture {}", m.texture);
+            continue;
+        };
+        let mut rgba = rgba.clone();
+        if let Some(k) = key {
+            for px in rgba.chunks_exact_mut(4) {
+                if px[..3] == k {
+                    px[3] = 0;
+                }
+            }
+        }
+        m.texture = format!("mm1:{name}:{wanted}");
+        images.push((m.texture.clone(), *w, *h, rgba));
+    }
+    Some((model, images))
+}
+
+/// A picture archive of the first game's `maps` folder (`objects`,
+/// `stadiums`), decoded once.
+fn map_set(set: &str) -> Option<std::sync::Arc<Decoded>> {
+    static SETS: OnceLock<Mutex<HashMap<String, Option<std::sync::Arc<Decoded>>>>> = OnceLock::new();
+    let mut sets = SETS.get_or_init(Default::default).lock().ok()?;
+    sets.entry(set.to_string())
+        .or_insert_with(|| {
+            let dir = entry(&crate::mm1_tracks::folder()?, "maps")?;
+            let read = |ext: &str| {
+                let p = entry(&dir, &format!("{set}.{ext}"))?;
+                crate::fs::read(&p).map_err(|e| eprintln!("{}: {e}", p.display())).ok()
+            };
+            let paints = mm1_bike::paints(&read("tex")?, &read("cmp")?).map_err(|e| eprintln!("MM1 {set} pictures: {e}")).ok()?;
+            Some(std::sync::Arc::new(paints.into_iter().map(|(n, w, h, rgba)| (stem(&n), (w, h, rgba))).collect()))
+        })
+        .clone()
+}
+
+/// Whether the player's first-game folder has its own start gate and
+/// Baja arch, with their pictures, for its tracks to stand.
+pub fn has_gates(root: &Path) -> bool {
+    let geometry = entry(root, "geometry");
+    let maps = entry(root, "maps");
+    geometry.as_ref().is_some_and(|g| entry(g, "finish01.slt").is_some() && entry(g, "waypnt.slt").is_some())
+        && maps.as_ref().is_some_and(|m| entry(m, "objects.tex").is_some() && entry(m, "objects.cmp").is_some())
+}
+
 /// The first game's engine sounds, from its `audio` folder, read once
 /// (see `sound::Mm1Engine`), if all five are there.
 pub fn engine() -> Option<crate::sound::Mm1Engine> {
@@ -217,6 +282,33 @@ fn held(motion: &mm2_formats::anim::Motion, frame: usize) -> Option<mm2_formats:
     Some(mm2_formats::anim::Motion { frames: vec![keys.clone()] })
 }
 
+/// `a` blended toward `b` by `t`, frame by frame, as the first game mixes
+/// its poses: positions and axes in between, the axes made square again.
+fn mixed(a: &mm2_formats::anim::Motion, b: &mm2_formats::anim::Motion, t: f32) -> mm2_formats::anim::Motion {
+    use glam::Vec3;
+    let lerp = |p: [f32; 3], q: [f32; 3]| Vec3::from(p).lerp(Vec3::from(q), t);
+    let frames = a
+        .frames
+        .iter()
+        .enumerate()
+        .map(|(i, keys)| {
+            let other = &b.frames[i.min(b.frames.len().saturating_sub(1))];
+            keys.iter()
+                .map(|k| match other.iter().find(|o| o.frame == k.frame) {
+                    Some(o) => {
+                        let look = lerp(k.look, o.look).normalize_or(Vec3::from(k.look));
+                        let up = lerp(k.up, o.up);
+                        let up = (up - look * up.dot(look)).normalize_or(Vec3::from(k.up));
+                        mm2_formats::anim::Key { frame: k.frame, look: look.into(), up: up.into(), position: lerp(k.position, o.position).into() }
+                    }
+                    None => k.clone(),
+                })
+                .collect()
+        })
+        .collect();
+    mm2_formats::anim::Motion { frames }
+}
+
 /// The first game's steer motion laid out as the second game's: the first
 /// runs from full left (frame 0) through straight (the middle) to full
 /// right (the last frame); the second's goes straight, full right,
@@ -266,14 +358,22 @@ fn fitted(list: Vec<NamedMotion>, rider: bool) -> Vec<NamedMotion> {
             continue;
         }
         if rider && RIDER_STEER.iter().any(|n| is(m, n)) {
-            // The riding plays the seated turns (`D`) at speed; the first
-            // game mixes in its standing ones (`U`) there too (mcm.exe
-            // 0x4af710: rows 0x724 and 0x72c by the weight at 0x730), and
-            // its riders mostly stand. Its standing turns play there.
+            // The riding plays the seated turns (`D`) at speed. The first
+            // game blends its seated and standing turns there by the
+            // bike's rise and fall (mcm.exe 0x4af064: weight 0x734 =
+            // 0.5 + 0.5 * vertical speed / 32.2, clamped; 0x431250), so on
+            // level ground its rider rides half way between the two.
+            let half;
             let source = match m.0.to_ascii_lowercase().as_str() {
                 d @ ("turn1d" | "turn2d" | "turn3d") => {
                     let u = format!("{}u", &d[..d.len() - 1]);
-                    list.iter().find(|o| o.0.eq_ignore_ascii_case(&u)).unwrap_or(m)
+                    match list.iter().find(|o| o.0.eq_ignore_ascii_case(&u)) {
+                        Some(up) => {
+                            half = (m.0.clone(), mixed(&m.1, &up.1, 0.5), m.2, m.3);
+                            &half
+                        }
+                        None => m,
+                    }
                 }
                 _ => m,
             };

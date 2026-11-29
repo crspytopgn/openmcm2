@@ -235,6 +235,156 @@ pub fn parse_model(bytes: &[u8], frames: &[&str]) -> Result<Model> {
     })
 }
 
+/// A first-game scenery model (`geometry/finish01.slt`, a stadium in
+/// `stadiums/`): every object moved out to the model's space (all of
+/// its frame's places up to the root, the root's own left to the
+/// placement, as `crate::slt` does), one surface each, on its own
+/// material. Also each material's `ColorKey`, the colour drawn
+/// see-through, when it has one.
+pub fn parse_static(bytes: &[u8]) -> Result<(Model, Vec<Option<[u8; 3]>>)> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut materials: Vec<(String, Option<[u8; 3]>)> = Vec::new();
+    // name, parent, rows of the turn, offset
+    let mut tree: Vec<(String, String, [f32; 9], [f32; 3])> = Vec::new();
+    // object, lod, material, positions, normals, uvs, faces
+    type Part = (String, usize, u32, Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<[u16; 3]>);
+    let mut parts: Vec<Part> = Vec::new();
+    let mut section = String::new();
+    let mut counts = (0usize, 0usize, 0u32);
+    let mut in_data = false;
+    // Whether this surface's part has been begun.
+    let mut started = false;
+    let numbers = |line: &str| -> Vec<f32> { line.split(',').filter_map(|x| x.trim().parse::<f32>().ok()).collect() };
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = name.to_string();
+            in_data = false;
+            started = false;
+            counts = (0, 0, 0);
+            if let Some(i) = name.strip_prefix("Materials - ").and_then(|i| i.trim().parse::<usize>().ok()) {
+                while materials.len() <= i.min(255) {
+                    materials.push(Default::default());
+                }
+            }
+            continue;
+        }
+        if line.eq_ignore_ascii_case("end") {
+            in_data = true;
+            continue;
+        }
+        if let Some(i) = section.strip_prefix("Materials - ").and_then(|i| i.trim().parse::<usize>().ok()) {
+            let Some(m) = materials.get_mut(i) else { continue };
+            if let Some(t) = line.strip_prefix("TextureMap=") {
+                m.0 = t.trim().to_string();
+            } else if let Some(k) = line.strip_prefix("ColorKey=") {
+                let k = numbers(k);
+                if k.len() >= 3 {
+                    m.1 = Some([k[0] as u8, k[1] as u8, k[2] as u8]);
+                }
+            }
+        } else if section == "Object Hierarchy" {
+            let mut f = line.splitn(3, ',');
+            let (Some(name), Some(parent), Some(rest)) = (f.next(), f.next(), f.next()) else { continue };
+            let m = numbers(rest);
+            if m.len() < 12 {
+                continue;
+            }
+            tree.push((name.trim().to_string(), parent.trim().to_string(), std::array::from_fn(|i| m[i]), [m[9], m[10], m[11]]));
+        } else if let Some(rest) = section.strip_prefix("Object - ") {
+            // "<name>-LOD l - Surface s", with or without a space.
+            let Some((object, rest)) = rest.split_once("-LOD ") else { continue };
+            let Some((lod, _)) = rest.split_once(" - Surface ") else { continue };
+            let lod: usize = lod.trim().parse().map_err(|_| Error::Corrupt("MM1 model LOD"))?;
+            if !in_data {
+                if let Some(v) = line.strip_prefix("NumberOfVertices=") {
+                    counts.0 = v.trim().parse().unwrap_or(0);
+                } else if let Some(f) = line.strip_prefix("NumberOfFaces=") {
+                    counts.1 = f.trim().parse().unwrap_or(0);
+                } else if let Some(m) = line.strip_prefix("Material=") {
+                    counts.2 = m.trim().parse().unwrap_or(0);
+                }
+                continue;
+            }
+            if !started {
+                parts.push((object.trim().to_string(), lod, counts.2, Vec::new(), Vec::new(), Vec::new(), Vec::new()));
+                started = true;
+            }
+            let part = parts.last_mut().unwrap();
+            let v = numbers(line);
+            if part.3.len() < counts.0 {
+                if v.len() < 8 {
+                    return Err(Error::Corrupt("MM1 model vertex too short"));
+                }
+                part.3.push([v[0], v[1], v[2]]);
+                part.5.push([v[3], -v[4]]);
+                part.4.push([v[5], v[6], v[7]]);
+            } else if part.6.len() < counts.1 && v.len() >= 4 {
+                let n = part.3.len() as f32;
+                if v[1..4].iter().any(|&i| i < 0.0 || i >= n) {
+                    return Err(Error::Corrupt("MM1 model face past its vertices"));
+                }
+                part.6.push([v[1] as u16, v[2] as u16, v[3] as u16]);
+            }
+        }
+    }
+    if tree.is_empty() || parts.is_empty() {
+        return Err(Error::Corrupt("MM1 model has no objects"));
+    }
+    let find = |name: &str| tree.iter().position(|t| t.0.eq_ignore_ascii_case(name));
+    // A point in frame `i` out to the model's space.
+    let out = |i: Option<usize>, p: [f32; 3], w: f32| -> [f32; 3] {
+        let mut p = p;
+        let mut at = i;
+        for _ in 0..tree.len() {
+            let Some(f) = at.and_then(|f| tree.get(f)) else { break };
+            let parent = find(&f.1);
+            if parent.is_none() {
+                break;
+            }
+            let r = &f.2;
+            p = std::array::from_fn(|c| p[0] * r[c] + p[1] * r[3 + c] + p[2] * r[6 + c] + w * f.3[c]);
+            at = parent;
+        }
+        p
+    };
+    let frames: Vec<Frame> = tree
+        .iter()
+        .map(|t| Frame {
+            name: t.0.clone(),
+            matrix: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            parent: find(&t.1),
+        })
+        .collect();
+    let lod_count = parts.iter().map(|p| p.1 + 1).max().unwrap_or(1);
+    let mut lods: Vec<Lod> = (0..lod_count).map(|_| Lod { surfaces: Vec::new() }).collect();
+    for (object, lod, material, pos, nrm, uv, faces) in parts {
+        let frame = find(&object);
+        lods[lod].surfaces.push(Surface {
+            positions: pos.iter().map(|&p| out(frame, p, 1.0)).collect(),
+            normals: nrm.iter().map(|&n| out(frame, n, 0.0)).collect(),
+            colors: vec![[255u8; 4]; pos.len()],
+            uvs: uv,
+            faces,
+            materials: vec![material],
+            groups: vec![(frame.unwrap_or(0) as u32, 0)],
+        });
+    }
+    lods.retain(|l| !l.surfaces.is_empty());
+    let keys = materials.iter().map(|m| m.1).collect();
+    Ok((
+        Model {
+            frames,
+            materials: materials.into_iter().map(|(texture, _)| Material { texture, pbr: None }).collect(),
+            lods,
+        },
+        keys,
+    ))
+}
+
 /// The entries of a first-game `"RES\0"` archive: name and bytes.
 pub fn res_entries(bytes: &[u8]) -> Result<Vec<(String, &[u8])>> {
     if bytes.len() < 8 || &bytes[..4] != b"RES\0" {
@@ -460,6 +610,19 @@ pub fn motion_list(text: &str) -> Vec<(String, String, f32, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scenery_model_moves_out_to_its_root() {
+        let slt = "[Materials]\nNumberOfMaterials=1\nend\n[Materials - 0]\nTextureMap=Finish01.tga\nColorKey=130,115,100\nend\n[Object Hierarchy]\nRoot,NONE,1,0,0,0,1,0,0,0,1,5,0,0\nPost,Root,1,0,0,0,1,0,0,0,1,0,2,0\n[Object - Post-LOD 0]\nNumberOfSurfaces=1\nend\n[Object - Post-LOD 0 - Surface 0]\nNumberOfVertices=3\nNumberOfFaces=1\nMaterial=0\nend\n0,0,0,0,0,0,0,1,255,255,255\n1,0,0,1,0,0,0,1,255,255,255\n0,1,0,0,1,0,0,1,255,255,255\n3,0,1,2\n";
+        let (m, keys) = parse_static(slt.as_bytes()).unwrap();
+        assert_eq!(keys, vec![Some([130, 115, 100])]);
+        assert_eq!(m.materials[0].texture, "Finish01.tga");
+        let s = &m.lods[0].surfaces[0];
+        // Up 2 on its root; the root's own 5 across is the placement's.
+        assert_eq!(s.positions[2], [0.0, 3.0, 0.0]);
+        assert_eq!(s.faces, vec![[0, 1, 2]]);
+        assert_eq!(s.uvs[2], [0.0, -1.0]);
+    }
 
     const RIDER: &str = "[Materials]\nNumberOfMaterials=1\nend\n[Materials - 0]\nTextureMap=rider01.tga\nend\n\
 [Object Hierarchy]\nPelvis,NONE,1,0,0,0,1,0,0,0,1,0,3,0\nTorso,Pelvis,1,0,0,0,1,0,0,0,1,0,0.2,0\n\

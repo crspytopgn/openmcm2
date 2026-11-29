@@ -1060,6 +1060,10 @@ pub fn waypoint_variant(index: usize, seed: u32) -> &'static str {
 /// images its materials name.
 pub fn model(stem: &str) -> Option<(mm2_formats::slb::Model, Vec<(String, crate::hires::Image)>)> {
     let stem = stem.trim().to_ascii_lowercase();
+    // The first game's own scenery (its start gate, Baja arches).
+    if let Some((model, images)) = crate::mm1_rides::scenery_model(&stem) {
+        return Some((model, images.into_iter().map(|(n, w, h, rgba)| (n, image(w, h, &rgba))).collect()));
+    }
     let (model, images, path) = match shape(&stem) {
         Some(found) => found,
         None => {
