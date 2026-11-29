@@ -144,6 +144,34 @@ pub fn model(shape: &str) -> Option<mm2_formats::slb::Model> {
     mm1_bike::parse_model(&bytes, frames).map_err(|e| eprintln!("{}: {e}", path.display())).ok()
 }
 
+/// The first game's engine sounds, from its `audio` folder, read once
+/// (see `sound::Mm1Engine`), if all five are there.
+pub fn engine() -> Option<crate::sound::Mm1Engine> {
+    static ENGINE: OnceLock<Option<crate::sound::Mm1Engine>> = OnceLock::new();
+    ENGINE
+        .get_or_init(|| {
+            let dir = entry(&crate::mm1_tracks::folder()?, "audio")?;
+            let read = |name: &str| {
+                let p = entry(&dir, name)?;
+                let bytes = crate::fs::read(&p).map_err(|e| eprintln!("{}: {e}", p.display())).ok()?;
+                mm2_formats::wav::decode(&bytes).map_err(|e| eprintln!("{}: {e}", p.display())).ok().map(std::sync::Arc::new)
+            };
+            Some(crate::sound::Mm1Engine {
+                bike: read("bike.wav")?,
+                idle: read("idle.wav")?,
+                decel: read("decel.wav")?,
+                idle_other: read("idleo.wav")?,
+                max_other: read("maxother.wav")?,
+            })
+        })
+        .clone()
+}
+
+/// Whether a bike's race model is the first game's.
+pub fn is_bike(model: &str) -> bool {
+    stem(model) == BIKE
+}
+
 /// Whether `name` is one of the first game's paints.
 pub fn is_paint(name: &str) -> bool {
     paint(name).is_some()
