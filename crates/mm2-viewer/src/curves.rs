@@ -1,4 +1,4 @@
-//! Rounder low-poly models (Enhanced, `curves`, off unless asked): the
+//! Rounder low-poly models (Enhanced, `curves`, on by default): the
 //! original's riders, bikes, podium and round props drawn with curved
 //! surfaces instead of flat facets, worked out once when a track loads,
 //! so the models' files and the riding are untouched and a frame costs

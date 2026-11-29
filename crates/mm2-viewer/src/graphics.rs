@@ -89,7 +89,7 @@ pub struct Enhanced {
     pub round: bool,
     /// The original's low-poly riders, bikes, podium and round props drawn
     /// with curved surfaces (crate::curves), worked out as a track loads.
-    /// Off unless asked.
+    /// Cheap, so on with every preset.
     pub curves: bool,
     /// Supercross stadiums lit by their lamps from above.
     pub floodlights: bool,
@@ -262,7 +262,7 @@ impl Default for Enhanced {
             soft_shadows: true,
             wear: true,
             round: true,
-            curves: false,
+            curves: true,
             floodlights: true,
             night_lights: true,
             gtao: true,
@@ -594,7 +594,7 @@ impl Enhanced {
                 "litair" | "lit-air" => e.lit_air = on,
                 _ => {
                     return Err(format!(
-                        "unknown upgrade {item:?}: try no-msaa, no-lighting, no-shadows, no-distance, no-bloom, no-ao, no-sky, no-grade, no-ground, no-grass, no-clouds, no-ruts, no-dust, no-roost, no-bikes, no-shafts, no-cinematic, no-mud, no-grime, no-smooth, no-scenery, no-surfaces, no-trees, no-soft, no-wear, no-round, curves, no-floodlights, no-nightlights, no-gtao, no-contact, no-ssr, no-skylight, no-pbr, no-filmic, no-air, no-closeup, no-wind, no-litair, no-dynamic, raytracing, taa, supersample, far, bounce, fsr, mud=0.5, detail=0.5, msaa=8, quality=low/medium/high/raytraced/ultra/max/nextgen, look=warm, resolution=1080p or 85%, weather=rain or time=dusk"
+                        "unknown upgrade {item:?}: try no-msaa, no-lighting, no-shadows, no-distance, no-bloom, no-ao, no-sky, no-grade, no-ground, no-grass, no-clouds, no-ruts, no-dust, no-roost, no-bikes, no-shafts, no-cinematic, no-mud, no-grime, no-smooth, no-scenery, no-surfaces, no-trees, no-soft, no-wear, no-round, no-curves, no-floodlights, no-nightlights, no-gtao, no-contact, no-ssr, no-skylight, no-pbr, no-filmic, no-air, no-closeup, no-wind, no-litair, no-dynamic, raytracing, taa, supersample, far, bounce, fsr, mud=0.5, detail=0.5, msaa=8, quality=low/medium/high/raytraced/ultra/max/nextgen, look=warm, resolution=1080p or 85%, weather=rain or time=dusk"
                     ))
                 }
             }

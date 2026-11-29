@@ -348,9 +348,9 @@ pub const UPGRADES: [(&str, &str, bool); 36] = [
     // Dirt building up on the bikes and riders through a race, very
     // gently.
     ("grime", "Dirt builds up on bikes and riders", true),
-    // The original's low-poly models rounded off (curved surfaces); off
-    // unless asked.
-    ("curves", "Rounder riders and bikes", false),
+    // The original's low-poly models rounded off (curved surfaces):
+    // cheap, so on with every preset.
+    ("curves", "Rounder riders and bikes", true),
 ];
 
 #[derive(Debug, Clone, PartialEq)]
