@@ -536,8 +536,8 @@ pub struct More {
     /// Photo mode: in a race, F freezes it with the display hidden, the
     /// camera flies free and Enter saves a picture (`--photo-mode`).
     pub photo_mode: bool,
-    /// Big Head: every rider's head grown, an old-school cheat; laps
-    /// don't go on the leaderboards with it on (`--big-head`).
+    /// Big Head: every rider's head grown, an old-school cheat; only the
+    /// look, so laps still go on the leaderboards (`--big-head`).
     pub big_head: bool,
     /// The replay editor: in a replay, a free camera, slow motion, In and
     /// Out marks, camera keys and clips saved as movies
