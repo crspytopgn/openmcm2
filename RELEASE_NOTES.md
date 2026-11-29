@@ -1,3 +1,34 @@
+# OpenMCM2 0.9.0: The MM1 Update
+
+**Got the first Motocross Madness from 1998? Ride it in OpenMCM2.**
+Point OpenMCM2 at your own MM1 folder and its tracks, bike and riders
+join the game, taken straight from your copy. Nothing from MM1 comes
+with OpenMCM2.
+
+* **All of MM1's tracks.** Every Nationals, Baja, Stunt Quarry and
+  canyon track, plus the season, which you race as Supercross. They show
+  up in the race lists with (MM1) after their names, under their
+  original names. Add-on track packs in your MM1 folder come along too.
+* **MM1's bike and riders.** The bike and rider in all four of MM1's
+  colour sets: MM1 Bike 1 to 12 and MM1 Rider 1 to 12 in the bike and
+  outfit lists.
+* **MM1's own engine sound.** MM1 bikes play the first game's engine
+  recordings, the way MM1 played them.
+* **MM1's own animations.** The MM1 rider and bike ride, do tricks and
+  crash with MM1's own animations.
+* **Found by itself.** If MM1 is installed in the usual place, or
+  beside your MM2 folder, OpenMCM2 finds it. You can also choose the
+  folder on the launcher's new Motocross Madness 1 card (on the Tracks
+  page, and on the Play page once it's found).
+* **In the browser too.** On the play page, open Motocross Madness 1
+  under Tools and pick your MM1 folder or a .zip of it. Your browser
+  keeps it, so next time it's already there.
+* **Five more details from the original.** The "Final Lap" sign drops
+  down the screen at the start of your last lap, crashes spray dirt and
+  trail dust where the rider actually hits the ground, a crashed bike
+  lies with its bars turned like the original's, and the mascot shows up
+  on the podium after a Pro Circuit sponsor deal.
+
 # OpenMCM2 0.8.10
 
 * **Original MM2 players can race online.** Players on the original

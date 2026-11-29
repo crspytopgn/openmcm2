@@ -16,6 +16,14 @@ own. Point it at the folder of your install (or the CD's `GAME` folder).
 
 Project page: https://crspytopgn.github.io/openmcm2/ · Play in your browser: https://crspytopgn.github.io/openmcm2/play/ · Tools: https://crspytopgn.github.io/openmcm2/tools/
 
+## New in 0.9: The MM1 Update
+
+**Ride Motocross Madness 1 in OpenMCM2.** Got the first game from 1998?
+Its tracks, bike, riders, engine sound and animations join the game,
+read from your own MM1 folder (found by itself, or picked on the
+launcher or the play page). Nothing from MM1 comes with OpenMCM2. See
+[RELEASE_NOTES.md](RELEASE_NOTES.md) for the full list.
+
 ## New in 0.8: The Big Physics Update
 
 **It rides like MM2 again.** Grip, suspension, jumps, landings and crashes
