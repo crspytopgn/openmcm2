@@ -24,6 +24,7 @@
 //! `<name>.pal8`: u32, u32 colours, a 32-byte name, then RGB triples.
 //! Magenta is see-through.
 
+use crate::reader::Reader;
 use crate::slb::{Frame, Lod, Material, Model, Surface};
 use crate::{lzw, Error, Result};
 
@@ -289,6 +290,173 @@ pub fn paints(tex: &[u8], cmp: &[u8]) -> Result<Vec<Paint>> {
         .collect()
 }
 
+/// The first game's motions (`.vub`), named in its `bike.mcf` and
+/// `rider.mcf` (`[MOTION n]` with `NAME`, `VUE`, `FPS`, `FrameCount`,
+/// `Looping`, as the second game's):
+///
+/// ```text
+/// u32 frame_count, u32 key_count
+/// keys[frame_count][key_count]: f32 look[3], f32 up[3], f32 position[3]
+/// ```
+///
+/// One key a frame, in the order of the model's `[Object Hierarchy]`
+/// (`hierarchy`), each in the model's own space rather than its
+/// parent's as the second game's `.mot` has them: they are made
+/// relative to their parents here. The first game's `Torso` moves the
+/// second game's `LwrTorso` (which sits where the torso does), with
+/// `UprTorso` held still on it.
+pub fn parse_motion(
+    bytes: &[u8],
+    tree: &[(String, String)],
+    frames: &[&str],
+) -> Result<crate::anim::Motion> {
+    let mut r = Reader::new(bytes, 0);
+    let frame_count = r.u32("vub frame count")? as usize;
+    let key_count = r.u32("vub key count")? as usize;
+    if key_count != tree.len()
+        || frame_count.saturating_mul(key_count).saturating_mul(36) > bytes.len()
+    {
+        return Err(Error::Corrupt("vub keys don't match the model"));
+    }
+    let index = |name: &str| frames.iter().position(|f| f.eq_ignore_ascii_case(name));
+    let parents: Vec<Option<usize>> = tree
+        .iter()
+        .map(|(_, p)| tree.iter().position(|(n, _)| n.eq_ignore_ascii_case(p)))
+        .collect();
+    let upper = index("UprTorso");
+    let mut out = Vec::with_capacity(frame_count);
+    for _ in 0..frame_count {
+        let mut world = Vec::with_capacity(key_count);
+        for _ in 0..key_count {
+            let mut v = [0.0f32; 9];
+            for f in &mut v {
+                *f = r.f32("vub key")?;
+            }
+            world.push(axes(
+                [v[0], v[1], v[2]],
+                [v[3], v[4], v[5]],
+                [v[6], v[7], v[8]],
+            ));
+        }
+        let mut keys = Vec::with_capacity(key_count + 1);
+        for (k, (name, _)) in tree.iter().enumerate() {
+            let torso = name.eq_ignore_ascii_case("Torso");
+            let Some(frame) = index(if torso { "LwrTorso" } else { name }) else {
+                continue;
+            };
+            let [_, up, look, at] = world[k];
+            let (look, up, position) = match parents[k] {
+                None => (look, up, at),
+                Some(p) => {
+                    let [pr, pu, pl, pa] = world[p];
+                    let into = |v: [f32; 3]| [dot(v, pr), dot(v, pu), dot(v, pl)];
+                    (into(look), into(up), into(sub(at, pa)))
+                }
+            };
+            keys.push(crate::anim::Key {
+                frame,
+                look,
+                up,
+                position,
+            });
+        }
+        if let (Some(frame), true) = (
+            upper,
+            tree.iter().any(|(n, _)| n.eq_ignore_ascii_case("Torso")),
+        ) {
+            keys.push(crate::anim::Key {
+                frame,
+                look: [0.0, 0.0, 1.0],
+                up: [0.0, 1.0, 0.0],
+                position: [0.0; 3],
+            });
+        }
+        out.push(keys);
+    }
+    Ok(crate::anim::Motion { frames: out })
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn unit(a: [f32; 3]) -> [f32; 3] {
+    let l = dot(a, a).sqrt();
+    if l > 1e-6 {
+        [a[0] / l, a[1] / l, a[2] / l]
+    } else {
+        a
+    }
+}
+
+/// A key's axes as the engine builds them (`objects::orientation`):
+/// right, up, look and position.
+fn axes(look: [f32; 3], up: [f32; 3], at: [f32; 3]) -> [[f32; 3]; 4] {
+    let look = unit(look);
+    let right = unit(cross(unit(up), look));
+    let up = cross(look, right);
+    [right, up, look, at]
+}
+
+/// A model's `[Object Hierarchy]`: each object's name and its parent's
+/// (`NONE` for the root), in the file's order, the order of a `.vub`'s
+/// keys.
+pub fn hierarchy(slt: &[u8]) -> Vec<(String, String)> {
+    let text = String::from_utf8_lossy(slt);
+    let mut on = false;
+    let mut out = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            on = line.eq_ignore_ascii_case("[Object Hierarchy]");
+            continue;
+        }
+        if !on || line.is_empty() || line.eq_ignore_ascii_case("end") {
+            continue;
+        }
+        let mut parts = line.split(',');
+        if let (Some(n), Some(p)) = (parts.next(), parts.next()) {
+            out.push((n.trim().to_string(), p.trim().to_string()));
+        }
+    }
+    out
+}
+
+/// An MM1 `.mcf`'s motions: name, `.vub` file, frames a second, looping.
+pub fn motion_list(text: &str) -> Vec<(String, String, f32, bool)> {
+    let ini = crate::scn::Ini::parse(text);
+    ini.sections
+        .iter()
+        .filter(|s| s.name.to_ascii_uppercase().starts_with("MOTION"))
+        .filter_map(|s| {
+            let fps = s
+                .get("FPS")
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(15.0);
+            let looping = s.get("Looping").is_some_and(|v| {
+                matches!(v.trim().to_ascii_lowercase().as_str(), "t" | "true" | "yes")
+            });
+            Some((
+                s.get("NAME")?.trim().to_string(),
+                s.get("VUE")?.trim().to_string(),
+                fps,
+                looping,
+            ))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,6 +480,43 @@ mod tests {
         assert_eq!(s.positions[1], [1.0, 3.2, 0.0]);
         assert_eq!(s.uvs[0], [0.5, 0.25]);
         assert_eq!(s.faces, vec![[0, 1, 2]]);
+    }
+
+    #[test]
+    fn vub_keys_become_relative_to_their_parents() {
+        let tree = hierarchy(b"[Object Hierarchy]\nPelvis,NONE,1,0,0,0,1,0,0,0,1,0,3,0\nTorso,Pelvis,1,0,0,0,1,0,0,0,1,0,0.2,0\nHead,Torso,1,0,0,0,1,0,0,0,1,0,1.8,0\n[Object - Pelvis]\n");
+        assert_eq!(tree.len(), 3);
+        let mut bytes = vec![1, 0, 0, 0, 3, 0, 0, 0];
+        // Pelvis at y 3, turned 90 degrees (looking +x); torso and head
+        // above it, turned with it.
+        for (look, at) in [
+            ([1.0f32, 0.0, 0.0], [0.0f32, 3.0, 0.0]),
+            ([1.0, 0.0, 0.0], [0.0, 3.2, 0.0]),
+            ([1.0, 0.0, 0.0], [0.0, 5.0, 0.0]),
+        ] {
+            for f in look.into_iter().chain([0.0, 1.0, 0.0]).chain(at) {
+                bytes.extend(f.to_le_bytes());
+            }
+        }
+        let m = parse_motion(&bytes, &tree, &RIDER_FRAMES).unwrap();
+        let key = |f: usize| *m.frames[0].iter().find(|k| k.frame == f).unwrap();
+        assert_eq!(key(0).position, [0.0, 3.0, 0.0]);
+        // The torso moves LwrTorso, relative to the pelvis and unturned.
+        let lwr = key(1);
+        assert!((lwr.position[1] - 0.2).abs() < 1e-5 && lwr.look[2] > 0.999);
+        assert_eq!(key(4).position, [0.0; 3]);
+        assert!((key(5).position[1] - 1.8).abs() < 1e-5);
+        assert!(parse_motion(&bytes, &tree[..2], &RIDER_FRAMES).is_err());
+        let list = motion_list("[GENERAL INFO]\nNumber_of_motions=1\n[MOTION 1]\nNAME=LeanR02\nVUE=LEANR02.vub\nFPS = 15\nFrameCount = 30\nLooping = no\n");
+        assert_eq!(
+            list,
+            vec![(
+                "LeanR02".to_string(),
+                "LEANR02.vub".to_string(),
+                15.0,
+                false
+            )]
+        );
     }
 
     #[test]

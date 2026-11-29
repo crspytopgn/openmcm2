@@ -167,6 +167,55 @@ pub fn engine() -> Option<crate::sound::Mm1Engine> {
         .clone()
 }
 
+/// A motion: its name, its keys, frames a second, and whether it loops.
+pub type NamedMotion = (String, mm2_formats::anim::Motion, f32, bool);
+
+/// The first game's own motions for its bike (`false`) or rider (`true`),
+/// read once from `bike.mcf`/`rider.mcf` and their `.vub` files. Their
+/// names are the ones the second game kept (`Turn2D`, `LeanR02`,
+/// `SuperMan`, `bBarKneel`), so they play where the second game's would.
+pub fn motions(rider: bool) -> Vec<NamedMotion> {
+    static SETS: OnceLock<[Vec<NamedMotion>; 2]> = OnceLock::new();
+    SETS.get_or_init(|| {
+        let load = |rider: bool| -> Vec<NamedMotion> {
+            let Some(dir) = sbike() else {
+                return Vec::new();
+            };
+            let (stem, frames): (&str, &[&str]) = if rider {
+                ("rider", &mm1_bike::RIDER_FRAMES)
+            } else {
+                ("bike", &mm1_bike::BIKE_FRAMES)
+            };
+            let read = |name: &str| entry(dir, name).and_then(|p| crate::fs::read(&p).ok());
+            let Some(tree) = read(&format!("{stem}.slt")).map(|b| mm1_bike::hierarchy(&b)) else {
+                return Vec::new();
+            };
+            let Some(list) = read(&format!("{stem}.mcf"))
+                .map(|b| mm1_bike::motion_list(&String::from_utf8_lossy(&b)))
+            else {
+                return Vec::new();
+            };
+            list.into_iter()
+                .filter_map(|(name, file, fps, looping)| {
+                    let p = entry(dir, &file)?;
+                    let bytes = crate::fs::read(&p).ok()?;
+                    let motion = mm1_bike::parse_motion(&bytes, &tree, frames)
+                        .map_err(|e| eprintln!("{}: {e}", p.display()))
+                        .ok()?;
+                    Some((name, motion, fps, looping))
+                })
+                .collect()
+        };
+        [load(false), load(true)]
+    })[usize::from(rider)]
+    .clone()
+}
+
+/// Whether a model (a shape's name, `mm1_rider`) is the first game's.
+pub fn is_shape(model: &str) -> bool {
+    matches!(stem(model).as_str(), BIKE | RIDER)
+}
+
 /// Whether a bike's race model is the first game's.
 pub fn is_bike(model: &str) -> bool {
     stem(model) == BIKE
