@@ -277,37 +277,19 @@ pub fn motions(rider: bool) -> Vec<NamedMotion> {
     .clone()
 }
 
+/// The frame of a swing where its root (the lowest frame its keys move)
+/// faces most nearly straight ahead.
+fn straight(motion: &mm2_formats::anim::Motion) -> usize {
+    let sideways = |keys: &Vec<mm2_formats::anim::Key>| keys.iter().min_by_key(|k| k.frame).map_or(f32::MAX, |k| k.look[0].abs());
+    (0..motion.frames.len())
+        .min_by(|&a, &b| sideways(&motion.frames[a]).total_cmp(&sideways(&motion.frames[b])))
+        .unwrap_or(motion.frames.len() / 2)
+}
+
 /// One frame of `motion`, held.
 fn held(motion: &mm2_formats::anim::Motion, frame: usize) -> Option<mm2_formats::anim::Motion> {
     let keys = motion.frames.get(frame.min(motion.frames.len().checked_sub(1)?))?;
     Some(mm2_formats::anim::Motion { frames: vec![keys.clone()] })
-}
-
-/// `a` blended toward `b` by `t`, frame by frame, as the first game mixes
-/// its poses: positions and axes in between, the axes made square again.
-fn mixed(a: &mm2_formats::anim::Motion, b: &mm2_formats::anim::Motion, t: f32) -> mm2_formats::anim::Motion {
-    use glam::Vec3;
-    let lerp = |p: [f32; 3], q: [f32; 3]| Vec3::from(p).lerp(Vec3::from(q), t);
-    let frames = a
-        .frames
-        .iter()
-        .enumerate()
-        .map(|(i, keys)| {
-            let other = &b.frames[i.min(b.frames.len().saturating_sub(1))];
-            keys.iter()
-                .map(|k| match other.iter().find(|o| o.frame == k.frame) {
-                    Some(o) => {
-                        let look = lerp(k.look, o.look).normalize_or(Vec3::from(k.look));
-                        let up = lerp(k.up, o.up);
-                        let up = (up - look * up.dot(look)).normalize_or(Vec3::from(k.up));
-                        mm2_formats::anim::Key { frame: k.frame, look: look.into(), up: up.into(), position: lerp(k.position, o.position).into() }
-                    }
-                    None => k.clone(),
-                })
-                .collect()
-        })
-        .collect();
-    mm2_formats::anim::Motion { frames }
 }
 
 /// The first game's steer motion laid out as the second game's: the first
@@ -349,7 +331,7 @@ const BIKE_STEER: [&str; 3] = ["BTurn2D", "BTurn2U", "BLeanR02"];
 /// - `CrosOv1`-`3` and `CrosBik1`-`3` are the second game's air poses,
 ///   which it plays on every jump and turns the bike by itself; the first
 ///   game's swing the whole bike and rider through a cross-up, so on every
-///   jump the rider came off the bike. Their straight middle frame, held,
+///   jump the rider came off the bike. Their straight frame, held,
 ///   is the air pose instead.
 fn fitted(list: Vec<NamedMotion>, rider: bool) -> Vec<NamedMotion> {
     let is = |m: &NamedMotion, n: &str| m.0.eq_ignore_ascii_case(n);
@@ -359,25 +341,12 @@ fn fitted(list: Vec<NamedMotion>, rider: bool) -> Vec<NamedMotion> {
             continue;
         }
         if rider && RIDER_STEER.iter().any(|n| is(m, n)) {
-            // The riding plays the seated turns (`D`) at speed. The first
-            // game blends its seated and standing turns there by the
-            // bike's rise and fall (mcm.exe 0x4af064: weight 0x734 =
-            // 0.5 + 0.5 * vertical speed / 32.2, clamped; 0x431250), so on
-            // level ground its rider rides half way between the two.
-            let half;
-            let source = match m.0.to_ascii_lowercase().as_str() {
-                d @ ("turn1d" | "turn2d" | "turn3d") => {
-                    let u = format!("{}u", &d[..d.len() - 1]);
-                    match list.iter().find(|o| o.0.eq_ignore_ascii_case(&u)) {
-                        Some(up) => {
-                            half = (m.0.clone(), mixed(&m.1, &up.1, 0.5), m.2, m.3);
-                            &half
-                        }
-                        None => m,
-                    }
-                }
-                _ => m,
-            };
+            // The riding plays the seated turns (`D`) at speed, as the
+            // second game does. (mcm.exe 0x4af064 also mixes in the
+            // standing ones by the bike's rise and fall, 0x734; played
+            // half and half on level ground the rider rode off the seat,
+            // unlike the first game's, so they stay seated.)
+            let source = m;
             if let Some(q) = quartered(&source.1) {
                 out.push((m.0.clone(), q, m.2, m.3));
             }
@@ -390,10 +359,17 @@ fn fitted(list: Vec<NamedMotion>, rider: bool) -> Vec<NamedMotion> {
             out.extend(BIKE_STEER.iter().map(|n| (n.to_string(), q.0.clone(), q.1, false)));
         }
     }
-    let (from, names) = if rider { ("CrosOv2", ["CrosOv1", "CrosOv2", "CrosOv3"]) } else { ("CrosBik2", ["CrosBik1", "CrosBik2", "CrosBik3"]) };
-    if let Some((_, m, fps, _)) = list.iter().find(|m| is(m, from)) {
-        if let Some(h) = held(m, m.frames.len() / 2) {
-            out.extend(names.iter().map(|n| (n.to_string(), h.clone(), *fps, true)));
+    // Each one held at its straight frame: the one where the swing's root
+    // (the rider's pelvis, the bike) faces straight ahead (frame 14 of 30
+    // in the first game's). The middle frame (15) is already a little way
+    // through the swing, and held there the rider sat 0.3 ft to the side,
+    // a leg inside the bike.
+    let names = if rider { ["CrosOv1", "CrosOv2", "CrosOv3"] } else { ["CrosBik1", "CrosBik2", "CrosBik3"] };
+    for n in names {
+        if let Some((_, m, fps, _)) = list.iter().find(|m| is(m, n)) {
+            if let Some(h) = held(m, straight(m)) {
+                out.push((n.to_string(), h, *fps, true));
+            }
         }
     }
     out

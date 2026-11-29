@@ -59,8 +59,8 @@ pub fn parse_model(bytes: &[u8], frames: &[&str]) -> Result<Model> {
     let mut texture = String::new();
     // name -> (parent, offset)
     let mut tree: Vec<(String, String, [f32; 3])> = Vec::new();
-    // (object, lod) -> (positions, normals, uvs, faces)
-    type Mesh = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<[u16; 3]>);
+    // (object, lod) -> (positions, normals, uvs, faces, welded)
+    type Mesh = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<[u16; 3]>, Vec<bool>);
     let mut meshes: Vec<(String, usize, Mesh)> = Vec::new();
     let mut section = String::new();
     let mut counts = (0usize, 0usize);
@@ -121,6 +121,9 @@ pub fn parse_model(bytes: &[u8], frames: &[&str]) -> Result<Model> {
                 mesh.0.push([v[0], v[1], v[2]]);
                 mesh.2.push([v[3], -v[4]]);
                 mesh.1.push([v[5], v[6], v[7]]);
+                // A trailing `W` welds the point to the parent object
+                // (mcm.exe 0x447e7e keeps a weld for it).
+                mesh.4.push(line.rsplit(',').next().is_some_and(|t| t.trim().eq_ignore_ascii_case("w")));
             } else if mesh.3.len() < counts.1 && v.len() >= 4 {
                 let n = mesh.0.len() as f32;
                 if v[1..4].iter().any(|&i| i < 0.0 || i >= n) {
@@ -210,19 +213,40 @@ pub fn parse_model(bytes: &[u8], frames: &[&str]) -> Result<Model> {
         // In the second game's frame order, as `.slb` keeps them.
         let mut parts: Vec<&(String, usize, Mesh)> = meshes.iter().filter(|m| m.1 == lod).collect();
         parts.sort_by_key(|m| index(&m.0).unwrap_or(usize::MAX));
-        for (object, _, (pos, nrm, uv, faces)) in parts {
+        for (object, _, (pos, nrm, uv, faces, welded)) in parts {
             let Some(frame) = index(object) else { continue };
             let first = s.positions.len();
             if first + pos.len() > u16::MAX as usize {
                 return Err(Error::Corrupt("MM1 model too large"));
             }
+            // Welded points ride on the parent object, so the joint
+            // stretches between the two as the first game draws it
+            // (its sleeves and trousers); they go last, in a group of
+            // the parent's.
+            let parent = tree
+                .iter()
+                .find(|t| t.0.eq_ignore_ascii_case(object))
+                .and_then(|t| index(&t.1))
+                .filter(|_| welded.iter().any(|&w| w));
+            let order: Vec<usize> = match parent {
+                Some(_) => (0..pos.len()).filter(|&i| !welded[i]).chain((0..pos.len()).filter(|&i| welded[i])).collect(),
+                None => (0..pos.len()).collect(),
+            };
+            let mut at_index = vec![0u16; pos.len()];
+            for (n, &i) in order.iter().enumerate() {
+                at_index[i] = (first + n) as u16;
+            }
             s.groups.push((frame as u32, first as u32));
+            if let Some(p) = parent {
+                let plain = welded.iter().filter(|&&w| !w).count();
+                s.groups.push((p as u32, (first + plain) as u32));
+            }
             let at = world[frame];
-            s.positions.extend(pos.iter().map(|p| [p[0] + at[0], p[1] + at[1], p[2] + at[2]]));
-            s.normals.extend_from_slice(nrm);
-            s.uvs.extend_from_slice(uv);
+            s.positions.extend(order.iter().map(|&i| [pos[i][0] + at[0], pos[i][1] + at[1], pos[i][2] + at[2]]));
+            s.normals.extend(order.iter().map(|&i| nrm[i]));
+            s.uvs.extend(order.iter().map(|&i| uv[i]));
             s.colors.extend(std::iter::repeat_n([255u8; 4], pos.len()));
-            s.faces.extend(faces.iter().map(|f| f.map(|i| i + first as u16)));
+            s.faces.extend(faces.iter().map(|f| f.map(|i| at_index[i as usize])));
         }
         if !s.positions.is_empty() {
             lods.push(Lod { surfaces: vec![s] });
