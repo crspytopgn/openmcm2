@@ -210,7 +210,8 @@ pub fn has_gates(root: &Path) -> bool {
 }
 
 /// The first game's engine sounds, from its `audio` folder, read once
-/// (see `sound::Mm1Engine`), if all five are there.
+/// (see `sound::Mm1Engine`), if the player's three are there (the trial
+/// version has no others' sounds).
 pub fn engine() -> Option<crate::sound::Mm1Engine> {
     static ENGINE: OnceLock<Option<crate::sound::Mm1Engine>> = OnceLock::new();
     ENGINE
@@ -225,8 +226,8 @@ pub fn engine() -> Option<crate::sound::Mm1Engine> {
                 bike: read("bike.wav")?,
                 idle: read("idle.wav")?,
                 decel: read("decel.wav")?,
-                idle_other: read("idleo.wav")?,
-                max_other: read("maxother.wav")?,
+                idle_other: read("idleo.wav"),
+                max_other: read("maxother.wav"),
             })
         })
         .clone()

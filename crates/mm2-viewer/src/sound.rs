@@ -704,14 +704,15 @@ fn seconds(s: &Sound) -> f32 {
 /// starting at one of seven gear changes picked at random; let go, it
 /// stops and `decel.wav` plays once, with `idle.wav` looping in once
 /// the decel is past 4.04 s. The other riders loop `idleo.wav` below
-/// 5 ft/s and `maxother.wav` above.
+/// 5 ft/s and `maxother.wav` above. The trial version has neither of
+/// those two, so there the other riders' engines are silent, as in it.
 #[derive(Clone)]
 pub struct Mm1Engine {
     pub bike: Arc<Sound>,
     pub idle: Arc<Sound>,
     pub decel: Arc<Sound>,
-    pub idle_other: Arc<Sound>,
-    pub max_other: Arc<Sound>,
+    pub idle_other: Option<Arc<Sound>>,
+    pub max_other: Option<Arc<Sound>>,
 }
 
 /// Where `bike.wav` starts, in bytes of 16-bit mono (mcm.exe's table at
@@ -1102,7 +1103,7 @@ impl RaceSounds {
             if fast != v.on || v.main.is_none() {
                 stop(&mut v.main);
                 let s = if fast { &m.max_other } else { &m.idle_other };
-                v.main = Some(audio.play_from(s, 0.0, 0.0, true));
+                v.main = s.as_ref().map(|s| audio.play_from(s, 0.0, 0.0, true));
                 v.on = fast;
             }
             stop(&mut v.idle);
