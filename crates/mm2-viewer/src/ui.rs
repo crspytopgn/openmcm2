@@ -643,8 +643,9 @@ impl Ui {
 
     /// The original's developer overlay rows (DebugOverlay 0x447de0): 8
     /// pixel rows from (3, 3) a letter at a time on a Courier-like grid,
-    /// white at 0xa0 alpha, titles red at 0xc0. Drawn before the HUD's
-    /// panels in the original (Render3D), so they cover it there too.
+    /// white at 0xa0 alpha, titles red at 0xc0. The original draws them
+    /// under the HUD (Render3D); here they go over it on a dark band so
+    /// they can be read over the position panel.
     pub fn dev_rows(&mut self, gfx: &mut Gfx, rows: &[(String, bool)]) {
         const ROW: f32 = 8.0;
         const ADVANCE: f32 = 4.5;
@@ -653,7 +654,9 @@ impl Ui {
         const MOST: usize = 46;
         for (i, (row, title)) in rows.iter().enumerate() {
             let y = 3.0 + i as f32 * ROW;
-            let color = if *title { [1.0, 0.0, 0.0, 0.75] } else { [1.0, 1.0, 1.0, 0.63] };
+            let color = if *title { [1.0, 0.25, 0.25, 1.0] } else { [1.0, 1.0, 1.0, 0.9] };
+            let letters = row.chars().take(MOST).count() as f32;
+            self.fill(gfx, [1.0, y, 4.0 + letters * ADVANCE, ROW], [0.0, 0.0, 0.0, 0.8]);
             for (c, ch) in row.chars().take(MOST).enumerate() {
                 if ch == ' ' {
                     continue;

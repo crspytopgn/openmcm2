@@ -7837,14 +7837,6 @@ impl App {
                 // (never in the picture it saves).
                 let note = self.photo_note.as_ref().filter(|(_, at)| at.elapsed().as_secs_f32() < PHOTO_NOTE_SECS);
                 let clean = self.editor.as_ref().is_some_and(|e| e.hidden || e.recording);
-                // The developer overlay, under the HUD as in the original.
-                if self.dev.page().is_some() && !self.photo && !clean && tweaks::more().cut_content {
-                    let bike = &race.racers[race.player].bike;
-                    let f = bike.forward();
-                    let screen = (s.config.width, s.config.height, s.config.desired_maximum_frame_latency.max(1) + 1);
-                    let rows = self.dev.rows(screen, &s.gpu, bike.position(), f.x.atan2(f.z).to_degrees());
-                    ui.dev_rows(&mut gfx, &rows);
-                }
                 match &mut self.replay {
                     _ if self.photo => {
                         if let (Some((text, _)), false) = (note, self.shoot) {
@@ -7861,6 +7853,14 @@ impl App {
                     }
                     None if race.podium.is_some() => {}
                     None => hud.draw(ui, &mut gfx, race, self.frame),
+                }
+                // The developer overlay, over the HUD so it can be read.
+                if self.dev.page().is_some() && !self.photo && !clean && tweaks::more().cut_content {
+                    let bike = &race.racers[race.player].bike;
+                    let f = bike.forward();
+                    let screen = (s.config.width, s.config.height, s.config.desired_maximum_frame_latency.max(1) + 1);
+                    let rows = self.dev.rows(screen, &s.gpu, bike.position(), f.x.atan2(f.z).to_degrees());
+                    ui.dev_rows(&mut gfx, &rows);
                 }
                 if let (Some(fps), false) = (self.fps_shown, self.photo || clean) {
                     ui.frame_rate(&mut gfx, fps);
