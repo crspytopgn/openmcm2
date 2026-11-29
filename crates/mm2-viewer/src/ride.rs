@@ -138,6 +138,12 @@ pub struct Chase {
     /// turns to watch the bike; how far it was (+0x2c0).
     frozen: Option<Vec3>,
     frozen_distance: f32,
+    /// The original's hidden freeze camera (registry "AllowFreezeCamera",
+    /// the cut content extra): while the race is held, the frozen camera
+    /// looks at this fixed point (FollowCamera +0x268 on, +0x2a8), and
+    /// whether the Numpad keys move it rather than the eye (+0x26c).
+    pinned: Option<Vec3>,
+    move_pin: bool,
     /// The Helmet Cam (not in the original), after User Cam in the cycle.
     pub helmet: bool,
     /// The Helmet Cam's eye, its height softened apart from its place.
@@ -237,6 +243,10 @@ pub struct CamKeys {
     pub down: bool,
     pub left: bool,
     pub right: bool,
+    /// Numpad − and + (or - and =): the pinned point on along the view
+    /// and back, while the held camera moves it.
+    pub fore: bool,
+    pub back: bool,
 }
 
 /// The bike the camera follows this frame.
@@ -345,6 +355,8 @@ impl Chase {
             was_airborne: false,
             frozen: None,
             frozen_distance: 0.0,
+            pinned: None,
+            move_pin: false,
             helmet: false,
             head: position + Vec3::Y * Self::HELMET_UP,
             roll: 0.0,
@@ -435,6 +447,32 @@ impl Chase {
             None => Some(self.eye),
         };
         self.frozen.is_some()
+    }
+
+    /// Ctrl+F with the race held or let go (0x466ad0 slot 70, 0x463d90):
+    /// held, the camera freezes where it is (keeping the view it came from)
+    /// and looks at the point it looked at; let go, it goes back to that
+    /// view.
+    pub fn hold(&mut self, on: bool) {
+        if on {
+            if self.frozen.is_none() {
+                self.frozen = Some(self.eye);
+            }
+            self.pinned = Some(self.target);
+        } else {
+            self.frozen = None;
+            self.pinned = None;
+        }
+        self.move_pin = false;
+    }
+
+    /// Ctrl+Q while held: the Numpad keys move the point looked at, or the
+    /// eye again. Whether they move the point now.
+    pub fn flip_pin_move(&mut self) -> bool {
+        if self.pinned.is_some() {
+            self.move_pin = !self.move_pin;
+        }
+        self.move_pin
     }
 
     /// Numpad *: the view as it is now becomes the User Cam (0x4981d0).
@@ -761,6 +799,31 @@ impl Chase {
         let mut moved = false;
         if rider || self.held.is_some() {
             self.settled = true;
+        } else if let (Some(pin), true) = (&mut self.pinned, self.move_pin) {
+            // The held camera's point moves 300 ft/s (0x463a30): up and
+            // down, to the sides and on along the view and back.
+            let step = dt * 300.0;
+            let look = (*pin - self.eye).normalize_or(Vec3::Z);
+            let side = Vec3::Y.cross(look).normalize_or(Vec3::X);
+            if keys.up {
+                pin.y += step;
+            }
+            if keys.down {
+                pin.y -= step;
+            }
+            if keys.left {
+                *pin -= side * step;
+            }
+            if keys.right {
+                *pin += side * step;
+            }
+            if keys.fore {
+                *pin += look * step;
+            }
+            if keys.back {
+                *pin -= look * step;
+            }
+            moved = keys.up || keys.down || keys.left || keys.right || keys.fore || keys.back;
         } else if let Some(eye) = &mut self.frozen {
             let step = dt * 300.0;
             let side = Vec3::Y.cross(self.target - *eye).normalize_or(Vec3::X);
@@ -814,6 +877,7 @@ impl Chase {
             || (self.rolled && !bike.wreck_down);
         let still = wide || self.settled;
         let to = match self.held {
+            _ if self.pinned.is_some() => self.pinned.unwrap_or(self.target),
             _ if self.frozen.is_some() => {
                 // The frozen camera looks 3 ft over the bike, led along the
                 // way it goes, further away and the narrower the view
@@ -835,7 +899,9 @@ impl Chase {
             self.look_ease = eases(to, rate);
         }
 
-        if self.frozen.is_some() {
+        if self.pinned.is_some() {
+            // Held, the view keeps its width.
+        } else if self.frozen.is_some() {
             let near = 20.0;
             let far = 280.0;
             self.want_fov = ((far - self.frozen_distance) / (far - near) * 60.0 + 10.0).clamp(10.0, 70.0);
