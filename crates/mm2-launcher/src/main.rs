@@ -3135,7 +3135,7 @@ const EFFECT_GROUPS: [(&str, &[&str]); 5] = [
     ("Light and shadow", &["raytracing", "lighting", "shadows", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic"]),
     ("Ground and grass", &["ground", "closeup", "smooth", "grass", "wind", "ruts", "distance", "far"]),
     ("Dirt and mud", &["dust", "roost", "mud"]),
-    ("Bikes and scenery", &["bikes", "scenery", "cinematic"]),
+    ("Bikes and scenery", &["bikes", "curves", "scenery", "cinematic"]),
     ("Speed and sharpness", &["dynamic", "fsr", "supersample"]),
 ];
 
@@ -3318,6 +3318,7 @@ fn effect_about(name: &str) -> &'static str {
         "dust" => "Soft clouds of dust the colour of the ground behind the bikes: thicker when you pull hard or spin, a ring of it when you land a jump, and on a dry track a thin haze that hangs and drifts on the wind. The clouds are lit by the sun and cast shadows. Fewer, bigger puffs on Low and Medium, so it stays light on frame rate (Steam Deck included).",
         "roost" => "Real roost: while the back tyre spins (or you pull hard, or slide through a turn) it throws a low jet of fine grit, crumbs and a few clods out from under it, with a brown plume of dirt hanging behind. The harder it spins, the more it throws. It all falls fast. Only on dirt; mud in the rain. Replaces the original's tiny dirt specks. Light on frame rate, and fewer pieces on Low.",
         "mud" => "Mud and spray caking bikes and riders.",
+        "curves" => "The original game's low-poly riders, bikes, podium and round props (hay bales, barrels, tyres) drawn with gently curved surfaces, so helmets, tyres and fenders lose their flat facets and jagged outlines. Hard edges stay sharp, and the models' own shapes are kept: it only rounds off between their points. Worked out as a track loads; costs a little on a slower computer. The free graphics' models are already round, so they stay as they are.",
         "grime" => "Dirt builds up very slowly on the bikes and riders through a race, the colour of the track you ride: a light dust on the wheels and lower bike first, creeping up the boots and legs lap by lap. Riding in another rider's roost spatters your front, a crash scuffs dirt up your side, and wet tracks cake on mud much faster. Takes the place of the quicker mud caking. Looks only, light on frame rate.",
         "bikes" => "Shiny paint and metal, and smoother riders.",
         "shafts" => "Beams of sunlight past hills, trees and riders.",

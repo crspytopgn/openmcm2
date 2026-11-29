@@ -53,6 +53,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bench;
+mod curves;
 #[cfg(not(target_arch = "wasm32"))]
 mod clip;
 mod replay_edit;
