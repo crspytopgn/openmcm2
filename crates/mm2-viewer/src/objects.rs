@@ -173,6 +173,12 @@ pub struct ObjectMesh {
     /// The track's light poles' lamp heads: the top of each, drawing
     /// coordinates, lit at night with ray tracing.
     pub pole_lamps: Vec<(Vec3, Vec3)>,
+    /// While a model is added, how finely its triangles are split onto
+    /// curves (crate::curves; under 2 not at all).
+    curve_level: u32,
+    /// The points the last model added gained from the curves: each one's
+    /// corners (counted from the model's first vertex) and weights.
+    derived: Vec<([u32; 3], [f32; 3])>,
 }
 
 /// An animated model on the track and the motion it plays.
@@ -216,7 +222,7 @@ pub struct AnimatedModel {
     coat: f32,
     /// The rider's morphs, the first of its vertices in the mesh and those
     /// vertices at rest.
-    morph: Option<(Arc<Morphs>, u32, Arc<Vec<Vertex>>)>,
+    morph: Option<(Arc<Morphs>, u32, Arc<Vec<Vertex>>, Arc<Vec<([u32; 3], [f32; 3])>>)>,
     /// A free rider's smooth joints (crate::skin), the first of its
     /// vertices in the mesh and those vertices at rest.
     skin: Option<(Arc<Skin>, u32, Arc<Vec<Vertex>>)>,
@@ -717,7 +723,9 @@ impl ObjectMesh {
             // the billboards' band, it would pop in a few dozen ft away.
             let billboard = trees.contains(&i).then(|| billboards.get(i - trees.start)).flatten().and_then(Option::as_ref);
             mesh.tag = billboard.is_some().then_some(NEAR_TAG);
+            mesh.curve_level = crate::curves::level(&p.model, &model);
             mesh.add(&model, Some(placement_matrix(p)), 0, None, p.lighting, &mut batches);
+            mesh.curve_level = 0;
             mesh.tag = None;
             if let Some(b) = billboard {
                 mesh.add_billboard(p, b, &mut batches);
@@ -856,7 +864,12 @@ impl ObjectMesh {
             mesh.node_count += model.frames.len() as u32;
             let skin = skins.get(i).and_then(Option::as_deref);
             let first_vertex = mesh.vertices.len();
+            // The free rider bends at its joints instead (crate::skin).
+            if crate::freepack::ridden(&a.model) != Some(true) {
+                mesh.curve_level = crate::curves::level(&mcf.model, &model);
+            }
             mesh.add(&model, None, first_node, skin, a.lighting, &mut batches);
+            mesh.curve_level = 0;
             // The game gives the rider its morphs (0x490c30).
             let morph = mcf
                 .model
@@ -873,7 +886,7 @@ impl ObjectMesh {
                     // Every rider shares the shapes; each keeps its vertices.
                     let shared = morphs.get_or_insert_with(|| Arc::new(m)).clone();
                     let rest = mesh.vertices[first_vertex..].to_vec();
-                    (shared, first_vertex as u32, Arc::new(rest))
+                    (shared, first_vertex as u32, Arc::new(rest), Arc::new(mesh.derived.clone()))
                 });
             let skin = match (&morph, crate::freepack::ridden(&a.model)) {
                 (None, Some(true)) => mesh.smooth_joints(&model, first_vertex, first_node),
@@ -1231,6 +1244,11 @@ impl ObjectMesh {
         let Some(lod) = model.lods.first() else {
             return;
         };
+        self.derived.clear();
+        let first = self.vertices.len();
+        // With curves, each surface's draw and its faces (mesh indices),
+        // split once all are in, so edges between surfaces match.
+        let mut curved: Vec<(String, Vec<[u32; 3]>)> = Vec::new();
         for s in &lod.surfaces {
             let base = self.vertices.len() as u32;
             // `#plate:<number>[:<paint>]` or just the paint.
@@ -1316,7 +1334,7 @@ impl ObjectMesh {
                     },
                 });
             }
-            if place.is_none() && mode == 0 {
+            if (place.is_none() || self.curve_level >= 2) && mode == 0 {
                 smooth_normals(&self.vertices[base as usize..], &mut self.extras[base as usize..]);
             }
             let texture = match pbr {
@@ -1333,7 +1351,56 @@ impl ObjectMesh {
                 Some(tag) => format!("{texture}{tag}"),
                 None => texture,
             };
-            batches.entry(key).or_default().extend(s.faces.iter().flatten().map(|&i| base + i as u32));
+            if self.curve_level >= 2 {
+                curved.push((key, s.faces.iter().map(|f| f.map(|i| base + i as u32)).collect()));
+            } else {
+                batches.entry(key).or_default().extend(s.faces.iter().flatten().map(|&i| base + i as u32));
+            }
+        }
+        if !curved.is_empty() {
+            self.curve(first, &curved, batches);
+        }
+    }
+
+    /// The model from vertex `first` on, its `faces` split onto curves
+    /// (crate::curves): the new points added after its vertices, each
+    /// made from its triangle's corners, and the small triangles batched.
+    fn curve(&mut self, first: usize, faces: &[(String, Vec<[u32; 3]>)], batches: &mut HashMap<String, Vec<u32>>) {
+        let model = &self.vertices[first..];
+        let positions: Vec<Vec3> = model.iter().map(|v| Vec3::from(v.position)).collect();
+        let normals: Vec<Vec3> = model.iter().map(Vertex::normal).collect();
+        let parts: Vec<u32> = model.iter().map(|v| v.node).collect();
+        let local: Vec<[u32; 3]> = faces.iter().flat_map(|(_, f)| f.iter().map(|t| t.map(|i| i - first as u32))).collect();
+        let refined = crate::curves::refine(&positions, &normals, &parts, &local, self.curve_level);
+        for p in &refined.points {
+            let [a, b, c] = p.parents.map(|i| first + i as usize);
+            let w = p.weights;
+            let (va, vb, vc) = (self.vertices[a], self.vertices[b], self.vertices[c]);
+            let mix3 = |x: Vec3, y: Vec3, z: Vec3| x * w[0] + y * w[1] + z * w[2];
+            let normal = mix3(va.normal(), vb.normal(), vc.normal()).normalize_or(va.normal());
+            let uv = [0, 1].map(|k| va.uv[k] * w[0] + vb.uv[k] * w[1] + vc.uv[k] * w[2]);
+            let color = [0, 1, 2, 3].map(|k| (va.color[k] as f32 * w[0] + vb.color[k] as f32 * w[1] + vc.color[k] as f32 * w[2]).round().clamp(0.0, 255.0) as u8);
+            self.vertices.push(Vertex { position: p.position.into(), normal: pack_normal(normal.into()), uv, color, node: va.node });
+            let (ea, eb, ec) = (self.extras[a], self.extras[b], self.extras[c]);
+            let smooth = if [ea, eb, ec].iter().all(|e| Vec3::from(e.smooth).length_squared() > 0.5) {
+                mix3(ea.smooth.into(), eb.smooth.into(), ec.smooth.into()).normalize_or(ea.smooth.into()).into()
+            } else {
+                [0.0; 3]
+            };
+            let sway = [0, 1].map(|k| ea.sway[k] * w[0] + eb.sway[k] * w[1] + ec.sway[k] * w[2]);
+            self.extras.push(Extra { smooth, sway });
+            self.derived.push((p.parents, w));
+        }
+        let mut spans = refined.spans.iter();
+        let mut out = refined.faces.iter();
+        for (key, f) in faces {
+            let batch = batches.entry(key.clone()).or_default();
+            for _ in f {
+                let n = spans.next().copied().unwrap_or(0);
+                for t in out.by_ref().take(n as usize) {
+                    batch.extend(t.map(|i| first as u32 + i));
+                }
+            }
         }
     }
 }
@@ -2309,9 +2376,15 @@ impl ObjectRenderer {
         let mut offsets = Vec::new();
         for a in &self.animated {
             let world = a.pose(time, &mut nodes);
-            if let Some((morphs, first, rest)) = &a.morph {
+            if let Some((morphs, first, rest, derived)) = &a.morph {
                 offsets.resize(rest.len(), Vec3::ZERO);
                 morphs.apply(&world, &mut offsets);
+                // The curves' points follow their corners (crate::curves).
+                let from = rest.len() - derived.len();
+                for (k, (parents, w)) in derived.iter().enumerate() {
+                    let o: Vec3 = parents.iter().zip(w).map(|(&i, &w)| offsets[i as usize] * w).sum();
+                    offsets[from + k] = o;
+                }
                 let moved: Vec<Vertex> = rest
                     .iter()
                     .zip(&offsets)
