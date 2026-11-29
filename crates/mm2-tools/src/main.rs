@@ -30,7 +30,7 @@ usage:
   mm2-tools free-previews <ground-dir> <out-dir>  the free tracks' pictures (.tga), for the pack's previews/
   mm2-tools course <in.course|mode|track.env> <out.env>  bake a Course Builder track (mode: sx, national, baja, enduro; an .env: a copy of it)
   mm2-tools original <in.course|mode|track.env> <out.env>  the same, made for the original game
-  mm2-tools mm1 <track.scn> <out.env>   make a Motocross Madness (1998) track (.scn, .trn, .dat beside it) a National";
+  mm2-tools mm1 <track.scn> <out.env>   make a Motocross Madness (1998) track (.scn, .trn, .dat beside it) a National, Supercross, Baja or Stunt Quarry";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -272,6 +272,7 @@ fn mm1_track(scene: &Path, out: &Path) -> BoxResult {
     let bare = |n: String| n.rsplit(['\\', '/']).next().unwrap_or(&n).to_string();
     let trn = find(&bare(mm1::terrain_file(&text).ok_or("the scene names no TerrainFile")?))?;
     let quarry = dir.file_name().is_some_and(|d| d.eq_ignore_ascii_case("quarries"));
+    let season = dir.file_name().is_some_and(|d| d.eq_ignore_ascii_case("season"));
     let wpt = match mm1::waypoint_file(&text) {
         Some(w) => Some(find(&bare(w))?),
         None => find(&format!("{stem}.wpt")).ok(),
@@ -279,6 +280,7 @@ fn mm1_track(scene: &Path, out: &Path) -> BoxResult {
     let (kind, course) = match wpt {
         Some(w) => (mm1::Kind::Gates, Some(w)),
         None if quarry => (mm1::Kind::Stunt, None),
+        None if season => (mm1::Kind::Supercross, Some(find(&format!("{stem}.dat"))?)),
         None => (mm1::Kind::Laps, Some(find(&format!("{stem}.dat"))?)),
     };
     let preview = find(&format!("{stem}.tga")).ok();

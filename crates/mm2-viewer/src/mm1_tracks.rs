@@ -6,14 +6,15 @@
 //! it is listed (`mm2_formats::mm1::env`): its own ground, scene and
 //! course. Nationals ride the `.dat` course, the waypoint races (its
 //! Baja) their `.wpt`, and the quarries are Stunt Quarries. The season
-//! and canyon tracks keep their course as track pieces, not read yet.
+//! (Supercross, in the second game's stadium) and canyon tracks (as
+//! Nationals) ride their course of track pieces.
 //! The player's files stay where they are and are never sent anywhere.
 
 use mm2_formats::mm1::{self, Kind};
 use std::path::{Path, PathBuf};
 
 /// The making of the tracks: a newer one remakes those made before it.
-const MADE: &str = "mm1-2";
+const MADE: &str = "mm1-4";
 /// How deep under the folder tracks are looked for.
 const DEPTH: usize = 5;
 
@@ -81,11 +82,15 @@ fn source(dir: &Path, scene: &Path) -> Option<Source> {
         (Kind::Gates, Some(wpt))
     } else if in_folder("quarries") {
         (Kind::Stunt, None)
-    } else {
-        // A lap course, when its `.dat` is one (the season's and the
-        // canyons' hold track pieces instead).
+    } else if in_folder("season") {
         let dat = find_in(dir, &format!("{stem}.dat"))?;
-        mm1::parse_dat(&crate::fs::read(&dat).ok()?).ok()?;
+        mm1::parse_pieces(&crate::fs::read(&dat).ok()?).ok()?;
+        (Kind::Supercross, Some(dat))
+    } else {
+        // A lap course: a list of points, or (the season's and the
+        // canyons') the grid of track pieces.
+        let dat = find_in(dir, &format!("{stem}.dat"))?;
+        mm1::parse_course(&crate::fs::read(&dat).ok()?).ok()?;
         (Kind::Laps, Some(dat))
     };
     Some(Source { scene: scene.to_path_buf(), terrain, course, kind, stem })
