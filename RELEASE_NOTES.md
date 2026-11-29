@@ -1,3 +1,34 @@
+# OpenMCM2 0.9.1
+
+**MM1 looks and rides more like MM1.**
+
+* **MM1 tracks fixed up.** Riders line up at MM1's own start points,
+  the gates use MM1's gate models in the right order (Baja arches
+  included), Supercross floor ads sit on the mounds, and skies no
+  longer show seams.
+* **The MM1 rider sits on his bike properly.** His sleeves now follow
+  his arms the way MM1 joined them (no more skinny arms), he stays
+  seated through turns at speed like in MM1, and on jumps he stays
+  centred on the bike instead of sliding off one side.
+* **Try MM1 for free.** No MM1 of your own? The launcher and the play
+  page can now fetch the free MM1 demo for you.
+* **Rounder riders and bikes** (Enhanced). The original's low-poly
+  riders and bikes get smooth curved surfaces, on by default in
+  Enhanced.
+* **Cheap modern effects** (Enhanced). Cloud shadows, SMAA edge
+  smoothing, smarter shading and a smoother sky, all light on your
+  graphics card and on by default in Enhanced.
+* **Sharper menus.** The original menu art is scaled up more cleanly,
+  and the pink edges round the Single Player pull-down are gone.
+* **More details from the original.** Sparks fly when bikes rub, the
+  stunt score pops up at the original's size, rider signs are the
+  original's size and the signs and Visual Cue arrow are no longer
+  lit by the sun.
+* **Menus and extras.** Event clips on the main menu carry on from
+  where they stopped, Big Head laps now count on the leaderboards (it
+  only changes the look), and Cut content adds the original's hidden
+  freeze camera and developer overlay.
+
 # OpenMCM2 0.9.0: The MM1 Update
 
 **Got the first Motocross Madness from 1998? Ride it in OpenMCM2.**
