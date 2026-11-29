@@ -57,6 +57,7 @@ mod bench;
 mod clip;
 mod replay_edit;
 mod gpu_free;
+mod dev;
 mod free_text;
 mod demo;
 mod demo_tracks;
@@ -5212,6 +5213,14 @@ struct App {
     /// the camera flying free; whether it followed the bike before, and
     /// the line shown at the bottom until when.
     photo: bool,
+    /// The original's hidden freeze camera (Ctrl+F, registry
+    /// "AllowFreezeCamera"; the cut content extra): the race holds still
+    /// while the camera moves, and E steps it on one frame (Game +0x1c4,
+    /// +0x1c8).
+    held: bool,
+    step_once: bool,
+    /// The original's developer overlay (` + D, the cut content extra).
+    dev: dev::Overlay,
     photo_follow: bool,
     photo_note: Option<(String, Instant)>,
     /// The replay editor over the VCR player (an extra), while a replay
@@ -5375,6 +5384,8 @@ struct State {
     /// The Bike & Rider page's turning models, and `RES/BIKE.RES` for them.
     preview: Option<preview::Preview>,
     bike_res: Option<Vec<u8>>,
+    /// The graphics card's name, for the developer overlay.
+    gpu: String,
 }
 
 impl State {
@@ -5484,6 +5495,9 @@ impl App {
             quiet: false,
             shoot: false,
             photo: false,
+            held: false,
+            step_once: false,
+            dev: dev::Overlay::default(),
             photo_follow: false,
             photo_note: None,
             editor: None,
@@ -5601,6 +5615,7 @@ impl App {
             camera: Camera::looking_at(Vec3::ZERO, Vec3::Z),
             preview: None,
             bike_res: None,
+            gpu: adapter.get_info().name,
         };
         if let Some(track) = &self.track {
             Self::show_track(&mut state, track, self.visibility(), self.ecosystem());
@@ -6374,6 +6389,29 @@ impl App {
         self.follow = false;
         self.audio.set_muted(true);
         self.photo_note = Some((PHOTO_HELP.to_string(), Instant::now()));
+    }
+
+    /// Ctrl+F (0x468930 with the game's AllowFreezeCamera bit): the race
+    /// holds still with its sounds off (0x41ffd0 stops RaceSound) and the
+    /// camera freezes where it is, looking where it looked; again, the race
+    /// goes on. Not in a network race or a replay, nor on the podium.
+    fn flip_hold(&mut self) {
+        let can = tweaks::more().cut_content
+            && !self.photo
+            && self.net.is_none()
+            && self.replay.is_none()
+            && self.loading.is_none()
+            && !self.in_menus()
+            && self.race.as_ref().is_some_and(|r| r.podium.is_none());
+        if !can && !self.held {
+            return;
+        }
+        self.held = !self.held;
+        self.step_once = false;
+        if let Some(r) = &mut self.race {
+            r.hold_camera(self.held);
+        }
+        self.audio.set_muted(self.held || (self.quiet && tweaks::get().mute_in_background));
     }
 
     /// Back to the race as it was left.
@@ -7394,6 +7432,38 @@ impl App {
                 return;
             }
         }
+        if self.held {
+            if self.race.is_none() || self.in_menus() || self.net.is_some() || self.replay.is_some() {
+                self.flip_hold();
+            } else if !std::mem::take(&mut self.step_once) {
+                // Only the camera moves: round the bike where it stands, the
+                // Numpad keys moving the eye or, after Ctrl+Q, the point it
+                // looks at.
+                let pad = |k: KeyCode| self.follow && self.keys.contains(&k);
+                let keys = ride::CamKeys {
+                    up: pad(KeyCode::Numpad8),
+                    down: pad(KeyCode::Numpad2),
+                    left: pad(KeyCode::Numpad4),
+                    right: pad(KeyCode::Numpad6),
+                    fore: pad(KeyCode::NumpadSubtract) || pad(KeyCode::Minus),
+                    back: pad(KeyCode::NumpadAdd) || pad(KeyCode::Equal),
+                    ..ride::CamKeys::default()
+                };
+                if let (Some(r), Some(track), Some(state)) = (&mut self.race, &self.track, &mut self.state) {
+                    r.cam_keys = keys;
+                    let (eye, target) = r.camera_only(&track.terrain, dt);
+                    if let Some(renderer) = &mut state.renderer {
+                        show(r, track, renderer, eye, None);
+                    }
+                    if self.follow {
+                        state.camera = Camera::looking_at(renderer::from_game(eye), renderer::from_game(target));
+                        state.camera.fov = r.fov();
+                        state.camera.roll = r.camera_roll();
+                    }
+                }
+                return;
+            }
+        }
         let podium_over = |r: &Race| r.podium.is_some_and(|(_, at)| r.time + dt - at >= podium::LENGTH);
         if self.race.as_ref().is_some_and(podium_over) {
             self.back_to_menu();
@@ -7525,6 +7595,8 @@ impl App {
                     down: pad(KeyCode::Numpad2),
                     left: pad(KeyCode::Numpad4),
                     right: pad(KeyCode::Numpad6),
+                    fore: self.held && (pad(KeyCode::NumpadSubtract) || pad(KeyCode::Minus)),
+                    back: self.held && (pad(KeyCode::NumpadAdd) || pad(KeyCode::Equal)),
                 };
                 let (clutch, back_up) = (held(input::CLUTCH), held(input::BACK_UP));
                 let me = r.player;
@@ -7742,6 +7814,14 @@ impl App {
                 // (never in the picture it saves).
                 let note = self.photo_note.as_ref().filter(|(_, at)| at.elapsed().as_secs_f32() < PHOTO_NOTE_SECS);
                 let clean = self.editor.as_ref().is_some_and(|e| e.hidden || e.recording);
+                // The developer overlay, under the HUD as in the original.
+                if self.dev.page().is_some() && !self.photo && !clean && tweaks::more().cut_content {
+                    let bike = &race.racers[race.player].bike;
+                    let f = bike.forward();
+                    let screen = (s.config.width, s.config.height, s.config.desired_maximum_frame_latency.max(1) + 1);
+                    let rows = self.dev.rows(screen, &s.gpu, bike.position(), f.x.atan2(f.z).to_degrees());
+                    ui.dev_rows(&mut gfx, &rows);
+                }
                 match &mut self.replay {
                     _ if self.photo => {
                         if let (Some((text, _)), false) = (note, self.shoot) {
@@ -8178,12 +8258,12 @@ impl ApplicationHandler for App {
                                     r.restart(&t.ground());
                                 }
                             }
-                            KeyCode::Equal | KeyCode::NumpadAdd => {
+                            KeyCode::Equal | KeyCode::NumpadAdd if !self.held => {
                                 if let Some((_, hud)) = &mut self.hud {
                                     hud.zoom_by(-1.0);
                                 }
                             }
-                            KeyCode::Minus | KeyCode::NumpadSubtract => {
+                            KeyCode::Minus | KeyCode::NumpadSubtract if !self.held => {
                                 if let Some((_, hud)) = &mut self.hud {
                                     hud.zoom_by(1.0);
                                 }
@@ -8299,6 +8379,22 @@ impl ApplicationHandler for App {
                             KeyCode::KeyP if self.ctrl() && tweaks::get().screenshot_key => self.shoot = true,
                             // F: photo mode (an extra).
                             KeyCode::KeyF if !self.ctrl() => self.enter_photo(),
+                            // The original's hidden freeze camera (the cut
+                            // content extra): Ctrl+F holds the race, Ctrl+Q
+                            // has the Numpad move the point looked at, E
+                            // steps one frame (0x468930, 0x466ad0).
+                            KeyCode::KeyF => self.flip_hold(),
+                            KeyCode::KeyQ if self.ctrl() && self.held => {
+                                if let Some(r) = &mut self.race {
+                                    r.flip_pin_move();
+                                }
+                            }
+                            KeyCode::KeyE if self.held => self.step_once = true,
+                            // The original's developer overlay (TestKey):
+                            // ` + D, the next page or off after the last.
+                            KeyCode::KeyD if self.keys.contains(&KeyCode::Backquote) && tweaks::more().cut_content => {
+                                self.dev.step()
+                            }
                             KeyCode::KeyP => {
                                 if let Some(r) = &mut self.race {
                                     r.autopilot = !r.autopilot;
@@ -8426,7 +8522,9 @@ impl ApplicationHandler for App {
                 }
                 self.poll_pads(event_loop, dt);
                 frame_log("riding");
+                let prep = Instant::now();
                 self.update(dt);
+                let prep = prep.elapsed().as_secs_f32();
                 self.builder_tick(dt);
                 if self.quit {
                     event_loop.exit();
@@ -8434,7 +8532,16 @@ impl ApplicationHandler for App {
                 }
                 self.feel_pad();
                 frame_log("drawing");
+                let drawn = Instant::now();
                 self.redraw();
+                if self.dev.page().is_some() {
+                    self.dev.times(elapsed, prep, drawn.elapsed().as_secs_f32());
+                }
+                if let (Some(r), true) = (&self.race, tweaks::more().cut_content && !self.held && !self.in_menus()) {
+                    if self.replay.is_none() {
+                        self.dev.ride(r.racers[r.player].bike.speed(), dt);
+                    }
+                }
                 frame_log("shown");
                 if racing {
                     let _ = RACE_FRAMES.fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |n| (n < LOGGED_FRAMES).then_some(n + 1));
