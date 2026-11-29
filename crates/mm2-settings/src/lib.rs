@@ -303,7 +303,7 @@ pub fn parse_difficulty(text: &str) -> Option<[[u32; 3]; 4]> {
     (n.len() == 12 && n.iter().all(|v| (1..=MOST_STEP).contains(v))).then_some(t)
 }
 
-pub const UPGRADES: [(&str, &str, bool); 39] = [
+pub const UPGRADES: [(&str, &str, bool); 40] = [
     ("lighting", "Per-pixel lighting", true),
     ("shadows", "Sun shadows", true),
     ("distance", "Far draw distance and haze", true),
@@ -356,6 +356,9 @@ pub const UPGRADES: [(&str, &str, bool); 39] = [
     ("cloudshade", "Cloud shadows", true),
     ("reuse", "Smarter shading (reuses frames)", true),
     ("deband", "Smooth sky gradients", true),
+    // The original's menu art scaled up with the xBR pixel-art filter as
+    // it loads: cheap, so on with every preset.
+    ("menus", "Sharper menu art", true),
 ];
 
 #[derive(Debug, Clone, PartialEq)]

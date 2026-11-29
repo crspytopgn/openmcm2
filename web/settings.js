@@ -45,6 +45,7 @@ export const UPGRADES = [
   ["cloudshade", "Cloud shadows", true, "Soft, faint shadows of clouds drift slowly across the land on open-air tracks, as on a real summer day: the sun dims a little where one passes over, hills and riders alike. Fainter when it's overcast, none at night or indoors. Costs next to nothing."],
   ["reuse", "Smarter shading (reuses frames)", true, "Ambient occlusion and bounce light are worked out a part at a time, each frame finishing what the last one started, and blended over a few frames. Looks the same, costs a third as much, so laptops and the browser get the better ambient occlusion and bounce light too. Costs nothing: it saves frame rate."],
   ["deband", "Smooth sky gradients", true, "Smooths out the faint stripes (banding) you can see in a clear sky, haze or dark shade, by adding noise far too fine to notice before the picture goes to the screen. Costs nothing."],
+  ["menus", "Sharper menu art", true, "The original menus' pictures, icons and lettering (from your own MM2 files or the demo) scaled up as they load with an edge-aware pixel-art filter (xBR), so their stair-stepped edges come out smooth on a big screen instead of blocky. Nothing is redrawn or downloaded and the colours stay the same: only the edges are rounded off. Costs nothing while you play. The new look menus are already sharp and don't change."],
 ];
 
 // In a browser, Ultra draws as High does (the game caps both: see
@@ -62,7 +63,7 @@ const GROUPS = [
   ["Ground and grass", ["ground", "closeup", "smooth", "grass", "wind", "ruts", "distance"]],
   ["Dirt and mud", ["dust", "roost", "mud"]],
   ["Bikes and scenery", ["bikes", "curves", "scenery", "cinematic"]],
-  ["Speed and sharpness", ["fsr"]],
+  ["Speed and sharpness", ["fsr", "menus"]],
 ];
 // Pairs that do one job, shown as one choice of three: off, the first
 // alone, or both (the launcher's PAIRS).

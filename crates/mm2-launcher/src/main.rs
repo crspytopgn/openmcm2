@@ -3156,7 +3156,7 @@ const EFFECT_GROUPS: [(&str, &[&str]); 5] = [
     ("Ground and grass", &["ground", "closeup", "smooth", "grass", "wind", "ruts", "distance", "far"]),
     ("Dirt and mud", &["dust", "roost", "mud"]),
     ("Bikes and scenery", &["bikes", "curves", "scenery", "cinematic"]),
-    ("Speed and sharpness", &["dynamic", "reuse", "fsr", "supersample", "deband"]),
+    ("Speed and sharpness", &["dynamic", "reuse", "fsr", "supersample", "deband", "menus"]),
 ];
 
 /// Two switches doing one job, shown as one choice of three: off, the
@@ -3343,6 +3343,7 @@ fn effect_about(name: &str) -> &'static str {
         "cloudshade" => "Soft, faint shadows of clouds drift slowly across the land on open-air tracks, as on a real summer day: the sun dims a little where one passes over, hills and riders alike. Fainter when it's overcast, none at night or indoors. Costs next to nothing.",
         "reuse" => "Ambient occlusion and bounce light are worked out a part at a time, each frame finishing what the last one started, and blended over a few frames. Looks the same, costs a third as much, so laptops and the browser get the better ambient occlusion and bounce light too. Costs nothing: it saves frame rate.",
         "deband" => "Smooths out the faint stripes (banding) you can see in a clear sky, haze or dark shade, by adding noise far too fine to notice before the picture goes to the screen. Costs nothing.",
+        "menus" => "The original menus' pictures, icons and lettering (from your own MM2 files or the demo) scaled up as they load with an edge-aware pixel-art filter (xBR), so their stair-stepped edges come out smooth on a big screen instead of blocky. Nothing is redrawn or downloaded and the colours stay the same: only the edges are rounded off. Costs nothing while you play. The new look menus are already sharp and don't change.",
         "grime" => "Dirt builds up very slowly on the bikes and riders through a race, the colour of the track you ride: a light dust on the wheels and lower bike first, creeping up the boots and legs lap by lap. Riding in another rider's roost spatters your front, a crash scuffs dirt up your side, and wet tracks cake on mud much faster. Takes the place of the quicker mud caking. Looks only, light on frame rate.",
         "bikes" => "Shiny paint and metal, and smoother riders.",
         "shafts" => "Beams of sunlight past hills, trees and riders.",

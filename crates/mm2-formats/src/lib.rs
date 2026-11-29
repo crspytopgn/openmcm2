@@ -37,6 +37,7 @@ pub mod trn;
 pub mod trn_original;
 pub mod vcr;
 pub mod wav;
+pub mod xbr;
 
 use std::fmt;
 
