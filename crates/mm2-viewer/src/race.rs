@@ -2503,6 +2503,12 @@ impl Race {
                     if let Some((base, m)) = s {
                         self.popup = Some((self.time, base, m));
                     }
+                    // A crash takes the score away once it is 2 s old (0x48dc70).
+                    if let Some((at, _, _)) = self.popup {
+                        if r.bike.crashed() && self.time - at > crate::popup::CRASHED_LIFE {
+                            self.popup = None;
+                        }
+                    }
                     r.taunting(&places, i, self.actions[1], step);
                     s
                 } else if racing {

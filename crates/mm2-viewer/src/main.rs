@@ -2080,8 +2080,7 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
         let me = &race.racers[race.player];
         let score = race
             .popup
-            .map(|(at, base, m)| (race.time - at, base, m))
-            .filter(|_| !me.bike.crashed());
+            .map(|(at, base, m)| (race.time - at, base, m));
         let places = popup.places(score, me.bike.position(), me.bike.forward(), eye, FOCAL);
         for (object, place) in places {
             renderer.set_object_place(object, place);
