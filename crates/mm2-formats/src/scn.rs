@@ -120,6 +120,12 @@ pub enum Lighting {
     Off,
     /// An eco-system plant: by the scene's lights, with the sun level.
     Plant,
+    /// A model the game puts up itself as an `ArcadeObject` (the signs
+    /// over the riders, the Visual Cue arrow and lights, the countdown):
+    /// its lighting (+0x1a4) starts off (0x440100) and only some, like the
+    /// start arch, turn it on (0x445460), so by its stored colours, as
+    /// `Off`. The free pack's stand-ins for them are its own lit art.
+    Arcade,
 }
 
 /// A model placed on the track, from a `[ModelN]` section.

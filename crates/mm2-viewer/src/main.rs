@@ -2812,13 +2812,15 @@ async fn load_track_steps(
             }
             let mut movable = arches.clone();
             movable.extend(popup::Popup::placements());
+            // The signs over the riders are the game's own unlit arcade
+            // objects; the ball is lit.
             movable.extend(TAG_MODELS.map(|m| mm2_formats::scn::Placement {
                 model: m.into(),
                 position: [0.0; 3],
                 look: [0.0, 0.0, 1.0],
                 up: [0.0, 1.0, 0.0],
                 scale: [0.0; 3],
-                lighting: Default::default(),
+                lighting: if m == TAG_MODELS[1] { scn::Lighting::Lit } else { scn::Lighting::Arcade },
             }));
             movable.extend(podium::MODELS.map(|m| mm2_formats::scn::Placement {
                 model: m.into(),
@@ -2835,7 +2837,7 @@ async fn load_track_steps(
                 look: [0.0, 0.0, 1.0],
                 up: [0.0, 1.0, 0.0],
                 scale: [0.0; 3],
-                lighting: Default::default(),
+                lighting: scn::Lighting::Arcade,
             }));
             movable.extend(countdown::MODELS.map(|m| mm2_formats::scn::Placement {
                 model: m.into(),
@@ -2843,7 +2845,7 @@ async fn load_track_steps(
                 look: [0.0, 0.0, 1.0],
                 up: [0.0, 1.0, 0.0],
                 scale: [0.0; 3],
-                lighting: Default::default(),
+                lighting: scn::Lighting::Arcade,
             }));
             // The enhanced drawing's trackside dressing, outdoors.
             let desert = path.parent().and_then(|d| d.file_name()).is_some_and(|d| d.eq_ignore_ascii_case("BAJA"));

@@ -1215,6 +1215,8 @@ impl ObjectMesh {
             Lighting::Lit => 0,
             Lighting::Off => UNLIT,
             Lighting::Plant => PLANT,
+            Lighting::Arcade if model.materials.iter().any(|m| m.pbr.is_some()) => 0,
+            Lighting::Arcade => UNLIT,
         };
         let Some(lod) = model.lods.first() else {
             return;
@@ -1259,7 +1261,7 @@ impl ObjectMesh {
             // The game lights models itself and overwrites the stored
             // colours, which are leftovers, unless the scene turns its
             // lighting off; untextured ones keep them as their material.
-            let textured = !texture.is_empty() && lighting != Lighting::Off;
+            let textured = !texture.is_empty() && mode != UNLIT;
             for (v, pos) in s.positions.iter().enumerate() {
                 let n = s.normals.get(v).copied().unwrap_or([0.0, 1.0, 0.0]);
                 let c = s.colors[v];
