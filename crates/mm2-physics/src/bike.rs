@@ -2588,6 +2588,13 @@ impl Bike {
         self.orientation = Mat3::from_cols(right, up, look);
     }
 
+    /// The bars' turn as a share of their full lock (the steer state's
+    /// angle over its +8 limit), right positive.
+    pub fn bars_share(&self) -> f32 {
+        let lock = STEER_LOCK * self.sliders.steering;
+        if lock > 0.0 { self.steer / lock } else { 0.0 }
+    }
+
     /// What the rider's riding motions are picked by (0x48f390).
     pub fn pose_inputs(&self) -> PoseInputs {
         let [front, rear] = self.tyres;

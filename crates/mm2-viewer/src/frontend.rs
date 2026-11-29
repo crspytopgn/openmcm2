@@ -126,6 +126,9 @@ pub struct Setup {
     pub net: Option<NetRace>,
     /// A Baja race on random gates (the event page's Random Gate box).
     pub random_gates: Option<crate::gates::RandomGates>,
+    /// A Pro Circuit rider who took the advertising deal stands on the
+    /// podium as the sponsor's mascot (`Winnerd.mcf`, 0x45eea9).
+    pub mascot: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -737,6 +740,7 @@ impl Frontend {
             ghost: Some(path.to_path_buf()),
             net: None,
             random_gates: None,
+            mascot: false,
         })
     }
 
@@ -1377,6 +1381,7 @@ impl Frontend {
             ghost: None,
             net: None,
             random_gates: None,
+            mascot: false,
         }
     }
 
@@ -2215,6 +2220,7 @@ impl Frontend {
             net: None,
             random_gates: (self.event == EventKind::Baja && self.mode != GHOST && self.random_gates)
                 .then_some(crate::gates::RandomGates { count: self.gate_count, seed: self.seed }),
+            mascot: false,
         })
     }
 

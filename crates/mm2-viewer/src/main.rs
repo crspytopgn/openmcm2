@@ -1043,6 +1043,8 @@ fn main() -> Result<(), BoxError> {
                     .find(|(name, _)| folder.contains(name))
                     .map_or(Stunt, |(_, e)| e);
                 let roll = flag("--roll").and_then(|t| t.parse::<f32>().ok()).unwrap_or(0.7);
+                // `--mascot`: the player as the Pro Circuit sponsor's mascot.
+                r.mascot = args.iter().any(|a| a == "--mascot");
                 let p = podium_for(&track, stand, event, roll);
                 r.podium = Some((p, r.time));
                 r.time += t;
@@ -1710,6 +1712,17 @@ fn throw_dirt(race: &Race, ground: &TrackGround, sun: Vec3, dirt: &mut particles
             gas_ok: !crashed && b.velocity.length() < 22.0,
             hit: b.hit,
             slide: b.wreck.as_ref().filter(|w| w.touching).map(|w| w.position),
+            probes: {
+                let mut probes = [None; particles::PROBES];
+                if let Some(w) = &b.wreck {
+                    for (slot, p) in probes.iter_mut().zip(w.ground_probes()) {
+                        *slot = Some(p);
+                    }
+                }
+                probes
+            },
+            thrown: b.wreck.as_ref().is_some_and(|w| w.thrown()),
+            body_velocity: b.wreck.as_ref().map_or(Vec3::ZERO, |w| w.velocity),
             moved: false,
             shade: None,
         }
@@ -1983,6 +1996,11 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
                 renderer.set_blend(object, b);
             }
         }
+        // A crashed bike lies with its bars where they are, its lean
+        // motion held there (0x48fe50) rather than played through.
+        if wreck.is_some() && r.trick_motion(&race.tricks).is_none() {
+            renderer.set_blend(r.object, &[(BIKE_RIDING, r.bike.crashed_bars(), 1.0, 0)]);
+        }
         // An empty place in a free roam session: nobody there to draw.
         if race.away(i) {
             let gone = Mat4::from_cols(Vec4::ZERO, Vec4::ZERO, Vec4::ZERO, Vec4::new(0.0, -1.0e5, 0.0, 1.0));
@@ -2023,7 +2041,19 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
             let place = shown.as_ref().filter(|(p, ..)| p.model() == k).map(|(p, ..)| p.place());
             renderer.set_object_place(model, place.unwrap_or(hidden(Mat4::IDENTITY)));
         }
-        for (i, &object) in stand.winners.iter().enumerate() {
+        // The player's mascot stands in the player's place.
+        let mascot = stand.mascot.filter(|_| race.mascot);
+        if let Some(m) = stand.mascot.filter(|_| !race.mascot) {
+            renderer.set_object_place(m, hidden(Mat4::IDENTITY));
+        }
+        for (i, &rider) in stand.winners.iter().enumerate() {
+            let object = match mascot {
+                Some(m) if i == race.player => {
+                    renderer.set_object_place(rider, hidden(Mat4::IDENTITY));
+                    m
+                }
+                _ => rider,
+            };
             let on = shown.as_ref().and_then(|(p, start, order)| {
                 let count = order.len().min(3);
                 let k = order.iter().take(count).position(|&r| r == i)?;
@@ -2245,6 +2275,9 @@ struct Finish {
 struct Stand {
     models: [usize; 2],
     winners: Vec<usize>,
+    /// The sponsor's mascot (`Winnerd.mcf`), to stand in the player's
+    /// place when the Pro Circuit deal says so.
+    mascot: Option<usize>,
     site: Option<(Vec3, Vec3)>,
 }
 
@@ -2662,6 +2695,21 @@ async fn load_track_steps(
                     animations.len() - 1
                 })
                 .collect();
+            // The sponsor's mascot for the player (0x45eea9), when the
+            // player stands up there as the game's own rider.
+            let mascot_source = grid_sources.get(me).filter(|_| animations[winner_sources[me]].model == podium::WINNER).map(|_| {
+                animations.push(scn::Animation {
+                    model: podium::MASCOT.into(),
+                    offset: [0.0; 3],
+                    look: [0.0, 0.0, 1.0],
+                    up: [0.0, 1.0, 0.0],
+                    scale: [1.0; 3],
+                    motion: Some("Podium4_01".into()),
+                    lighting: Default::default(),
+                });
+                skins.push(None);
+                animations.len() - 1
+            });
             let mut trunks = Vec::new();
             // The eco-system's trees among the statics, and each one's far
             // billboard.
@@ -2879,6 +2927,7 @@ async fn load_track_steps(
             podium_objects = object(first).zip(object(first + 1)).map(|(a, b)| Stand {
                 models: [a, b],
                 winners: winner_sources.iter().filter_map(|&w| object(w)).collect(),
+                mascot: mascot_source.and_then(object),
                 site: scene.podium.map(|(p, d)| (Vec3::from(p), Vec3::from(d))),
             });
             let first = first + podium::MODELS.len();
@@ -4034,6 +4083,7 @@ fn replay_setup(game: &Path, tape: &mm2_formats::vcr::Tape) -> Option<frontend::
             .random_gates()
             .filter(|_| event == frontend::EventKind::Baja)
             .map(|(count, seed)| gates::RandomGates { count, seed }),
+        mascot: false,
     })
 }
 
@@ -5775,6 +5825,7 @@ impl App {
                     }
                     r.level = setup.level;
                     r.names = setup.names.clone();
+                    r.mascot = setup.mascot;
                     // The profile's keys and gyro options.
                     if let Some(f) = &self.front {
                         let p = &f.user().profile;
@@ -6275,6 +6326,7 @@ impl App {
                         ghost: None,
                         net: None,
                         random_gates: None,
+                        mascot: false,
                     },
                 };
                 self.keys.clear();

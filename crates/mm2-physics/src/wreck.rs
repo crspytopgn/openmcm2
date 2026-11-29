@@ -145,6 +145,10 @@ pub struct Wreck {
     /// what touches the ground. Empty until the viewer poses them; then
     /// Rider.col's corners only meet the solid objects.
     probes: Vec<Vec3>,
+    /// Which bone probes were under the ground at the last step (the
+    /// collision model's probes' hit flags, 0x43c8a0); empty when none
+    /// were looked at.
+    hits: Vec<bool>,
     /// The pelvis in model space as the motion has it now.
     pelvis: Mat4,
     /// Whether the viewer has said where the motion puts the pelvis.
@@ -200,6 +204,7 @@ impl Wreck {
             touching: false,
             points: Vec::new(),
             probes: Vec::new(),
+            hits: Vec::new(),
             pelvis: Mat4::from_translation(RIDER_CENTRE),
             posed: false,
             bail_frames: BAILS.iter().find(|b| b.0 == motion).map_or(BAIL_TIME * 2.0 * BAIL_FPS, |b| b.1),
@@ -305,6 +310,23 @@ impl Wreck {
         from[self.seed as usize % N]
     }
 
+    /// Each bone probe on the track now, and whether it was under the
+    /// ground at the last step (what the Wrecker's dust and dirt come
+    /// from, 0x537690); none before the viewer poses them.
+    pub fn ground_probes(&self) -> impl Iterator<Item = (Vec3, bool)> + '_ {
+        let place = self.body();
+        self.probes
+            .iter()
+            .enumerate()
+            .map(move |(i, p)| (place.transform_point3(*p), self.hits.get(i).copied().unwrap_or(false)))
+    }
+
+    /// Thrown off: the rigid body moves the rider (the Wrecker's state
+    /// is no longer 0, following the bail motion on the bike).
+    pub fn thrown(&self) -> bool {
+        self.stage != Stage::Bail
+    }
+
     /// The turn rate in world axes, rad/s.
     pub fn world_spin(&self) -> Vec3 {
         self.root_turn * self.spin
@@ -320,6 +342,7 @@ impl Wreck {
         self.previous = Some((self.root, self.root_turn));
         self.time += h;
         if self.stage == Stage::Bail {
+            self.hits.clear();
             let (_, turn, at) = bike.to_scale_rotation_translation();
             self.root = at;
             self.root_turn = turn.normalize();
@@ -463,9 +486,11 @@ impl Wreck {
         }
         let place = self.body();
         let mut deepest: Option<(f32, Vec3, Vec3)> = None;
+        self.hits.clear();
         for p in &self.probes {
             let at = place.transform_point3(*p);
             let (height, normal) = ground.terrain(at.x, at.z);
+            self.hits.push(at.y < height);
             if at.y < height && height - at.y > deepest.map_or(0.0, |d| d.0) {
                 deepest = Some((height - at.y, normal.normalize_or(Vec3::Y), at));
             }

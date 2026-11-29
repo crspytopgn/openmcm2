@@ -660,6 +660,7 @@ impl Pro {
             ghost: None,
             net: None,
             random_gates: None,
+            mascot: c.flags & pc::ADVERTISED != 0,
         }))
     }
 

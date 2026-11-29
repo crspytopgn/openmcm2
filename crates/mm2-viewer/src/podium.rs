@@ -22,6 +22,10 @@ use crate::objects;
 /// The stadium podium and the outdoor one.
 pub const MODELS: [&str; 2] = ["PODIUM.slt", "TruckPodium.slt"];
 pub const WINNER: &str = "Winner.mcf";
+/// The sponsor's mascot on the podium in the player's place, after the
+/// Pro Circuit's advertising deal (0x45eea9): `Winnerd.mcf`, the same
+/// motions on `pinky.slt`.
+pub const MASCOT: &str = "Winnerd.mcf";
 /// How long it runs, s (0x55582c).
 pub const LENGTH: f32 = 7.0;
 

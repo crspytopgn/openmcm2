@@ -547,6 +547,7 @@ impl Multi {
                 roam: net::is_roam(info),
             }),
             random_gates: None,
+            mascot: false,
         })
     }
 
@@ -955,6 +956,7 @@ impl Multi {
             ghost: None,
             net: None,
             random_gates: None,
+            mascot: false,
         }))
     }
 
