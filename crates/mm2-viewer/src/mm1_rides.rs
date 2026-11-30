@@ -292,8 +292,19 @@ fn held(motion: &mm2_formats::anim::Motion, frame: usize) -> Option<mm2_formats:
     Some(mm2_formats::anim::Motion { frames: vec![keys.clone()] })
 }
 
+/// The frame of a steer swing where the rider (or the bars) points
+/// straight ahead: where the keys' sideways turns cancel out. The middle
+/// of a 30-frame swing (14.5) falls between two frames, and the later one
+/// is already turning.
+fn centre(motion: &mm2_formats::anim::Motion) -> usize {
+    let sideways = |keys: &Vec<mm2_formats::anim::Key>| keys.iter().map(|k| k.look[0]).sum::<f32>().abs();
+    (0..motion.frames.len())
+        .min_by(|&a, &b| sideways(&motion.frames[a]).total_cmp(&sideways(&motion.frames[b])))
+        .unwrap_or(motion.frames.len() / 2)
+}
+
 /// The first game's steer motion laid out as the second game's: the first
-/// runs from full left (frame 0) through straight (the middle) to full
+/// runs from full left (frame 0) through straight ([`centre`]) to full
 /// right (the last frame); the second's goes straight, full right,
 /// straight, full left, straight, in quarters, and the riding picks its
 /// place by those quarters. Played as they were, the rider sat in a full
@@ -301,7 +312,7 @@ fn held(motion: &mm2_formats::anim::Motion, frame: usize) -> Option<mm2_formats:
 fn quartered(motion: &mm2_formats::anim::Motion) -> Option<mm2_formats::anim::Motion> {
     const STEPS: usize = 64;
     let last = motion.frames.len().checked_sub(1)?;
-    let mid = last as f32 / 2.0;
+    let mid = centre(motion) as f32;
     let frames = (0..=STEPS)
         .map(|j| {
             let p = j as f32 / STEPS as f32;
@@ -312,7 +323,8 @@ fn quartered(motion: &mm2_formats::anim::Motion) -> Option<mm2_formats::anim::Mo
                 p if p <= 0.75 => -(p - 0.5) / 0.25,
                 p => -(1.0 - p) / 0.25,
             };
-            let f = (mid + side * mid).round().clamp(0.0, last as f32) as usize;
+            let reach = if side >= 0.0 { last as f32 - mid } else { mid };
+            let f = (mid + side * reach).round().clamp(0.0, last as f32) as usize;
             motion.frames[f].clone()
         })
         .collect();
@@ -380,15 +392,59 @@ fn fitted(list: Vec<NamedMotion>, rider: bool) -> Vec<NamedMotion> {
 /// first game's the rider floated above the seat. It sits as it rides
 /// instead: the first game's `Turn2D` (seated, bars straight) held.
 pub fn menu_motions() -> Vec<NamedMotion> {
-    let list = motions(true);
-    let Some((_, m, fps, _)) = list.iter().find(|m| m.0.eq_ignore_ascii_case("Turn2D")) else {
+    held_straight(true, "Turn2D", &["WaitR", "LookLeftR", "LookRightR", "StretchR"])
+}
+
+/// The menus' bike motion for the first game's bike: the second game's
+/// (`WaitB`) leans its own bike over on the stand and puts its bars and
+/// wheels where its bike has them; on the first game's bike the rider,
+/// sitting upright, had his legs in the bike. It stands upright with the
+/// bars straight, as the rider sits (the first game's `HBars45`, held).
+pub fn menu_bike_motions() -> Vec<NamedMotion> {
+    held_straight(false, "BTurn2D", &["WaitB"])
+}
+
+/// `motion` of the first game's rider (or bike), held straight, under each
+/// of `names`.
+fn held_straight(rider: bool, motion: &str, names: &[&str]) -> Vec<NamedMotion> {
+    let list = motions(rider);
+    let Some((_, m, fps, _)) = list.iter().find(|m| m.0.eq_ignore_ascii_case(motion)) else {
         return Vec::new();
     };
-    let Some(h) = held(m, m.frames.len() / 2) else { return Vec::new() };
-    ["WaitR", "LookLeftR", "LookRightR", "StretchR"]
+    // The quartered swing starts straight.
+    let Some(h) = held(m, 0) else { return Vec::new() };
+    names.iter().enumerate().map(|(i, n)| (n.to_string(), h.clone(), *fps, i == 0)).collect()
+}
+
+/// The motions the first game's bike or rider plays under `template`
+/// (`Bike.mcf`, `UIRider.mcf`, ...): its own where it has them, in place
+/// of the second game's (or the pack's). The rest stay the second game's
+/// turns, but each joint keeps the first game's model's place on its
+/// parent (`model`'s frames): played as they were, the second game's
+/// bike put its bars, fork and wheels where its own bike has them, and
+/// the pack's rider its own limbs' lengths, off the first game's model.
+pub fn fit(motions: Vec<NamedMotion>, template: &str, model: &mm2_formats::slb::Model) -> Vec<NamedMotion> {
+    let own = match template {
+        "Bike.mcf" => self::motions(false),
+        "Rider.mcf" => self::motions(true),
+        "UIRider.mcf" => menu_motions(),
+        "UIHonda.mcf" => menu_bike_motions(),
+        _ => Vec::new(),
+    };
+    let mut out: Vec<NamedMotion> = motions
         .into_iter()
-        .map(|n| (n.to_string(), h.clone(), *fps, n == "WaitR"))
-        .collect()
+        .filter(|m| !own.iter().any(|o| o.0.eq_ignore_ascii_case(&m.0)))
+        .map(|(name, mut motion, fps, looping)| {
+            for key in motion.frames.iter_mut().flatten() {
+                if let Some(f) = model.frames.get(key.frame).filter(|f| f.parent.is_some()) {
+                    key.position = [f.matrix[12], f.matrix[13], f.matrix[14]];
+                }
+            }
+            (name, motion, fps, looping)
+        })
+        .collect();
+    out.extend(own);
+    out
 }
 
 /// Whether a model (a shape's name, `mm1_rider`) is the first game's.
