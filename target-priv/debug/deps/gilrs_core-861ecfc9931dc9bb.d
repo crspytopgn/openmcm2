@@ -1,0 +1,12 @@
+/home/user/openmcm2/target-priv/debug/deps/gilrs_core-861ecfc9931dc9bb.d: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/ff.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/gamepad.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/ioctl.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/udev.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/utils.rs
+
+/home/user/openmcm2/target-priv/debug/deps/libgilrs_core-861ecfc9931dc9bb.rmeta: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/ff.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/gamepad.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/ioctl.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/udev.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/utils.rs
+
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/lib.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/mod.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/mod.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/ff.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/gamepad.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/ioctl.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/platform/linux/udev.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gilrs-core-0.6.8/src/utils.rs:
