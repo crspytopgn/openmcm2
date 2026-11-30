@@ -12,6 +12,7 @@ mod freepack;
 mod game;
 mod iso;
 mod look;
+mod mm1_import;
 mod pad;
 mod settings;
 mod shared;
@@ -823,10 +824,19 @@ impl Launcher {
             let r = p.result.lock().unwrap().take();
             if let Some(r) = r {
                 match r {
-                    Ok(dir) => {
+                    Ok(dir) if demo::is_mm1_demo(&dir) => {
                         self.settings.more.mm1_folder = dir.display().to_string();
                         self.note = Some(("The MM1 demo is ready: its tracks are in the race lists with (MM1) after their names, and its bike and riders in the bike and outfit lists.".into(), false));
                         let _ = self.settings.save();
+                    }
+                    // From a zip or CD image: the game (its folder is used
+                    // from now on) or add-on tracks (found where they are).
+                    Ok(dir) => {
+                        if !dir.ends_with(mm1_import::ADDONS) {
+                            self.settings.more.mm1_folder = dir.display().to_string();
+                            let _ = self.settings.save();
+                        }
+                        self.note = Some((p.stage.lock().unwrap().clone(), false));
                     }
                     Err(e) => self.note = Some((e, true)),
                 }
@@ -3708,7 +3718,10 @@ mod shots {
 const ABOUT_INTRO: &str = "Plays a video of your own in place of the original intro movie when the game starts, for example a remastered copy of the intro that you have. Pick an MP4 file with H.264 video (the most common kind, which most video tools save). It stays on your computer and is never uploaded or shared. A click or a key skips it, as with the original, and the game's own Intro Movie option still turns the intro off. If the file can't be played, the original intro plays instead (or none with the free version). A 4K video needs a fast computer: if yours can't keep up, it skips frames to stay in time with the sound, and a 1440p or 1080p copy plays more smoothly. Off unless you pick one.";
 
 /// The Extras' "Your own intro video": a file picked, or none.
-const ABOUT_MM1: &str = "Found by itself when your own Motocross Madness (the first game, 1998) is installed in the usual place or sits beside your MM2 folder; otherwise point this at its folder, or a folder of its add-on tracks (unzipped). Nothing changes for players without it. Its tracks then show in the race lists with (MM1) after their names, on the first game's own ground, textures and course: Nationals, the Canyon Country tracks with the Nationals, the waypoint races as Baja, the quarries as Stunt Quarries, and the season's Supercross tracks in MM2's Big Dome. Its bike and rider are added to the bike and outfit lists too (MM1 Bike 1 to 12 and MM1 Rider 1 to 12, numbered as the first game's menus had them), riding with MM2's handling. Your files stay where they are and nothing is downloaded or sent anywhere. The first game's skies and stadiums are in its own formats, so these tracks borrow Voodoo Basin's sky and MM2's stadium.";
+const ABOUT_MM1: &str = "Found by itself when your own Motocross Madness (the first game, 1998) is installed in the usual place or sits beside your MM2 folder; otherwise choose its folder, a zip or CD image of it, or add-on track zips. Nothing changes for players without it. Its tracks then show in the race lists with (MM1) after their names, on the first game's own ground, textures and course: Nationals, the Canyon Country tracks with the Nationals, the waypoint races as Baja, the quarries as Stunt Quarries, and the season's Supercross tracks in MM2's Big Dome. Its bike and rider are added to the bike and outfit lists too (MM1 Bike 1 to 12 and MM1 Rider 1 to 12, numbered as the first game's menus had them), riding with MM2's handling. Your files stay where they are and nothing is downloaded or sent anywhere. The first game's skies and stadiums are in its own formats, so these tracks borrow Voodoo Basin's sky and MM2's stadium.";
+
+/// What "MM1 zip or CD…" takes, for its hover.
+const ABOUT_MM1_ARCHIVE: &str = "Pick a .zip of your Motocross Madness (1998) folder, your MM1 CD's image (.iso, .bin/.cue, .img, .mdf/.mds or .nrg), a zip with the CD image in it, or add-on track zips (pick several at once). The game is found wherever its folder sits, even packed in the installer's cabinets. Only what the tracks, bike and riders need is copied next to your settings (about 230 MB for the full game); add-on tracks join the game's. Nothing is uploaded or downloaded.";
 
 /// What "Get the free MM1 demo" does, for its hover.
 const ABOUT_MM1_DEMO: &str = "Downloads Microsoft's free Motocross Madness (1998) trial version from the Internet Archive (19 MB), checks it, and unpacks what this game reads: its two tracks (a Nationals track and a stunt quarry, listed with (MM1) after their names), the bike and riders in all four colour sets (MM1 Bike 1 to 12, MM1 Rider 1 to 12) and the bike's engine sounds. They ride with MM2's handling. Nothing of the demo comes with OpenMCM2 itself. Got the full first game? Choose its folder instead for every track.";
@@ -3826,10 +3839,13 @@ impl Launcher {
                         self.mm1_download = Some(demo::install_mm1(settings::user_dir().join("MM1DEMO")));
                     }
                 }
-                if on_demo
+                // The demo, or a copy made from a zip or CD image: the
+                // launcher's own, so it can go again.
+                let copied = found.as_ref().is_some_and(|(d, _, _)| d == &settings::user_dir().join(mm1_import::GAME));
+                if (on_demo || copied)
                     && ui
-                        .add_enabled(!busy, egui::Button::new("Remove the MM1 demo"))
-                        .on_hover_text("Deletes the MM1 demo's files to free the space. Its tracks, bike and riders leave the lists; your saves and records stay.")
+                        .add_enabled(!busy, egui::Button::new(if on_demo { "Remove the MM1 demo" } else { "Remove the MM1 copy" }))
+                        .on_hover_text("Deletes the MM1 files copied here to free the space. Its tracks, bike and riders leave the lists; your saves and records stay, and your own zip or CD image isn't touched.")
                         .clicked()
                 {
                     if let Some((dir, _, _)) = &found {
@@ -3844,6 +3860,31 @@ impl Launcher {
                     if let Some(d) = rfd::FileDialog::new().set_title("Your Motocross Madness (1998) folder, or its add-on tracks").pick_folder() {
                         *path = d.display().to_string();
                     }
+                }
+                if ui
+                    .add_enabled(!busy, egui::Button::new(look::with(icon::ICON_DISC_FULL, "MM1 zip or CD…")))
+                    .on_hover_text(ABOUT_MM1_ARCHIVE)
+                    .on_disabled_hover_text("Wait for what's running to finish.")
+                    .clicked()
+                {
+                    if let Some(files) = rfd::FileDialog::new()
+                        .set_title("Your Motocross Madness (1998) zip or CD image, or add-on track zips")
+                        .add_filter("Zip or CD image", &["zip", "iso", "bin", "cue", "img", "mdf", "mds", "nrg", "exe"])
+                        .add_filter("All files", &["*"])
+                        .pick_files()
+                    {
+                        self.note = None;
+                        self.mm1_download = Some(mm1_import::import_all(files, settings::user_dir()));
+                    }
+                }
+                let (packs, tracks) = mm1_import::addons(&settings::user_dir());
+                if packs > 0
+                    && ui
+                        .add_enabled(!busy, egui::Button::new(format!("Remove add-ons ({tracks})")))
+                        .on_hover_text(format!("Deletes the {tracks} add-on tracks unpacked here from {packs} zips. Your own zips aren't touched; your saves and records stay."))
+                        .clicked()
+                {
+                    let _ = std::fs::remove_dir_all(settings::user_dir().join(mm1_import::ADDONS));
                 }
                 if !path.is_empty()
                     && !on_demo

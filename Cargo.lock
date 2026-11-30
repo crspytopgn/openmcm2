@@ -2504,6 +2504,7 @@ dependencies = [
 name = "mm2-launcher"
 version = "0.6.1"
 dependencies = [
+ "cab",
  "eframe",
  "egui_kittest",
  "egui_material_icons",
