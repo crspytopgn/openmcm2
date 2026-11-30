@@ -1,3 +1,32 @@
+# OpenMCM2 0.9.2
+
+**No more flicker, smarter AI on MM1 tracks, and riders in the Course Builder.**
+
+* **The flicker is gone.** Some of you saw the picture flicker in 0.9.1
+  with Enhanced. That came from the new Smarter shading option, and
+  it's fixed. If you switched Smarter shading off to stop the flicker,
+  you can safely turn it back on (Graphics, Enhanced).
+* **MM1 riders on MM1 tracks.** On the first game's tracks, the
+  computer riders now ride MM1's bikes and wear MM1's riders when your
+  MM1 files (or the free MM1 demo) are there.
+* **Fewer AI pile-ups on MM1 tracks.** The computer riders now take
+  corners at the speeds MM1 itself used, and they're a little more
+  forgiving on MM1's steep kickers, so they stop crashing in the same
+  spots lap after lap. MM2 tracks ride exactly as before.
+* **MM1 bikes in the menus.** MM1 bike motions load properly, and the
+  MM1 bike now stands upright in the Bike & Rider preview (no more legs
+  through the bike).
+* **AI riders in the Course Builder.** Press **AI riders here** in the
+  Course Builder and up to 12 computer riders lap your track right in
+  the builder's view, with a lap clock, Follow and up to 8x speed. The
+  Watch AI ride also shows its keys on screen now (P to take over).
+* **Add to Steam on Linux.** The launcher has an Add to Steam button on
+  Linux, so OpenMCM2 shows up in your Steam library and Gaming Mode on
+  a Steam Deck or Steam Machine, with its own pictures.
+* **Trailer mode.** For anyone making videos: start the game with
+  `OPENMCM2_TRAILER=1` and it plays an editable list of camera shots by
+  itself, ready to record. See docs/trailer-mode.md.
+
 # OpenMCM2 0.9.1
 
 **MM1 looks and rides more like MM1.**
