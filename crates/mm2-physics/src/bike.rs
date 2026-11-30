@@ -661,6 +661,9 @@ pub struct Bike {
     /// Forgiving landings (an option, not the game's): a hard landing
     /// roughly level on both wheels is not a crash; see [`FORGIVING`].
     pub forgiving_landings: bool,
+    /// The Physics Studio's changes (an extra, not the game's), with the
+    /// original physics only; [`crate::Tune::ORIGINAL`] changes nothing.
+    pub tune: crate::Tune,
     /// Whether the race's progress tracker finds the bike on the course
     /// (+0x78c, 0x4eb170). Off it, in any race mode but practice, the
     /// drive is halved (0x492b20). The caller decides; it starts true.
@@ -798,6 +801,7 @@ impl Bike {
             air_steer: 0.0,
             air_brake: 0.0,
             forgiving_landings: false,
+            tune: crate::Tune::ORIGINAL,
             on_course: true,
             reset_to: None,
             crash_time: CRASH_TIME,
