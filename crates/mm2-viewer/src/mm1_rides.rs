@@ -423,28 +423,55 @@ fn held_straight(rider: bool, motion: &str, names: &[&str]) -> Vec<NamedMotion> 
 /// parent (`model`'s frames): played as they were, the second game's
 /// bike put its bars, fork and wheels where its own bike has them, and
 /// the pack's rider its own limbs' lengths, off the first game's model.
-pub fn fit(motions: Vec<NamedMotion>, template: &str, model: &mm2_formats::slb::Model) -> Vec<NamedMotion> {
+///
+/// With `own` false (the first game's bike under another game's rider)
+/// it plays the other game's motions only, fitted. A `model` not the
+/// first game's (`mine` false: another game's bike under the first
+/// game's rider) has the first game's own motions fitted to it too.
+pub fn fit(
+    motions: Vec<NamedMotion>,
+    template: &str,
+    model: &mm2_formats::slb::Model,
+    own: bool,
+    mine: bool,
+) -> Vec<NamedMotion> {
     let own = match template {
+        _ if !own => Vec::new(),
         "Bike.mcf" => self::motions(false),
         "Rider.mcf" => self::motions(true),
         "UIRider.mcf" => menu_motions(),
         "UIHonda.mcf" => menu_bike_motions(),
         _ => Vec::new(),
     };
+    let place = |motion: &mut mm2_formats::anim::Motion| {
+        for key in motion.frames.iter_mut().flatten() {
+            if let Some(f) = model.frames.get(key.frame).filter(|f| f.parent.is_some()) {
+                key.position = [f.matrix[12], f.matrix[13], f.matrix[14]];
+            }
+        }
+    };
     let mut out: Vec<NamedMotion> = motions
         .into_iter()
         .filter(|m| !own.iter().any(|o| o.0.eq_ignore_ascii_case(&m.0)))
         .map(|(name, mut motion, fps, looping)| {
-            for key in motion.frames.iter_mut().flatten() {
-                if let Some(f) = model.frames.get(key.frame).filter(|f| f.parent.is_some()) {
-                    key.position = [f.matrix[12], f.matrix[13], f.matrix[14]];
-                }
-            }
+            place(&mut motion);
             (name, motion, fps, looping)
         })
         .collect();
-    out.extend(own);
+    out.extend(own.into_iter().map(|(name, mut motion, fps, looping)| {
+        if !mine {
+            place(&mut motion);
+        }
+        (name, motion, fps, looping)
+    }));
     out
+}
+
+/// Where the first game's rider touches its bike (crate::ride_fit): in
+/// its straight seated pose, read from its files.
+pub fn contacts() -> Option<crate::ride_fit::Contacts> {
+    static AT: OnceLock<Option<crate::ride_fit::Contacts>> = OnceLock::new();
+    *AT.get_or_init(|| crate::ride_fit::contacts(&model(RIDER)?, &motions(true)))
 }
 
 /// Whether a model (a shape's name, `mm1_rider`) is the first game's.
