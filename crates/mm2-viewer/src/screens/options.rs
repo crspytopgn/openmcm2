@@ -368,9 +368,13 @@ const AIR_STEP: u32 = 10;
 
 /// The Tweaks box's Difficulty button, where it sits and what it says
 /// when pointed at.
-const DIFFICULTY_BUTTON: [i32; 4] = [24, 250, 117, 33];
+const DIFFICULTY_BUTTON: [i32; 4] = [24, 250, 104, 33];
 /// The Course Builder (an extra), beside Difficulty.
-const BUILDER_BUTTON: [i32; 4] = [147, 250, 150, 33];
+const BUILDER_BUTTON: [i32; 4] = [132, 250, 124, 33];
+/// The Physics Studio (an extra), beside the Course Builder.
+const PHYSICS_BUTTON: [i32; 4] = [260, 250, 96, 33];
+const PHYSICS_BUTTON_ABOUT: &str =
+    "Change your bike's physics: gravity, power, grip and more, or pick a preset. Laps and records don't count while it's changed.";
 const BUILDER_BUTTON_ABOUT: &str =
     "Make your own track: draw its line on the land, drop jumps on it from a kit, shape and paint the ground, then ride it. It joins the track lists.";
 const DIFFICULTY_BUTTON_ABOUT: &str =
@@ -501,6 +505,58 @@ const NOT_TWEAKS: [&str; 20] = [
     "rbwLabel3",
 ];
 
+/// The Physics Studio box: where its two columns of knobs sit (label x,
+/// arrows x), the first row, the rows' spacing and how many a column holds.
+const PHYSICS_COLUMNS: [(i32, i32); 2] = [(24, 180), (330, 486)];
+const PHYSICS_TOP: i32 = 62;
+const PHYSICS_DOWN: i32 = 30;
+const PHYSICS_PER_COLUMN: usize = 6;
+/// Its preset row and on switch.
+const PHYSICS_PRESET_Y: i32 = 250;
+const PHYSICS_ON: [i32; 4] = [366, 228, 240, 20];
+const PHYSICS_ABOUT: &str =
+    "Change your bike's physics. Each knob is a % of the original game's. Only your bike, never online; laps and records don't count while anything is changed. The launcher has the same settings and can paste a share code.";
+const PHYSICS_ON_ABOUT: &str =
+    "On, your bike rides with these changes from the next race, and the race shows \"Physics modified\". Off is the original game.";
+const PHYSICS_PRESET_ABOUT: &str = "Ready-made setups. Change any knob after picking one.";
+const PHYSICS_ORIGINAL_ABOUT: &str = "Every knob back to 100%, the original game's physics.";
+
+/// The Physics Studio box's control for knob `i` (`PhyLess3`): which way
+/// it steps, or 0 for its label or box, and the knob; `None` for another.
+fn physics_control(name: &str) -> Option<(i32, usize)> {
+    let (by, rest) = if let Some(r) = name.strip_prefix("PhyLess") {
+        (-1, r)
+    } else if let Some(r) = name.strip_prefix("PhyMore") {
+        (1, r)
+    } else if let Some(r) = name.strip_prefix("PhyBox").or_else(|| name.strip_prefix("PhyRow")) {
+        (0, r)
+    } else {
+        return None;
+    };
+    let i = if rest.eq_ignore_ascii_case("P") { usize::MAX } else { rest.parse().ok()? };
+    (i == usize::MAX || i < mm2_settings::physics::KNOBS.len()).then_some((by, i))
+}
+
+/// Knob `i` of `setup` a step up or down, kept in its range.
+fn step_physics(setup: &mut mm2_settings::physics::Setup, i: usize, by: i32) {
+    use mm2_settings::physics::{KNOBS, STEP};
+    let k = &KNOBS[i];
+    setup.0[i] = setup.0[i].saturating_add_signed(by * STEP as i32).clamp(k.min, k.max);
+}
+
+/// The preset after (or before) `setup`'s, round the list; from a custom
+/// setup, the first or last.
+fn next_preset(setup: &mm2_settings::physics::Setup, by: i32) -> mm2_settings::physics::Setup {
+    use mm2_settings::physics::PRESETS;
+    let n = PRESETS.len() as i32;
+    let i = match PRESETS.iter().position(|p| p.setup == *setup) {
+        Some(i) => (i as i32 + by).rem_euclid(n),
+        None if by > 0 => 0,
+        None => n - 1,
+    };
+    PRESETS[i as usize].setup
+}
+
 #[allow(clippy::large_enum_variant)]
 enum Sub {
     Advanced(Dlg),
@@ -508,6 +564,8 @@ enum Sub {
     Tweaks(Dlg, Tweaks),
     /// The fork's difficulty table, as it is now.
     Difficulty(Dlg, [[u32; 3]; 4]),
+    /// The Physics Studio, on or off, and its setup as it is now.
+    Physics(Dlg, bool, mm2_settings::physics::Setup),
     Restore { dlg: Dlg, confirm: Option<MsgBox> },
 }
 
@@ -1195,6 +1253,8 @@ impl Options {
         d.set_text("Difficulty", "Difficulty...");
         d.add_from(&self.base, "Restore", "CourseBuilder", BUILDER_BUTTON);
         d.set_text("CourseBuilder", "Course Builder...");
+        d.add_from(&self.base, "Restore", "PhysicsStudio", PHYSICS_BUTTON);
+        d.set_text("PhysicsStudio", "Physics...");
         for c in &TWEAK_CHECKS {
             d.add_copy("ChkForceVideoMem", c.name, c.rect);
             d.set_text(c.name, c.text);
@@ -1304,6 +1364,10 @@ impl Options {
                 self.close_tweaks();
                 crate::builder::ask_open();
             }
+            Event::Clicked(n) if n.eq_ignore_ascii_case("PhysicsStudio") => {
+                self.close_tweaks();
+                self.open_physics(cx);
+            }
             Event::Clicked(_) | Event::Changed(_) | Event::Released(_) => {
                 let (t, strength, on) = Self::read_tweaks(d, *was);
                 Self::label_tweaks(d, &t, strength, on);
@@ -1323,6 +1387,7 @@ impl Options {
             let vibration = is(VIBRATION_CHECK.0).then_some(VIBRATION_CHECK.3);
             let vibration = vibration.or(is("Difficulty").then_some(DIFFICULTY_BUTTON_ABOUT));
             let vibration = vibration.or(is("CourseBuilder").then_some(BUILDER_BUTTON_ABOUT));
+            let vibration = vibration.or(is("PhysicsStudio").then_some(PHYSICS_BUTTON_ABOUT));
             let slider = [FOV_SLIDER, VIBRATION_SLIDER].into_iter().find(|s| is(s.0)).map(|s| s.1);
             let air = AIR_SLIDERS.iter().find(|s| is(s.name)).map(|s| s.about);
             check.or(vibration).or(slider).or(air)
@@ -1452,6 +1517,142 @@ impl Options {
         d.set_text("DifAbout", &about);
     }
 
+    // ---- The Physics Studio box ----
+
+    /// The Difficulty box's pieces again: two columns of knobs, each with
+    /// the single event page's arrows and number box, a preset row, the on
+    /// switch and the share code.
+    fn open_physics(&mut self, cx: &mut Cx) {
+        use mm2_settings::physics::KNOBS;
+        let (Some(mut d), Some(event)) = (
+            Dlg::open(cx.ui, "OPTADVG", (0.0, 0.0)),
+            Dlg::open(cx.ui, "SPEVENT", (0.0, 0.0)),
+        ) else {
+            return;
+        };
+        d.set_text("AdvancedGraphicsTitle", "Physics Studio");
+        // The knobs in %, in the single event page's number boxes (the
+        // preset's name, too long for one, on a label between its arrows).
+        let row = |d: &mut Dlg, id: &str, label: &str, (lx, ax): (i32, i32), y: i32, wide: i32| {
+            d.add_copy("rbwLabel2", &format!("PhyRow{id}"), [lx, y, ax - lx - 4, 21]);
+            d.set_text(&format!("PhyRow{id}"), label);
+            d.add_from(&event, "OpponentsLeftarrow", &format!("PhyLess{id}"), [ax, y, 21, 21]);
+            if id == "P" {
+                d.add_copy("rbwLabel2", "PhyBoxP", [ax + 26, y, wide - 4, 21]);
+            } else {
+                d.add_from(&event, "OpponentsListBox", &format!("PhyBox{id}"), [ax + 22, y, wide, 21]);
+            }
+            d.add_from(&event, "OpponentsrightArrow", &format!("PhyMore{id}"), [ax + 23 + wide, y, 21, 21]);
+        };
+        for (i, k) in KNOBS.iter().enumerate() {
+            let column = PHYSICS_COLUMNS[i / PHYSICS_PER_COLUMN];
+            let y = PHYSICS_TOP + (i % PHYSICS_PER_COLUMN) as i32 * PHYSICS_DOWN;
+            row(&mut d, &i.to_string(), &format!("{} %", k.label), column, y, 33);
+        }
+        row(&mut d, "P", "Preset", PHYSICS_COLUMNS[0], PHYSICS_PRESET_Y, 96);
+        d.add_copy("ChkForceVideoMem", "PhyOn", PHYSICS_ON);
+        d.set_text("PhyOn", "Physics Studio on");
+        d.add_copy("rbwLabel2", "PhyCode", [366, 280, 250, 42]);
+        if let Some(c) = d.ctl("PhyCode") {
+            c.wrap = true;
+        }
+        d.add_copy("StartupCardSelectionText", "PhyAbout", [33, 303, 294, 80]);
+        d.set_text("PhyAbout", PHYSICS_ABOUT);
+        if let Some(c) = d.ctl("PhyAbout") {
+            c.wrap = true;
+        }
+        d.add_from(&self.base, "Restore", "PhyOriginal", ORIGINAL_BUTTON);
+        d.set_text("PhyOriginal", "Original");
+        for name in NOT_DIFFICULTY {
+            d.show(name, false);
+        }
+        let (on, setup) = crate::studio::current();
+        d.set_on("PhyOn", on);
+        Self::show_physics(&mut d, &setup);
+        self.sub = Some(Sub::Physics(d, on, setup));
+    }
+
+    /// The knobs, the preset's name and the share code into their boxes.
+    fn show_physics(d: &mut Dlg, setup: &mm2_settings::physics::Setup) {
+        for (i, v) in setup.0.iter().enumerate() {
+            d.set_items(&format!("PhyBox{i}"), vec![v.to_string()], 0);
+        }
+        d.set_text("PhyBoxP", setup.preset().map_or("Custom", |p| p.name));
+        d.set_text("PhyCode", format!("Share code: {}", setup.code()));
+        d.enable("PhyOriginal", !setup.is_original());
+    }
+
+    /// Closing keeps the setup, saved for the launcher too, and goes back
+    /// to the Tweaks box.
+    fn close_physics(&mut self, cx: &mut Cx) {
+        let Some(Sub::Physics(_, on, setup)) = self.sub.take() else {
+            return;
+        };
+        if crate::studio::current() != (on, setup) {
+            crate::studio::set(on, setup);
+        }
+        self.open_tweaks(cx);
+    }
+
+    fn physics_event(&mut self, cx: &mut Cx, e: Event) {
+        let Some(Sub::Physics(d, on, setup)) = &mut self.sub else {
+            return;
+        };
+        let Event::Clicked(n) = e else {
+            return;
+        };
+        if n.eq_ignore_ascii_case("Back") {
+            return self.close_physics(cx);
+        }
+        if n.eq_ignore_ascii_case("PhyOn") {
+            *on = d.get("PhyOn").is_some_and(|c| c.on);
+            return;
+        }
+        if n.eq_ignore_ascii_case("PhyOriginal") {
+            *setup = mm2_settings::physics::Setup::ORIGINAL;
+        } else if let Some((by, i)) = physics_control(&n).filter(|c| c.0 != 0) {
+            if i == usize::MAX {
+                *setup = next_preset(setup, by);
+            } else {
+                step_physics(setup, i, by);
+            }
+        } else {
+            return;
+        }
+        Self::show_physics(d, setup);
+    }
+
+    /// What the knob or button under the pointer does.
+    fn describe_physics(&mut self) {
+        let Some(Sub::Physics(d, _, setup)) = &mut self.sub else {
+            return;
+        };
+        // Anywhere along a row, its label included.
+        let (x, y) = d.pointer();
+        let along = |lx: i32, ax: i32, top: i32| x >= lx as f32 && x < (ax + 80) as f32 && y >= top as f32 - 4.0 && y < (top + 25) as f32;
+        let mut row = (0..mm2_settings::physics::KNOBS.len()).find(|&i| {
+            let (lx, ax) = PHYSICS_COLUMNS[i / PHYSICS_PER_COLUMN];
+            along(lx, ax, PHYSICS_TOP + (i % PHYSICS_PER_COLUMN) as i32 * PHYSICS_DOWN)
+        });
+        let (lx, ax) = PHYSICS_COLUMNS[0];
+        if along(lx, ax + 40, PHYSICS_PRESET_Y) {
+            row = Some(usize::MAX);
+        }
+        let hovered = d.hovered().map(str::to_string);
+        let is = |n: &str| hovered.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(n));
+        let about = match row.or_else(|| hovered.as_deref().and_then(physics_control).map(|c| c.1)) {
+            _ if is("PhyOn") => PHYSICS_ON_ABOUT.to_string(),
+            _ if is("PhyOriginal") => PHYSICS_ORIGINAL_ABOUT.to_string(),
+            Some(usize::MAX) => match setup.preset() {
+                Some(p) => format!("{} {}: {}", PHYSICS_PRESET_ABOUT, p.name, p.about),
+                None => PHYSICS_PRESET_ABOUT.to_string(),
+            },
+            Some(i) => format!("{} 100% is the original game.", mm2_settings::physics::KNOBS[i].about),
+            None => PHYSICS_ABOUT.to_string(),
+        };
+        d.set_text("PhyAbout", &about);
+    }
+
     // ---- Restore (`0x4b9470`) ----
 
     fn open_restore(&mut self, cx: &mut Cx) {
@@ -1544,7 +1745,7 @@ impl Options {
 impl Screen for Options {
     fn layers(&mut self) -> Vec<&mut Dlg> {
         match &mut self.sub {
-            Some(Sub::Advanced(d)) | Some(Sub::Tweaks(d, _)) | Some(Sub::Difficulty(d, _)) => vec![d],
+            Some(Sub::Advanced(d)) | Some(Sub::Tweaks(d, _)) | Some(Sub::Difficulty(d, _)) | Some(Sub::Physics(d, ..)) => vec![d],
             Some(Sub::Restore { dlg, confirm }) => {
                 let mut v = vec![&mut self.base];
                 if let Some((_, p)) = &mut self.page {
@@ -1592,6 +1793,10 @@ impl Screen for Options {
                 self.difficulty_event(cx, e);
                 return Go::Stay;
             }
+            Some(Sub::Physics(..)) => {
+                self.physics_event(cx, e);
+                return Go::Stay;
+            }
             None => {}
         }
         if let Event::Clicked(n) = &e {
@@ -1636,6 +1841,7 @@ impl Screen for Options {
             Some(Sub::Advanced(_)) => self.close_advanced(cx),
             Some(Sub::Tweaks(..)) => self.close_tweaks(),
             Some(Sub::Difficulty(..)) => self.close_difficulty(cx),
+            Some(Sub::Physics(..)) => self.close_physics(cx),
             Some(Sub::Restore { confirm, .. }) => {
                 if confirm.is_some() {
                     *confirm = None;
@@ -1670,6 +1876,7 @@ impl Screen for Options {
     fn tick(&mut self, cx: &mut Cx) -> Go {
         self.describe_tweak();
         self.describe_difficulty();
+        self.describe_physics();
         // A pad woken (or unplugged) with the controls page open shows
         // up in its list straight away.
         let pad = keys::pad();
@@ -1694,6 +1901,26 @@ impl Screen for Options {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn physics_controls_and_steps() {
+        use mm2_settings::physics::{Setup, PRESETS};
+        assert_eq!(physics_control("PhyMore3"), Some((1, 3)));
+        assert_eq!(physics_control("PhyLess10"), Some((-1, 10)));
+        assert_eq!(physics_control("PhyBoxP"), Some((0, usize::MAX)));
+        assert_eq!(physics_control("PhyMore11"), None);
+        assert_eq!(physics_control("DifMore21"), None);
+        let mut s = Setup::ORIGINAL;
+        step_physics(&mut s, 0, -1);
+        assert_eq!(s.0[0], 95);
+        for _ in 0..100 {
+            step_physics(&mut s, 0, -1);
+        }
+        assert_eq!(s.0[0], 20);
+        assert_eq!(next_preset(&Setup::ORIGINAL, 1), PRESETS[1].setup);
+        assert_eq!(next_preset(&Setup::ORIGINAL, -1), PRESETS[PRESETS.len() - 1].setup);
+        assert_eq!(next_preset(&s, 1), PRESETS[0].setup);
+    }
 
     #[test]
     fn difficulty_arrows_step_from_1_to_10() {
