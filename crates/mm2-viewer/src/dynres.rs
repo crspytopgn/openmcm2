@@ -101,6 +101,11 @@ const LONGEST_CEILING_WAIT: f32 = 300.0;
 /// Late this long at the smallest size allowed ([`FLOOR`]) sets a step
 /// of effects aside, s.
 const SHED_AFTER: f32 = 3.0;
+/// Far too slow ([`FAR_LATE`]) at the smallest size: a step of effects
+/// goes after this long instead, s, and the size stays small. Before, a
+/// game starting at 10 fps took three rounds of 3 s at the smallest size
+/// and 1.5 s back at the preset's, some 15 s, to set three steps aside.
+const FAST_SHED: f32 = 0.75;
 /// Time to spare this long at the preset's size or bigger gives a step
 /// back, s; doubled each time one given back is soon set aside again.
 const GIVE_BACK: f32 = 45.0;
@@ -220,7 +225,9 @@ impl Governor {
             self.trying = false;
             self.wait = FIRST_WAIT;
         }
-        let settle = if self.trying { UNDO } else { SETTLE };
+        // Far too slow: down without waiting the full spell, as each
+        // frame shows plainly the size is too much.
+        let settle = if self.trying || self.late > FAR_LATE { UNDO } else { SETTLE };
         let can_grow = self.step > 0
             && (self.step > PRESET || STEPS[self.step - 1] <= room * 1.02)
             && self.ceiling.is_none_or(|(c, _)| self.step - 1 > c);
@@ -256,7 +263,8 @@ impl Governor {
         let smallest = self.step >= self.bottom();
         self.starved = if smallest && self.late > LATE { self.starved + real } else { 0.0 };
         self.roomy = if self.step <= PRESET && self.late < ON_TIME { self.roomy + real } else { 0.0 };
-        if self.starved >= SHED_AFTER && self.shed < crate::graphics::MOST_SHED {
+        let far = self.late > FAR_LATE;
+        if self.starved >= if far { FAST_SHED } else { SHED_AFTER } && self.shed < crate::graphics::MOST_SHED {
             if self.since_given < TOO_SOON {
                 self.give_back = (self.give_back * 2.0).min(LONGEST_GIVE_BACK);
             }
@@ -266,8 +274,11 @@ impl Governor {
             self.starved = 0.0;
             self.roomy = 0.0;
             // The effects cost more than the pixels: back to the preset's
-            // size, and down again from there if it is still too much.
-            self.step = PRESET;
+            // size, and down again from there if it is still too much;
+            // but far too slow, the size stays small while more go.
+            if !far {
+                self.step = PRESET;
+            }
             self.changed();
         } else if self.roomy >= self.give_back {
             self.roomy = 0.0;
@@ -424,7 +435,10 @@ mod tests {
         let mut least = 1.0f32;
         let mut t = 0.0;
         while t < 6.0 {
-            least = least.min(g.frame(0.4, BEAT, 1.0));
+            let k = g.frame(0.4, BEAT, 1.0);
+            if g.shed < crate::graphics::MOST_SHED {
+                least = least.min(k);
+            }
             t += 0.4;
         }
         assert_eq!(least, STEPS[FLOOR]);
@@ -543,6 +557,24 @@ mod tests {
     }
 
     #[test]
+    fn ten_frames_a_second_sets_what_it_must_aside_within_a_few_seconds() {
+        // Enhanced+ on a card that can't keep up at all (10 fps at the
+        // start): each step of effects aside makes the frame cheaper, and
+        // the last one keeps time. It used to take some 15 s to get there.
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        let mut k = 1.0f32;
+        while t < 30.0 && g.shed < crate::graphics::MOST_SHED {
+            let cost = [6.0, 4.0, 2.5, 0.9][g.shed as usize] * BEAT;
+            let real = ((cost * k * k) / BEAT).ceil().max(1.0) * BEAT;
+            k = g.frame(real, BEAT, 1.0);
+            t += real;
+        }
+        assert_eq!(g.shed, crate::graphics::MOST_SHED);
+        assert!(t < 7.0, "took {t} s");
+    }
+
+    #[test]
     fn a_big_browser_window_starts_at_1440p_and_grows_with_time_to_spare() {
         // A 4K laptop screen at 150%: a 2552x1308 point window.
         let window = (3828, 1962);
@@ -582,8 +614,8 @@ mod tests {
     #[test]
     fn the_capped_frame_time_it_used_to_see_took_four_times_as_long() {
         // The same phone, but with each frame reported as the pacing's
-        // capped 0.1 s: 1.5 s of frames is 15 frames, 6 s of real time
-        // at 0.4 s a frame.
+        // capped 0.1 s: 1.5 s of frames was 15 frames, 6 s of real time
+        // at 0.4 s a frame. Far too slow it waits half a second now: 7.
         let mut g = Governor::default();
         let mut k = 1.0;
         let mut frames = 0;
@@ -591,7 +623,7 @@ mod tests {
             k = g.frame(0.1, BEAT, 1.0);
             frames += 1;
         }
-        assert_eq!(frames, 15, "{frames} frames to the first step down");
+        assert_eq!(frames, 7, "{frames} frames to the first step down");
     }
 
     #[test]

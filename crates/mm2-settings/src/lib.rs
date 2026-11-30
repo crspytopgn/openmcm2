@@ -233,9 +233,9 @@ impl Quality {
         let on: &[&str] = match self {
             Quality::RayTraced => &["raytracing"],
             Quality::Max => &["supersample", "far"],
-            // Ray tracing only where the card can (the shadow maps
-            // elsewhere).
-            Quality::NextGen => &["raytracing", "far", "bounce", "bloom", "bikes"],
+            // The shadow maps: ray tracing is too slow for it on most
+            // cards (still a switch of its own).
+            Quality::NextGen => &["far", "bounce", "bloom", "bikes"],
             _ => &[],
         };
         if on.contains(&name) {
@@ -1037,6 +1037,13 @@ impl Settings {
                 }
             }
         }
+        // Before version 8 Enhanced+ ticked ray tracing; it draws the
+        // shadow maps now, much quicker.
+        if version < 8 && s.quality == Quality::NextGen {
+            if let Some(i) = UPGRADES.iter().position(|u| u.0 == "raytracing") {
+                s.upgrades[i] = false;
+            }
+        }
         // The colour look: saved since there were several; before, the
         // grade switch's one bold look.
         let grade = UPGRADES.iter().position(|u| u.0 == "grade");
@@ -1059,7 +1066,7 @@ impl Settings {
         let p = |o: &Option<PathBuf>| o.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
         let b = |v: bool| if v { "1" } else { "0" };
         let mut t = format!(
-            "version=7\ngame={}\nhires={}\nuse_hires={}\nenhanced={}\nauto_quality={}\nquality={}\nantialiasing={}\nresolution={}\ntime={}\nweather={}\ndetail={}\nfullscreen={}\nscreen={}x{}\nwindow={}x{}\nvsync={}\ncentred_display={}\nshow_fps={}\ndifficulty={}\nvibration={}\nvibration_strength={}\nsharp_display={}\nair_steer={}\nair_brake={}\nquick_get_up={}\nlap_gap={}\nsteady_camera={}\nfov={}\ncheck_updates={}\nupdate_notice={}\nclean_starts={}\none_lap={}\nkmh={}\nmute_in_background={}\nscreenshot_key={}\nopengl={}\nforgiving_landings={}\n",
+            "version=8\ngame={}\nhires={}\nuse_hires={}\nenhanced={}\nauto_quality={}\nquality={}\nantialiasing={}\nresolution={}\ntime={}\nweather={}\ndetail={}\nfullscreen={}\nscreen={}x{}\nwindow={}x{}\nvsync={}\ncentred_display={}\nshow_fps={}\ndifficulty={}\nvibration={}\nvibration_strength={}\nsharp_display={}\nair_steer={}\nair_brake={}\nquick_get_up={}\nlap_gap={}\nsteady_camera={}\nfov={}\ncheck_updates={}\nupdate_notice={}\nclean_starts={}\none_lap={}\nkmh={}\nmute_in_background={}\nscreenshot_key={}\nopengl={}\nforgiving_landings={}\n",
             p(&self.game),
             p(&self.hires),
             b(self.use_hires),
@@ -1578,6 +1585,12 @@ mod tests {
         assert!(Quality::ALL.iter().all(|q| !q.has("scenery")));
         assert!(!Settings::parse("version=6\nquality=nextgen\nupgrade.scenery=1\n").upgrades[scenery]);
         assert!(Settings::parse("version=7\nupgrade.scenery=1\n").upgrades[scenery]);
+        // Enhanced+ ticked ray tracing before version 8; it draws the
+        // shadow maps now. Other presets keep a hand-ticked one.
+        let rays = UPGRADES.iter().position(|u| u.0 == "raytracing").unwrap();
+        assert!(!Settings::parse("version=7\nquality=nextgen\nupgrade.raytracing=1\n").upgrades[rays]);
+        assert!(Settings::parse("version=8\nquality=nextgen\nupgrade.raytracing=1\n").upgrades[rays]);
+        assert!(Settings::parse("version=7\nquality=high\nupgrade.raytracing=1\n").upgrades[rays]);
         let none = More { leaderboard_url: String::new(), ..More::default() };
         assert_eq!(More::from_args(&none.args()).leaderboard_url, "");
         let kept = Settings { more: none.clone(), ..Settings::default() };

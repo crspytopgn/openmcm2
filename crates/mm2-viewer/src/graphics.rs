@@ -418,7 +418,12 @@ fn preset(e: &mut Enhanced, name: &str) -> Result<(), String> {
             // size (at 4K, native drawing cost an M4 well over twice).
             e.pixels = Some(QHD);
             e.far = true;
-            e.raytracing = true;
+            // The shadow maps, not ray tracing (still a switch of its own,
+            // and the Ray traced preset): the rays nearly tripled an M4's
+            // frame, and took a Steam Machine's Radeon at 1440p to about
+            // 10 fps, which effects set aside mid-race could not win back
+            // (the rays are chosen as the race loads).
+            e.raytracing = false;
             e.bounce = true;
             e.bikes = true;
             e.bloom = true;
@@ -1092,7 +1097,7 @@ mod tests {
         assert_eq!(Enhanced::parse("look=overcast").unwrap().look, Look::Overcast);
         assert!(Enhanced::parse("look=sepia").is_err());
         let ng = Enhanced::parse("quality=nextgen").unwrap();
-        assert!(ng.nextgen && ng.taa && ng.msaa == 1 && ng.bounce && ng.clouds && ng.sheds);
+        assert!(ng.nextgen && ng.taa && ng.msaa == 1 && ng.bounce && ng.clouds && ng.sheds && !ng.raytracing);
         assert_eq!(ng.scene_size((3840, 2160)), (2560, 1440));
         assert_eq!(ng.scene_size((1920, 1080)), (1920, 1080));
         assert_eq!(ng.look, Look::Original);
