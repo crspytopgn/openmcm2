@@ -75,7 +75,7 @@ const PAIRS = {
 function presetHas(quality, name) {
   if (quality === "auto") quality = "low"; // browsers seldom name the graphics card
   const off = { low: ["ao", "shafts", "smooth", "cinematic", "grass", "gtao", "contact", "ssr", "bounce", "litair"], medium: ["shafts", "smooth", "ssr", "litair"] }[quality] || [];
-  if (quality === "nextgen" && ["bounce", "bloom", "bikes", "scenery"].includes(name)) return true;
+  if (quality === "nextgen" && ["bounce", "bloom", "bikes"].includes(name)) return true;
   return !off.includes(name) && UPGRADES.some(([n, , on]) => n === name && on);
 }
 
@@ -88,7 +88,7 @@ const WEATHERS = [["clear", "Clear"], ["overcast", "Overcast"], ["rain", "Rain"]
 // The colour looks (mm2_settings::LOOKS), a gentle grade over the picture.
 const LOOKS = [["original", "Original"], ["bold", "Bold"], ["warm", "Warm afternoon"], ["overcast", "Overcast"]];
 const ABOUT_LOOK = "A gentle colour grade over the finished picture. Original: the colours as drawn. Bold: richer colour, a little more contrast, slightly darker corners. Warm afternoon: sunlit parts a touch golden, the shade lifted a little. Overcast: a little less colour and contrast, a cool tint in the shade.";
-const ABOUT_NEXTGEN = "Enhanced+: Enhanced turned up, bolder than the rest. Sunlit air you can see shafts of light in, thick grass blowing in waves of wind, trees plainly moving, photo dirt sharp right up to your wheels, the real sky with clouds, bounce light, a soft glow round bright light, glossier bikes and trackside props. Heavy: for a strong computer. If frames come late it draws softer and sets effects aside.";
+const ABOUT_NEXTGEN = "Enhanced+: Enhanced turned up, bolder than the rest. Sunlit air you can see shafts of light in, thick grass blowing in waves of wind, trees plainly moving, photo dirt sharp right up to your wheels, the real sky with clouds, bounce light, a soft glow round bright light, and glossier bikes. Heavy: for a strong computer. If frames come late it draws softer and sets effects aside.";
 
 const ABOUT_INTRO = "Plays a video of your own in place of the original intro movie when the game starts, for example a remastered copy of the intro that you have. Pick an MP4 or WebM file your browser can play. It is kept in this browser only and is never uploaded or shared. A click or a key skips it, as with the original, and the game's own Intro Movie option still turns the intro off. If it can't be played, the original intro plays instead (or none with the free version). Off unless you pick one.";
 
@@ -255,6 +255,9 @@ export function load() {
         delete kept.upgrades.ruts;
         delete kept.upgrades.grime;
       }
+      // Before v5 Enhanced+ turned the trackside props and crowd on:
+      // they start off now with every look.
+      if ((kept.v || 0) < 5 && kept.upgrades) delete kept.upgrades.scenery;
       Object.assign(s, kept, { upgrades: { ...s.upgrades, ...(kept.upgrades || {}) } });
       // Before the colour looks, the grade switch's one bold look.
       if (!kept.look && kept.upgrades && kept.upgrades.grade) s.look = "bold";
@@ -271,7 +274,7 @@ export function load() {
 }
 
 export function save(s) {
-  s.v = 4;
+  s.v = 5;
   try {
     localStorage.setItem(KEY, JSON.stringify(s));
   } catch {}
