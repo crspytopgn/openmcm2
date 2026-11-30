@@ -54,7 +54,7 @@ struct Post {
     extra: vec4<f32>,
     // x 1 to dither the picture's last step (smooth skies, fs_composite);
     // y 1 where the moving models' motion is drawn this frame; z the
-    // frame's number (0 to 63); w 1 when the occlusion and the bounce are
+    // frame's number (0 to 59: whole rounds of 3 and 4); w 1 when the occlusion and the bounce are
     // worked out a part a frame and settled over the frames (fs_settle).
     modern: vec4<f32>,
     // From this frame's camera space to the last frame's screen (clip).
@@ -366,49 +366,60 @@ fn fs_bounce_blur(in: Out) -> @location(0) vec4<f32> {
 // the occlusion's slices, under half the bounce's points), blended here
 // into what the frames before settled on: each half-size pixel's surface
 // found where it was a frame ago (by the camera's move, or on a moving
-// model by its own when drawn), and what was there kept within what the
-// pixels round about show now, so nothing trails. The same cost as the
+// model by its own), and what was kept there taken only if it was the
+// same surface then (its distance, kept in the alpha, matches), so
+// nothing trails behind a rider or off an edge. The same cost as the
 // plain occlusion for the better one, a third of it for the bounce.
 // `src_tex` is this frame's (blurred), `ao_tex` the settled last frame's.
-const SETTLE_KEEP: f32 = 0.8;
+//
+// Not held within what the pixels round about show now (as the
+// anti-aliasing holds its history): each frame's part differs from the
+// next's everywhere at once, the blur evening it out over the screen, so
+// that clamped the history to this frame's part and the shading flickered
+// from frame to frame (0.9.1).
+const SETTLE_KEEP: f32 = 0.85;
 
 @fragment
 fn fs_settle(in: Out) -> @location(0) vec4<f32> {
     let half = vec2<i32>(in.position.xy);
-    let most = vec2<i32>(textureDimensions(src_tex)) - 1;
     let now = textureLoad(src_tex, half, 0);
+    let p = min(half * 2, vec2<i32>(post.size.xy) - 1);
+    let at = view_at(p);
+    let far = -at.z;
+    if (depth_at(p) >= 1.0) {
+        // The sky: nothing to settle, and no distance (0 matches nothing).
+        return vec4<f32>(now.rgb, 0.0);
+    }
+    let fresh = vec4<f32>(now.rgb, far);
     if (post.modern.w < 1.5) {
         // The first frame, or after a jump: nothing to settle with.
-        return now;
+        return fresh;
     }
-    var lo = now;
-    var hi = now;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let q = clamp(half + vec2<i32>(x, y), vec2<i32>(0), most);
-            let s = textureLoad(src_tex, q, 0);
-            lo = min(lo, s);
-            hi = max(hi, s);
-        }
-    }
-    let p = min(half * 2, vec2<i32>(post.size.xy) - 1);
     let uv = (vec2<f32>(p) + 1.0) * post.size.zw;
     var was = uv;
+    // How far off the surface was a frame ago (on a moving model, about
+    // as far as now: the camera follows it).
+    var far_was = far;
     let m = textureLoad(motion_tex, p, 0);
     if (post.modern.y > 0.5 && m.w > 0.5) {
         was = uv + m.xy * post.size.zw;
     } else {
-        let c = post.settle_before * vec4<f32>(view_at(p), 1.0);
+        let c = post.settle_before * vec4<f32>(at, 1.0);
         if (c.w <= 0.0) {
-            return now;
+            return fresh;
         }
         was = vec2<f32>(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+        far_was = c.w;
     }
     if (any(was < vec2<f32>(0.0)) || any(was > vec2<f32>(1.0))) {
-        return now;
+        return fresh;
     }
-    let before = clamp(textureSampleLevel(ao_tex, smooth_sampler, was, 0.0), lo, hi);
-    return mix(now, before, SETTLE_KEEP);
+    let before = textureSampleLevel(ao_tex, smooth_sampler, was, 0.0);
+    // Another surface there then (or an edge's two blended): start again.
+    if (abs(before.a - far_was) > far_was * 0.04 + 0.25) {
+        return fresh;
+    }
+    return vec4<f32>(mix(now.rgb, before.rgb, SETTLE_KEEP), far);
 }
 
 // The occlusion blurred over 4×4 pixels, in four filtered taps.
