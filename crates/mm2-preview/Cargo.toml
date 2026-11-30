@@ -12,7 +12,13 @@ crate-type = ["cdylib", "rlib"]
 mm2-formats = { path = "../mm2-formats" }
 mm2-physics = { path = "../mm2-physics" }
 glam = "0.30"
-wasm-bindgen = "0.2"
+wasm-bindgen = { version = "0.2", optional = true }
 
 [dev-dependencies]
 mm2-course = { path = "../mm2-course" }
+
+[features]
+# The page's bindings (tools/build-web-tools.sh); the game's builder uses
+# the riders without them.
+default = ["bindings"]
+bindings = ["dep:wasm-bindgen"]

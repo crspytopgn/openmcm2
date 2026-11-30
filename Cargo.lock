@@ -2576,6 +2576,7 @@ dependencies = [
  "mm2-formats",
  "mm2-indeo",
  "mm2-physics",
+ "mm2-preview",
  "mm2-settings",
  "mp4",
  "naga",

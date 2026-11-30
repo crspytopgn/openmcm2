@@ -60,6 +60,7 @@ fn the_shaders_compile_for_every_card() {
     shaders.push(("water".into(), include_str!("water.wgsl").into()));
     shaders.push(("water, enhanced".into(), crate::enhance::full_source(&crate::water::enhanced_source(), false)));
     shaders.push(("floodlights' bake".into(), crate::flood::hills_source()));
+    shaders.push(("Course Builder".into(), crate::builder::view::SHADER.into()));
     for (name, source) in &shaders {
         let (module, info) = module(name, source);
         vulkan(name, &module, &info);

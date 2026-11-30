@@ -5114,6 +5114,8 @@ struct App {
     keys: HashSet<KeyCode>,
     /// The next race is the builder's Watch AI: the computer rides.
     watch_lap: bool,
+    /// Riding from the builder's Watch AI: its keys show on the screen.
+    builder_watch: bool,
     /// The steering and lean keys as the game's key axes.
     steer_keys: input::KeyAxis,
     lean_keys: input::KeyAxis,
@@ -5453,6 +5455,7 @@ impl App {
             state: None,
             keys: HashSet::new(),
             watch_lap: false,
+            builder_watch: false,
             steer_keys: input::KeyAxis::default(),
             lean_keys: input::KeyAxis::default(),
             stick: Controls::default(),
@@ -6358,6 +6361,7 @@ impl App {
             }
             builder::Ask::Ride { env, mode, name, watch } => {
                 self.watch_lap = watch;
+                self.builder_watch = watch;
                 use frontend::EventKind;
                 let event = match mode {
                     mm2_course::Mode::Supercross => EventKind::Supercross,
@@ -7853,7 +7857,10 @@ impl App {
                         }
                     }
                     None if race.podium.is_some() => {}
-                    None => hud.draw(ui, &mut gfx, race, self.frame),
+                    None => {
+                        hud.builder_keys = self.builder_watch && self.builder.is_some() && !self.photo;
+                        hud.draw(ui, &mut gfx, race, self.frame)
+                    }
                 }
                 // The developer overlay, over the HUD so it can be read.
                 if self.dev.page().is_some() && !self.photo && !clean && tweaks::more().cut_content {

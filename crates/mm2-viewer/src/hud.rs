@@ -295,6 +295,8 @@ pub struct Hud {
     /// falling; and whether it has shown this race (0x50a750).
     final_lap: Option<f32>,
     final_lap_shown: bool,
+    /// The Course Builder's Watch AI ride: its keys listed on the screen.
+    pub builder_keys: bool,
 }
 
 impl Default for Hud {
@@ -310,6 +312,7 @@ impl Default for Hud {
             message: None,
             told: false,
             final_lap: None,
+            builder_keys: false,
             final_lap_shown: false,
             label_shade: 0,
         }
@@ -370,6 +373,9 @@ impl Hud {
             self.draw_lap_gap(ui, gfx, race);
         }
         self.draw_get_up(ui, gfx, race);
+        if self.builder_keys {
+            draw_builder_keys(ui, gfx, race.autopilot);
+        }
         // The finish (`0x497740`): "You finished 2nd", or the
         // congratulations for a win.
         if me.finished.is_some() && !self.told {
@@ -905,6 +911,38 @@ impl Hud {
                 [MESSAGE[0] + dx, y + dx, w, h],
                 colour,
             );
+        }
+    }
+}
+
+/// The Course Builder's Watch AI ride: what the keys do, in a box at the
+/// bottom left, over the messages' line.
+fn draw_builder_keys(ui: &mut Ui, gfx: &mut Gfx, computer: bool) {
+    let rows: [(&str, &str); 6] = [
+        ("", if computer { "The computer is riding your track" } else { "You're riding your track" }),
+        ("P", if computer { "Take over the bike" } else { "Let the computer ride again" }),
+        ("C", "Change the view"),
+        ("F1", "Helmet Cam"),
+        ("F", "Photo mode"),
+        ("Esc", "Back to the builder"),
+    ];
+    const ROW: f32 = 13.0;
+    let (x, w) = (10.0, 190.0);
+    let h = rows.len() as f32 * ROW + 8.0;
+    let y = 456.0 - h;
+    ui.fill(gfx, [x, y, w, h], [0.0, 0.0, 0.0, 0.45]);
+    for (i, (key, what)) in rows.iter().enumerate() {
+        let ty = y + 4.0 + i as f32 * ROW;
+        let head = key.is_empty();
+        for (text, tx, colour) in [(*key, x + 6.0, [0.64, 0.76, 0.29, 1.0]), (*what, if head { x + 6.0 } else { x + 36.0 }, [1.0, 1.0, 1.0, if head { 1.0 } else { 0.9 }])] {
+            if text.is_empty() {
+                continue;
+            }
+            let Some(t) = ui.cell_text(gfx, text, TEXT, head || !key.is_empty() && text == *key) else {
+                continue;
+            };
+            let (tw, th) = gfx.sprites.size(t);
+            gfx.sprites.quad(t, [0.0, 0.0, 1.0, 1.0], [tx, ty, tw as f32, th as f32], colour);
         }
     }
 }
