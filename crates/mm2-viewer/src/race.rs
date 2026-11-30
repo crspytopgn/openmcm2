@@ -1204,6 +1204,63 @@ fn spaced_lanes(mut lanes: Vec<f32>) -> Vec<f32> {
     lanes
 }
 
+/// A track's Practice spawn markers (the extra), kept as they change.
+#[derive(Debug, Clone, Default)]
+pub struct Spawns {
+    /// The track's name they're kept under.
+    pub key: String,
+    pub list: Vec<mm2_settings::spawns::Spawn>,
+    /// The ground's height under each, for drawing them.
+    pub heights: Vec<f32>,
+    /// The marker J went to last.
+    next: usize,
+}
+
+impl Spawns {
+    /// Where a track's markers are kept: beside the launcher's settings,
+    /// or in a browser, the page's saves.
+    fn file(key: &str) -> std::path::PathBuf {
+        if cfg!(target_arch = "wasm32") {
+            std::path::Path::new("/user/Spawns").join(format!("{key}.txt"))
+        } else {
+            mm2_settings::spawns::path(key)
+        }
+    }
+
+    /// The track's kept markers.
+    pub fn load(track: &std::path::Path, height: impl Fn(f32, f32) -> f32) -> Spawns {
+        let key = mm2_settings::spawns::track_key(track);
+        let list: Vec<_> = crate::fs::read_to_string(Self::file(&key)).map(|t| mm2_settings::spawns::parse(&t)).unwrap_or_default();
+        let heights = list.iter().map(|m| height(m.x, m.z)).collect();
+        let next = list.len().saturating_sub(1);
+        Spawns { key, list, heights, next }
+    }
+
+    fn save(&self) {
+        let f = Self::file(&self.key);
+        let saved = match f.parent() {
+            Some(dir) if !self.key.is_empty() => {
+                crate::fs::create_dir_all(dir).and_then(|_| crate::fs::write(&f, mm2_settings::spawns::text(&self.list)))
+            }
+            _ => Ok(()),
+        };
+        if let Err(e) = saved {
+            eprintln!("spawn markers: {e}");
+        }
+    }
+}
+
+/// How far a marker is from `at`, along the ground.
+trait Distance {
+    fn distance(&self, at: Vec3) -> f32;
+}
+
+impl Distance for mm2_settings::spawns::Spawn {
+    fn distance(&self, at: Vec3) -> f32 {
+        (self.x - at.x).hypot(self.z - at.z)
+    }
+}
+
 /// One bike in the race.
 #[derive(Debug, Clone)]
 pub struct Racer {
@@ -2195,6 +2252,11 @@ pub struct Race {
     pub empty: Vec<bool>,
     /// Practice or a ghost race: no flag girl or 30-second man.
     pub practice: bool,
+    /// Practice spawn markers (an extra): this track's, when on.
+    pub spawns: Option<Spawns>,
+    /// The player was put on a spawn marker this session: no lap of it
+    /// goes on the leaderboards or the track records.
+    pub jumped: bool,
     /// The player stands on the podium as the sponsor's mascot (the Pro
     /// Circuit's advertising deal, 0x45eea9).
     pub mascot: bool,
@@ -2360,6 +2422,8 @@ impl Race {
             ghost: None,
             empty: Vec::new(),
             practice: false,
+            spawns: None,
+            jumped: false,
             mascot: false,
             flag_girl: Default::default(),
             podium: None,
@@ -2417,6 +2481,71 @@ impl Race {
         } else if let Some((at, way)) = b.reset_to {
             b.reset(ground, at - way * 3.5, way);
         }
+    }
+
+    /// M in Practice with spawn markers on: a marker where the bike
+    /// stands, facing its way; past the most, the oldest goes. What to
+    /// say.
+    pub fn drop_spawn(&mut self) -> Option<String> {
+        let me = &self.racers[self.player].bike;
+        let (at, way) = (me.position(), me.forward());
+        let s = self.spawns.as_mut()?;
+        if s.list.len() >= mm2_settings::spawns::MOST {
+            s.list.remove(0);
+            s.heights.remove(0);
+        }
+        s.list.push(mm2_settings::spawns::Spawn { x: at.x, z: at.z, heading: way.x.atan2(way.z) });
+        s.heights.push(at.y);
+        s.next = s.list.len() - 1;
+        s.save();
+        Some(format!("Marker {} dropped", s.list.len()))
+    }
+
+    /// Shift+M: takes away the marker nearest the bike.
+    pub fn remove_spawn(&mut self) -> Option<String> {
+        let at = self.racers[self.player].bike.position();
+        let s = self.spawns.as_mut()?;
+        let (i, _) = s
+            .list
+            .iter()
+            .enumerate()
+            .min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)))?;
+        s.list.remove(i);
+        s.heights.remove(i);
+        s.next = s.list.len().saturating_sub(1);
+        s.save();
+        Some(format!("Marker {} taken away", i + 1))
+    }
+
+    /// 1 to 9 (`Some(n)`, from 0) or J (`None`, the next one): the bike
+    /// put on a spawn marker, at rest and facing its way. What to say.
+    pub fn go_to_spawn(&mut self, ground: &TrackGround, n: Option<usize>) -> Option<String> {
+        let s = self.spawns.as_mut()?;
+        if s.list.is_empty() {
+            return Some("No markers yet: M drops one".into());
+        }
+        let i = match n {
+            Some(i) if i < s.list.len() => i,
+            Some(_) => return None,
+            None => (s.next + 1) % s.list.len(),
+        };
+        s.next = i;
+        let m = s.list[i];
+        let (at, way) = (Vec3::new(m.x, 0.0, m.z), Vec3::new(m.heading.sin(), 0.0, m.heading.cos()));
+        let r = &mut self.racers[self.player];
+        let Bike::Player(b) = &mut r.bike else {
+            return None;
+        };
+        b.reset(ground, at, way);
+        r.probe = Vec3::ZERO;
+        if let Some(c) = &self.course {
+            r.target = c.nearest(at);
+            r.place = c.facing(at + way * 3.5, way).or(r.place);
+        }
+        r.off_course = 0.0;
+        self.jumped = true;
+        self.chase = self.chase.restart(at, way);
+        Some(format!("Marker {}", i + 1))
     }
 
     pub fn gate_down(&self) -> bool {

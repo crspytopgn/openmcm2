@@ -434,6 +434,25 @@ fn main() -> Result<(), BoxError> {
         };
         demo::note(&game);
         freepack::set_game(&game);
+        // The Bike & Rider page's bikes and outfits by name, one a line
+        // (`bike\t<name>`, `outfit\t<name>`), with no window: for the
+        // launcher's "Your own AI riders" list.
+        if args.iter().any(|a| a == "--list-rides") {
+            let roster = roster::Roster::load(&game);
+            let (_, outfits) = roster.shown();
+            for b in &roster.bikes {
+                if b.sizes.is_empty() {
+                    println!("bike\t{}", b.name);
+                }
+                for size in &b.sizes {
+                    println!("bike\t{}", size.name);
+                }
+            }
+            for o in outfits {
+                println!("outfit\t{o}");
+            }
+            return Ok(());
+        }
         // Trailer mode's shots checked with no window: a few pictures each.
         if let Some(dir) = flag("--trailer-stills") {
             let list = trailer::wanted(&args).unwrap_or_else(trailer::shots_path);
@@ -3493,6 +3512,54 @@ fn mm1_grid(track: &Path, riders: usize, rides: &mut Vec<Option<roster::Ride>>) 
     }
 }
 
+/// The "Your own AI riders" extra: the computer riders (the empty `rides`
+/// past the player's) ride the bikes and outfits the player lined up, in
+/// turn; a name the lists don't have (a bike from files this computer
+/// lacks) leaves the game's pick.
+fn own_ai_grid(roster: &roster::Roster, riders: usize, rides: &mut Vec<Option<roster::Ride>>) {
+    if !tweaks::more().own_ai_riders {
+        return;
+    }
+    let line_up = mm2_settings::ai_riders::load();
+    if line_up.is_empty() {
+        return;
+    }
+    let mut roster = roster.clone();
+    let (_, outfit_names) = roster.shown();
+    rides.resize(rides.len().max(riders), None);
+    for (i, ride) in rides.iter_mut().enumerate().skip(1) {
+        if ride.is_some() {
+            continue;
+        }
+        let want = &line_up[(i - 1) % line_up.len()];
+        let bike = roster.find_bike(&want.bike).map(|b| roster.bikes[b].clone());
+        let outfit = outfit_names
+            .iter()
+            .position(|n| *n == want.outfit)
+            .or_else(|| roster.outfits.iter().position(|o| o.name == want.outfit))
+            .map(|o| roster.outfits[o].file.clone());
+        let plate = if want.plate > 0 { want.plate } else { plate_number(i) };
+        // A bike alone keeps the game's outfit for that place, and an
+        // outfit alone rides the game's bike there.
+        let (bike, outfit) = match (bike, outfit) {
+            (None, None) => continue,
+            (b, o) => (
+                b.or_else(|| grid_bike(&roster, i)),
+                o.or_else(|| roster.outfits.get((i + 1) % roster.outfits.len().max(1)).map(|o| o.file.clone())),
+            ),
+        };
+        if let (Some(bike), Some(outfit)) = (bike, outfit) {
+            *ride = Some(roster::Ride { bike, outfit, plate });
+        }
+    }
+}
+
+/// The bike the game's grid puts at place `i`, from the lists.
+fn grid_bike(roster: &roster::Roster, i: usize) -> Option<roster::BikeChoice> {
+    let model = GRID[i % GRID.len()].0;
+    roster.bikes.iter().find(|b| b.model.eq_ignore_ascii_case(model)).cloned()
+}
+
 /// Each racer's place on the next start grid, from 0, when not their
 /// own (a series' grid by points); taken by `start_grid`.
 static GRID_ORDER: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
@@ -5784,6 +5851,11 @@ impl App {
         // second game's grid). Not in network races (the other players
         // may not have them) or ghost races (the ghost is the player's).
         if setup.net.is_none() && setup.mode != frontend::GHOST {
+            // The player's own line-up of computer riders first (an
+            // extra), where the event hasn't picked theirs.
+            if let Some(f) = &self.front {
+                own_ai_grid(f.roster(), setup.opponents as usize + 1, &mut setup.rides);
+            }
             mm1_grid(&setup.track, setup.opponents as usize + 1, &mut setup.rides);
         }
         let (path, course, riders) = (
@@ -5927,6 +5999,12 @@ impl App {
                 }
                 if let Some(r) = &mut self.race {
                     r.practice = practice;
+                    // Practice spawn markers (an extra), the track's kept
+                    // ones; not in a network session.
+                    if practice && setup.net.is_none() && tweaks::more().spawn_markers {
+                        let terrain = self.track.as_ref().map(|t| &t.terrain);
+                        r.spawns = Some(race::Spawns::load(&setup.track, |x, z| terrain.map_or(0.0, |t| ride::ground(t, x, z))));
+                    }
                     // Practice and ghost races have no countdown (race
                     // +0x15c stays 0, 0x421f90).
                     if practice {
@@ -6150,7 +6228,9 @@ impl App {
         self.remote.clear();
         // The player's best lap (stunt) and whole race go in the track's
         // records.
-        if let (Some(entry), Some(race), Some((ui, _)), Some(f)) = (self.records.take(), &self.race, &self.hud, &self.front) {
+        // Not after a Practice spawn marker put the bike somewhere new.
+        let jumped = self.race.as_ref().is_some_and(|r| r.jumped);
+        if let (Some(entry), Some(race), Some((ui, _)), Some(f), false) = (self.records.take(), &self.race, &self.hud, &self.front, jumped) {
             let me = &race.racers[race.player];
             let result = if race.stunt_event {
                 screens::records::Outcome {
@@ -6172,7 +6252,7 @@ impl App {
         // (the first starts from the gate), and in Nationals and
         // Supercross not with much of it off the course. Baja and Enduro
         // are ridden between checkpoints, away from the course's line.
-        if let (Some((board, title)), Some(race), Some((ui, _)), Some(f)) = (self.lap_board.take(), &self.race, &self.hud, &self.front) {
+        if let (Some((board, title)), Some(race), Some((ui, _)), Some(f), false) = (self.lap_board.take(), &self.race, &self.hud, &self.front, jumped) {
             let me = &race.racers[race.player];
             let kept_on = mm2_settings::laps::keeps_on_course(board.event);
             let rider = rider_name(race, ui, race.player);
@@ -6924,6 +7004,44 @@ impl App {
         if let Some((_, hud)) = &mut self.hud {
             hud.say("Back on the bike.");
         }
+    }
+
+    /// Practice spawn markers' keys (an extra): M drops one where the
+    /// bike stands, Shift+M takes the nearest away, 1 to 9 puts the bike
+    /// on that one and J on the next. Whether the key was one of them.
+    fn spawn_key(&mut self, code: KeyCode) -> bool {
+        if !self.follow || self.replay.is_some() || self.ctrl() || self.race.as_ref().is_none_or(|r| r.spawns.is_none()) {
+            return false;
+        }
+        let shift = self.keys.contains(&KeyCode::ShiftLeft) || self.keys.contains(&KeyCode::ShiftRight);
+        let go = match code {
+            KeyCode::KeyJ => Some(None),
+            KeyCode::Digit1
+            | KeyCode::Digit2
+            | KeyCode::Digit3
+            | KeyCode::Digit4
+            | KeyCode::Digit5
+            | KeyCode::Digit6
+            | KeyCode::Digit7
+            | KeyCode::Digit8
+            | KeyCode::Digit9 => Some(Some(code as usize - KeyCode::Digit1 as usize)),
+            KeyCode::KeyM => None,
+            _ => return false,
+        };
+        if go.is_some() {
+            // Off a vehicle of the scenery first, as R does.
+            self.leave_vehicle(false);
+        }
+        let said = match (&mut self.race, &self.track, go) {
+            (Some(r), _, None) if shift => r.remove_spawn(),
+            (Some(r), _, None) => r.drop_spawn(),
+            (Some(r), Some(t), Some(n)) => r.go_to_spawn(&t.ground(), n),
+            _ => None,
+        };
+        if let (Some(text), Some((_, hud))) = (said, &mut self.hud) {
+            hud.say(&text);
+        }
+        true
     }
 
     fn get_back_on(&mut self) {
@@ -8377,6 +8495,9 @@ impl ApplicationHandler for App {
                             return;
                         }
                         if self.replay.is_some() && self.editor_key(code) {
+                            return;
+                        }
+                        if self.spawn_key(code) {
                             return;
                         }
                         match code {

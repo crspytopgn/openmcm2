@@ -2545,6 +2545,9 @@ dependencies = [
 [[package]]
 name = "mm2-settings"
 version = "0.6.1"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "mm2-tools"

@@ -135,6 +135,10 @@ const MESSAGE_TIME: f32 = 3.25;
 const FINAL_LAP_TEXT: f32 = 28.0;
 const FINAL_LAP_Y: f32 = 128.0;
 const FINAL_LAP_DROP: f32 = 3.0;
+/// How tall a Practice spawn marker's post stands, ft.
+const SPAWN_POST: f32 = 9.0;
+/// A marker nearer the bike than this isn't drawn, ft.
+const SPAWN_NEAR: f32 = 15.0;
 /// The riders' labels' text height.
 const LABEL_TEXT: f32 = 14.0;
 /// A label hangs this far over its rider's head (0x55d9fc), and fades in
@@ -365,6 +369,7 @@ impl Hud {
     pub fn draw(&mut self, ui: &mut Ui, gfx: &mut Gfx, race: &Race, dt: f32) {
         let me = &race.racers[race.player];
         self.draw_labels(ui, gfx, race, dt);
+        self.draw_spawns(ui, gfx, race);
         if self.show.gauges {
             self.draw_gauges(ui, gfx, race, dt);
         }
@@ -442,6 +447,46 @@ impl Hud {
             }
             gfx.sprites.in_view = false;
         }
+    }
+
+    /// Practice spawn markers (an extra): each a post standing where it
+    /// was dropped, its number on top, while in view.
+    fn draw_spawns(&self, ui: &mut Ui, gfx: &mut Gfx, race: &Race) {
+        let Some(s) = &race.spawns else { return };
+        let screen = |p: Vec3| {
+            let clip = self.view_proj * crate::renderer::from_game(p).extend(1.0);
+            let (x, y) = (clip.x / clip.w, clip.y / clip.w);
+            (clip.w >= 1.0 && x.abs() <= 1.2 && y.abs() <= 1.2 && clip.z <= clip.w).then(|| [(x + 1.0) * 320.0, (1.0 - y) * 240.0])
+        };
+        const LIME: [f32; 4] = [0.72, 0.85, 0.30, 0.9];
+        gfx.sprites.in_view = true;
+        // The one the bike stands on would cut through the rider.
+        let me = race.racers[race.player].bike.position();
+        for (i, (m, &y)) in s.list.iter().zip(&s.heights).enumerate() {
+            let foot = Vec3::new(m.x, y, m.z);
+            if (foot - me).length() < SPAWN_NEAR {
+                continue;
+            }
+            let (Some(a), Some(b)) = (screen(foot), screen(foot + Vec3::Y * SPAWN_POST)) else {
+                continue;
+            };
+            ui.line(gfx, a, b, 1.5, LIME);
+            // Which way it faces: a short tick off the top.
+            let way = Vec3::new(m.heading.sin(), 0.0, m.heading.cos());
+            if let Some(c) = screen(foot + Vec3::Y * SPAWN_POST + way * 3.0) {
+                ui.line(gfx, b, c, 1.5, LIME);
+            }
+            let Some(t) = ui.cell_text(gfx, &(i + 1).to_string(), LABEL_TEXT, true) else {
+                continue;
+            };
+            let (w, h) = gfx.sprites.size(t);
+            let (w, h) = (w as f32, h as f32);
+            let (sx, sy) = ((b[0] - w / 2.0).trunc(), (b[1] - h - 2.0).trunc());
+            for (d, colour) in [(1.0, [0.0, 0.0, 0.0, 1.0]), (0.0, LIME)] {
+                gfx.sprites.quad(t, [0.0, 0.0, 1.0, 1.0], [sx + d, sy + d, w, h], colour);
+            }
+        }
+        gfx.sprites.in_view = false;
     }
 
     fn draw_gauges(&mut self, ui: &mut Ui, gfx: &mut Gfx, race: &Race, dt: f32) {
