@@ -703,7 +703,10 @@ fn seconds(s: &Sound) -> f32 {
 /// of a ride up through the gears, looped while the throttle is held,
 /// starting at one of seven gear changes picked at random; let go, it
 /// stops and `decel.wav` plays once, with `idle.wav` looping in once
-/// the decel is past 4.04 s. The other riders loop `idleo.wav` below
+/// the decel is past 4.04 s. In the air (both wheels off, +0x4bc) the
+/// recording stops even with the throttle held and the decel plays on
+/// instead; touching down on the gas rewinds the decel and the recording
+/// starts again at a random gear change (0x426f28, 0x427076). The other riders loop `idleo.wav` below
 /// 5 ft/s and `maxother.wav` above. The trial version has neither of
 /// those two, so there the other riders' engines are silent, as in it.
 #[derive(Clone)]
@@ -1049,6 +1052,7 @@ impl RaceSounds {
     /// One MM1 bike's engine for this frame (see [`Mm1Engine`]).
     #[allow(clippy::too_many_arguments)]
     fn mm1_step(&mut self, audio: &Audio, m: &Mm1Engine, e: &mut Engine, mine: bool, heard: bool, gas: bool, (at, velocity, crashed): (Vec3, Vec3, bool), l: &Listener, dt: f32) {
+        let airborne = e.airborne;
         if let Some(v) = e.voice.take() {
             audio.stop(v);
         }
@@ -1071,22 +1075,31 @@ impl RaceSounds {
             }
         };
         if mine {
+            // The decel plays on from where it is; a new one from the top.
+            let decel = |v: &mut Mm1Voices| {
+                if v.decel.is_none() && !crashed {
+                    v.decel = Some(audio.play_from(&m.decel, 0.0, 0.0, false));
+                    v.decel_clock = 0.0;
+                }
+            };
             if gas {
-                stop(&mut v.decel);
                 stop(&mut v.idle);
-                if v.main.is_none() {
-                    let at = mm1_seconds(MM1_STARTS[self.random(MM1_STARTS.len())], &m.bike);
-                    v.main = Some(audio.play_from(&m.bike, at, 0.0, true));
+                if airborne {
+                    stop(&mut v.main);
+                    decel(v);
+                } else {
+                    stop(&mut v.decel);
+                    if v.main.is_none() {
+                        let at = mm1_seconds(MM1_STARTS[self.random(MM1_STARTS.len())], &m.bike);
+                        v.main = Some(audio.play_from(&m.bike, at, 0.0, true));
+                    }
                 }
                 v.on = true;
+                v.decel_clock += dt;
             } else {
                 if v.on {
                     stop(&mut v.main);
-                    stop(&mut v.decel);
-                    if !crashed {
-                        v.decel = Some(audio.play_from(&m.decel, 0.0, 0.0, false));
-                    }
-                    v.decel_clock = 0.0;
+                    decel(v);
                     v.on = false;
                 }
                 stop(&mut v.main);
