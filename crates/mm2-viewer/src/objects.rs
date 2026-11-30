@@ -826,27 +826,11 @@ impl ObjectMesh {
                 }
             }
             // The first game's bike and rider ride its own motions where it
-            // has them, the second game's (or the pack's) for the rest.
-            if let Some(("Bike.mcf" | "Rider.mcf", shape)) = crate::freepack::animated(&a.model) {
+            // has them, the second game's (or the pack's) fitted to its
+            // model for the rest (crate::mm1_rides::fit).
+            if let Some((template, shape)) = crate::freepack::animated(&a.model) {
                 if crate::mm1_rides::is_shape(&shape) {
-                    for m in crate::mm1_rides::motions(
-                        shape.eq_ignore_ascii_case(crate::mm1_rides::RIDER),
-                    ) {
-                        match motions.iter_mut().find(|o| o.0.eq_ignore_ascii_case(&m.0)) {
-                            Some(o) => *o = m,
-                            None => motions.push(m),
-                        }
-                    }
-                }
-            }
-            if let Some(("UIRider.mcf", shape)) = crate::freepack::animated(&a.model) {
-                if crate::mm1_rides::is_shape(&shape) {
-                    for m in crate::mm1_rides::menu_motions() {
-                        match motions.iter_mut().find(|o| o.0.eq_ignore_ascii_case(&m.0)) {
-                            Some(o) => *o = m,
-                            None => motions.push(m),
-                        }
-                    }
+                    motions = crate::mm1_rides::fit(motions, template, &model);
                 }
             }
             if motions.is_empty() {
