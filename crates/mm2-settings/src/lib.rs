@@ -589,6 +589,14 @@ pub struct More {
     /// tracks for it: its outdoor tracks are listed with the Nationals
     /// (`--mm1-folder=`). Empty, the first game's tracks aren't used.
     pub mm1_folder: String,
+    /// The computer riders ride the bikes and outfits the player lined up
+    /// (`ai-riders.txt` beside the saves, [`ai_riders`]) in single races
+    /// (`--own-ai-riders`).
+    pub own_ai_riders: bool,
+    /// Practice spawn markers: in Practice, M drops a marker where the
+    /// bike stands and 1 to 9 (or J for the next) puts the bike back on
+    /// one, kept for each track ([`spawns`]; `--spawn-markers`).
+    pub spawn_markers: bool,
 }
 
 /// Gyro steering's widest full-lock tilt, degrees.
@@ -636,6 +644,8 @@ impl Default for More {
             physics: physics::Setup::ORIGINAL,
             intro_video: String::new(),
             mm1_folder: String::new(),
+            own_ai_riders: false,
+            spawn_markers: false,
         }
     }
 }
@@ -691,6 +701,8 @@ impl More {
             "physics" => self.physics = physics::Setup::from_text(v.trim()),
             "intro_video" => self.intro_video = v.trim().to_string(),
             "mm1_folder" => self.mm1_folder = v.trim().to_string(),
+            "own_ai_riders" => self.own_ai_riders = yes,
+            "spawn_markers" => self.spawn_markers = yes,
             _ => return false,
         }
         true
@@ -699,7 +711,7 @@ impl More {
     fn text(&self) -> String {
         let b = |v: bool| if v { "1" } else { "0" };
         format!(
-            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nphysics_studio={}\nphysics={}\nintro_video={}\nmm1_folder={}\n",
+            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nphysics_studio={}\nphysics={}\nintro_video={}\nmm1_folder={}\nown_ai_riders={}\nspawn_markers={}\n",
             b(self.own_skins),
             b(self.all_gear),
             b(self.track_filter),
@@ -733,6 +745,8 @@ impl More {
             self.physics.text(),
             self.intro_video,
             self.mm1_folder,
+            b(self.own_ai_riders),
+            b(self.spawn_markers),
         )
     }
 
@@ -762,6 +776,8 @@ impl More {
             (self.cut_content, "--cut-content"),
             (self.demo_tracks, "--demo-tracks"),
             (self.free_tracks, "--free-tracks"),
+            (self.own_ai_riders, "--own-ai-riders"),
+            (self.spawn_markers, "--spawn-markers"),
         ] {
             if on {
                 a.push(flag.to_string());
@@ -835,6 +851,8 @@ impl More {
             cut_content: has("--cut-content"),
             demo_tracks: has("--demo-tracks"),
             free_tracks: has("--free-tracks"),
+            own_ai_riders: has("--own-ai-riders"),
+            spawn_markers: has("--spawn-markers"),
             physics_studio: value("--physics").is_some_and(|v| !physics::Setup::from_text(v).is_original()),
             physics: value("--physics").map_or(physics::Setup::ORIGINAL, physics::Setup::from_text),
             ..d.clone()
@@ -1361,6 +1379,10 @@ pub mod playtime;
 pub mod races;
 pub mod release;
 pub mod shared;
+// Share codes for the settings, the computer riders and spawn markers.
+pub mod ai_riders;
+pub mod sets;
+pub mod spawns;
 
 #[cfg(test)]
 mod tests {
@@ -1582,6 +1604,8 @@ mod tests {
             physics: physics::PRESETS[2].setup,
             intro_video: "/videos/My intro (4K).mp4".into(),
             mm1_folder: "/games/Motocross Madness".into(),
+            own_ai_riders: true,
+            spawn_markers: true,
         };
         s.free_graphics = true;
         s.freepack = Some("/packs/free".into());

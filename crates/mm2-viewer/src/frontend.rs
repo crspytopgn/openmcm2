@@ -1275,6 +1275,11 @@ impl Frontend {
     /// In a series past its first race, each racer's place on the start
     /// grid, from 0: the most points first, ties as they stand
     /// (`0x45d5a0`).
+    /// The bikes and outfits on offer.
+    pub fn roster(&self) -> &Roster {
+        &self.roster
+    }
+
     pub fn series_grid(&self) -> Option<Vec<usize>> {
         let s = &self.series;
         if self.mode != SERIES || !s.on || s.run == 0 {

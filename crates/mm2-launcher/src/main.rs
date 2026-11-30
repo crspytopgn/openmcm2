@@ -8,6 +8,7 @@
 
 mod ai_bikes;
 mod boards;
+mod codes;
 mod demo;
 mod freepack;
 mod game;
@@ -200,6 +201,8 @@ struct Launcher {
     export_job: Option<Slot<PathBuf>>,
     /// The bikes and riders being sharpened (the upscaler fetched first).
     ai_job: Option<Arc<freepack::Progress>>,
+    /// The AI riders list and share codes.
+    codes: codes::Codes,
 }
 
 /// What a background job gives back, once it has.
@@ -632,6 +635,7 @@ impl Launcher {
             export_pick: None,
             export_job: None,
             ai_job: None,
+            codes: Default::default(),
             note: None,
             removing: None,
             exit_asked: false,
@@ -2162,6 +2166,7 @@ impl Launcher {
             slider(ui, "Air steering", "How much steering in the air bends your flight. 0% is the original game. Laps go on the leaderboards only at 0%.", &mut s.air_steer, 0..=mm2_settings::AIR_MOST, 10.0, "%");
             slider(ui, "Air braking", "How much braking in the air shortens your flight. 0% is the original game. Laps go on the leaderboards only at 0%.", &mut s.air_brake, 0..=mm2_settings::AIR_MOST, 10.0, "%");
             tile(ui, &mut s.clean_starts, "Cleaner starts", "The computer riders keep their order across the gate off the start, so fewer pile into each other.");
+            tile(ui, &mut s.more.spawn_markers, "Practice spawn markers", "In Practice, M drops a marker where you stand, 1 to 9 puts you back on that marker, J on the next one, and Shift+M takes away the nearest. Each track keeps its own, and you can share them below. A session you jump in sends no laps to the leaderboards. Off is the original game.");
             tile(ui, &mut s.one_lap, "One-lap races", "National and Supercross races can be 1 lap long (the original starts at 2). A 1-lap race sends no leaderboard lap, as laps count from lap 2.");
             look::note(ui, "Difficulty: in the game's Tweaks.", "The difficulty table is in the game: Options, Tweaks..., Difficulty... Most extras here are also in the game: Options, then Tweaks... at the bottom.");
         });
@@ -2209,6 +2214,8 @@ impl Launcher {
             slider(ui, "Riders on the gate", "Up to 30 riders in a single race. 0 is the original game's count.", &mut s.more.riders, 0..=mm2_settings::RIDERS_MOST, 1.0, "");
             look::note(ui, "Track art: RES/ADDONS.", "Extra art for added tracks goes in the game's RES/ADDONS folder; it never replaces the game's own.");
         });
+        self.ai_riders_card(ui);
+        self.codes_card(ui);
         self.builder_card(ui);
         self.leaderboard_card(ui);
         self.network_card(ui);
