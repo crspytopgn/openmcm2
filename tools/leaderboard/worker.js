@@ -18,6 +18,8 @@
 //                (a room's address is its WebSocket address)
 //   GET  /room/<name>   a WebSocket into one of the always-open free roam
 //                rooms (ROOMS): the game's own messages, as a host's
+//   (A lap sent to /laps waits, off its board, until its tape comes to
+//   /ghost and fits it: see tape.js. Laps with no tape never go on.)
 //   POST /ghost   a best lap's ghost (the online ghosts extra): the lap's
 //                line as POST /laps takes it, then the lap's tape (.gho) in
 //                base64. Kept if it is that rider's lap on its board and the
@@ -26,6 +28,10 @@
 //   GET  /ghosts   the ghosts kept, one per track and course:
 //                track<TAB>event<TAB>course<TAB>class<TAB>rider<TAB>ms<TAB>name
 //   GET  /ghost?track=&event=&course=   that ghost's tape, in base64
+//   GET  /community   the site's community page, as JSON: new best laps
+//                this week, the latest ones, the most records, the closest
+//                boards, players and who is riding now
+//   GET  /refused   the last laps whose tapes didn't fit, and why
 //   POST /shared?voter=   a Course Builder track to share (its .course
 //                JSON); answers ok<TAB>id<TAB>key (the key changes or
 //                removes it later). With &id=&key=, a new version of it
@@ -48,11 +54,19 @@
 import { connect } from "cloudflare:sockets";
 import { DurableObject } from "cloudflare:workers";
 import { mask } from "./clean.js";
+import { checkTape, fromBase64 } from "./tape.js";
 
 const KEEP = 100;
 const MOST_LINES = 200;
 const SHORTEST = 5000;
 const LONGEST = 60 * 60 * 1000;
+// A lap waits this long for its tape (the game sends it after the laps,
+// at the latest after the next race), with this many of a rider's times
+// on one board waiting at once.
+const WAIT_DAYS = 7;
+const WAITING = 6;
+const REFUSED_KEPT = 50;
+const NEWS_KEPT = 1000;
 
 function clean(s) {
   return String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 24).trim();
@@ -134,7 +148,7 @@ async function addLaps(request, env) {
     const title = mask((f[6] ?? "").replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 40).trim());
     if (title) titles.set(key, title);
   }
-  if (byBoard.size) await allRaces(env).saveLaps([...byBoard], [...titles]);
+  if (byBoard.size) await allRaces(env).waitLaps([...byBoard], [...titles]);
   return text(`ok ${byBoard.size}\n`);
 }
 
@@ -147,19 +161,33 @@ const allRaces = (env) => env.RACES.get(env.RACES.idFromName("all"));
 // lost one's change. They are changed only in the Races object, one at a
 // time (Races.locked), from its own copy of each value (Races.json), and
 // KV gets the new value for the reads.
-async function putLaps(store, byBoard, titles) {
+// Each row is [rider, ms, when it was set] (rows from before 0.9.4 have
+// no time). `log` hears of each lap that went on: (key, rider, ms, place,
+// the rider's old time or null, the board's rows).
+async function putLaps(store, byBoard, titles, log = () => {}) {
   const named = new Map(titles);
+  const now = Date.now();
   for (const [key, laps] of byBoard) {
     const rows = (await store.get(key)) ?? [];
+    const better = [];
     for (const [rider, ms] of laps) {
       const i = rows.findIndex((r) => r[0].toLowerCase() === rider.toLowerCase());
-      if (i < 0) rows.push([rider, ms]);
-      else if (ms < rows[i][1]) rows[i] = [rider, ms];
+      if (i < 0) {
+        rows.push([rider, ms, now]);
+        better.push([rider, ms, null]);
+      } else if (ms < rows[i][1]) {
+        better.push([rider, ms, rows[i][1]]);
+        rows[i] = [rider, ms, now];
+      }
     }
     rows.sort((a, b) => a[1] - b[1]);
     const kept = rows.slice(0, KEEP);
     await store.put(key, kept);
-    await addToIndex(store, key, kept.length, named.get(key));
+    const title = await addToIndex(store, key, kept.length, named.get(key));
+    for (const [rider, ms, was] of better) {
+      const place = kept.findIndex((r) => r[0] === rider && r[1] === ms);
+      if (place >= 0) log(key, rider, ms, place, was, kept, title);
+    }
   }
 }
 
@@ -173,6 +201,7 @@ async function addToIndex(store, key, riders, title) {
   entry.classes[cls] = riders;
   if (title) entry.title = title;
   await store.put(at, index);
+  return entry.title;
 }
 
 // The online ghosts: one tape for each track and course ("g:" and the
@@ -199,14 +228,17 @@ async function addGhost(request, env) {
   if (!key || !at || !rider || !(ms >= SHORTEST && ms <= LONGEST)) return text("which lap?\n", 400);
   if (data.length < 64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return text("not a ghost\n", 400);
   const title = mask((f[6] ?? "").replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 40).trim());
-  return text(`${await allRaces(env).saveGhost(key, at, rider, ms, Number.parseInt(f[3], 10), title, data)}\n`);
+  // The lap goes on its board only if its tape fits it (tape.js).
+  const [track, event, course, cls] = key.slice(2).split("|");
+  const why = checkTape(fromBase64(data), { track, event, course, cls, ms });
+  return text(`${await allRaces(env).saveGhost(key, at, rider, ms, Number.parseInt(f[3], 10), title, data, why)}\n`);
 }
 
 async function putGhost(store, env, key, at, rider, ms, cls, title, data) {
-  // Only the rider's own lap on its board: the one POST /laps put there.
+  // Only the rider's own lap on its board (just put there, or before).
   const rows = (await store.get(key)) ?? [];
   const mine = rows.find((r) => r[0].toLowerCase() === rider.toLowerCase());
-  if (!mine || mine[1] > ms) return "wait";
+  if (!mine || mine[1] > ms) return "gone";
   if (mine[1] < ms) return "slower";
   const list = (await store.get("ghosts")) ?? {};
   const had = list[at.slice(2)];
@@ -230,6 +262,23 @@ async function ghost(url, env) {
   if (!at) return text("which ghost?\n", 400);
   const data = await env.LAPS.get(at);
   return data ? text(`${data}\n`) : text("no ghost\n", 404);
+}
+
+// The site's community page, made by the races object (browsers keep it
+// a minute).
+async function community(request, env) {
+  return new Response(JSON.stringify(await allRaces(env).community()), {
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "access-control-allow-origin": "*",
+      "cache-control": "public, max-age=60",
+    },
+  });
+}
+
+async function refused(env) {
+  const list = await allRaces(env).refused();
+  return text(list.map((r) => `${[new Date(r[0]).toISOString(), ...r.slice(1)].join("\t")}\n`).join(""));
 }
 
 async function board(url, env) {
@@ -439,12 +488,138 @@ export class Races extends DurableObject {
     return run;
   }
 
-  saveLaps(byBoard, titles) {
-    return this.locked(() => putLaps(this.store(), byBoard, titles));
+  // Laps sent, kept off their boards until their tapes come (saveGhost):
+  // "w:" and the board's key and the rider, a few of their times each,
+  // for WAIT_DAYS.
+  waitLaps(byBoard, titles) {
+    return this.locked(async () => {
+      const named = new Map(titles);
+      const now = Date.now();
+      for (const [key, laps] of byBoard) {
+        for (const [rider, ms] of laps) {
+          const at = `w:${key}|${rider.toLowerCase()}`;
+          const had = ((await this.ctx.storage.get(at)) ?? []).filter((w) => now - w.at < WAIT_DAYS * 86400 * 1000 && w.ms !== ms);
+          had.push({ rider, ms, title: named.get(key) ?? "", at: now });
+          await this.ctx.storage.put(at, had.slice(-WAITING));
+        }
+      }
+    });
   }
 
-  saveGhost(key, at, rider, ms, cls, title, data) {
-    return this.locked(() => putGhost(this.store(), this.env, key, at, rider, ms, cls, title, data));
+  // A lap's tape has come: `why` it doesn't fit, or null. A lap that fits
+  // goes on its board, then its ghost is kept if it's the fastest.
+  saveGhost(key, at, rider, ms, cls, title, data, why) {
+    return this.locked(async () => {
+      const wait = `w:${key}|${rider.toLowerCase()}`;
+      const waiting = (await this.ctx.storage.get(wait)) ?? [];
+      const lap = waiting.find((w) => w.ms === ms);
+      if (lap) {
+        const left = waiting.filter((w) => w !== lap);
+        if (left.length) await this.ctx.storage.put(wait, left);
+        else await this.ctx.storage.delete(wait);
+      }
+      if (why) {
+        if (lap) await this.refuse(key, lap.rider, ms, why);
+        return `bad ${why}`;
+      }
+      const store = this.store();
+      if (lap) {
+        const named = lap.title || title;
+        await putLaps(store, [[key, [[lap.rider, ms]]]], named ? [[key, named]] : [], (...a) => this.heard(...a));
+      }
+      return putGhost(store, this.env, key, at, rider, ms, cls, title, data);
+    });
+  }
+
+  // The last refused laps, for GET /refused (to see if the checks are
+  // too strict).
+  async refuse(key, rider, ms, why) {
+    const list = (await this.ctx.storage.get("refused")) ?? [];
+    list.push([Date.now(), key.slice(2), rider, ms, why]);
+    await this.ctx.storage.put("refused", list.slice(-REFUSED_KEPT));
+  }
+
+  async refused() {
+    return (await this.ctx.storage.get("refused")) ?? [];
+  }
+
+  // A lap went on a board: the community page's news ("news", a week of
+  // them) and each board's top three ("tops").
+  async heard(key, rider, ms, place, was, rows, title) {
+    const now = Date.now();
+    const news = ((await this.ctx.storage.get("news")) ?? []).filter((n) => now - n[0] < 7 * 86400 * 1000);
+    news.push([now, key.slice(2), rider, ms, place, was]);
+    await this.ctx.storage.put("news", news.slice(-NEWS_KEPT));
+    const tops = (await this.ctx.storage.get("tops")) ?? (await this.seedTops());
+    tops[key.slice(2)] = { title: title ?? "", riders: rows.length, top: rows.slice(0, 3).map((r) => [r[0], r[1]]) };
+    await this.ctx.storage.put("tops", tops);
+  }
+
+  // What the community page shows (GET /community).
+  async community() {
+    let tops = await this.ctx.storage.get("tops");
+    if (!tops) tops = await this.seedTops();
+    const now = Date.now();
+    const news = ((await this.ctx.storage.get("news")) ?? []).filter((n) => now - n[0] < 7 * 86400 * 1000);
+    const board = (k) => {
+      const [track, event, course, cls] = k.split("|");
+      return { track, event: +event, course: +course, cls: +cls, title: tops[k]?.title || track };
+    };
+    const count = (list) => {
+      const n = new Map();
+      for (const r of list) n.set(r, (n.get(r) ?? 0) + 1);
+      return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10).map(([rider, n]) => ({ rider, n }));
+    };
+    const boards = Object.entries(tops);
+    const closest = boards
+      .filter(([, t]) => t.top.length >= 2)
+      .map(([k, t]) => ({ ...board(k), first: t.top[0][0], ms: t.top[0][1], second: t.top[1][0], gap: t.top[1][1] - t.top[0][1] }))
+      .sort((a, b) => a.gap - b.gap)
+      .slice(0, 8);
+    const busiest = boards
+      .map(([k, t]) => ({ ...board(k), riders: t.riders, first: t.top[0]?.[0] ?? "", ms: t.top[0]?.[1] ?? 0 }))
+      .sort((a, b) => b.riders - a.riders)
+      .slice(0, 8);
+    const playtime = (await this.store().get("playtime")) ?? {};
+    const rooms = this.rooms();
+    const open = this.sql.exec("SELECT COUNT(*) AS n, SUM(players) AS p FROM races WHERE open = 1 AND seen > ?", now - GONE).one();
+    return {
+      at: now,
+      players: playtime.players ?? 0,
+      hours: Math.round((playtime.total ?? 0) / 3600),
+      races: playtime.races ?? 0,
+      riding: { rooms: Object.values(rooms).reduce((a, b) => a + b, 0), races: open.n ?? 0, racers: open.p ?? 0 },
+      week: {
+        laps: news.length,
+        riders: new Set(news.map((n) => n[2].toLowerCase())).size,
+        records: news.filter((n) => n[4] === 0).length,
+      },
+      recent: news.slice(-15).reverse().map((n) => ({ at: n[0], ...board(n[1]), rider: n[2], ms: n[3], place: n[4] + 1, was: n[5] })),
+      hot: count(news.filter((n) => n[4] === 0).map((n) => n[2])),
+      kings: count(boards.filter(([, t]) => t.top.length).map(([, t]) => t.top[0][0])),
+      closest,
+      busiest,
+      boards: boards.length,
+    };
+  }
+
+  // The boards' top three, made once from KV (laps before 0.9.4).
+  async seedTops() {
+    const tops = {};
+    const store = this.store();
+    for (const event of [1, 2, 3, 5]) {
+      const index = (await store.get(`i:${event}`)) ?? {};
+      for (const [tc, entry] of Object.entries(index)) {
+        const [track, course] = tc.split("|");
+        for (const cls of Object.keys(entry.classes ?? {})) {
+          const k = `${track}|${event}|${course}|${cls}`;
+          const rows = (await store.get(`b:${k}`)) ?? [];
+          if (rows.length) tops[k] = { title: entry.title ?? "", riders: rows.length, top: rows.slice(0, 3).map((r) => [r[0], r[1]]) };
+        }
+      }
+    }
+    await this.ctx.storage.put("tops", tops);
+    return tops;
   }
 
   savePlaytime(adds) {
@@ -530,6 +705,8 @@ export default {
     if (request.method === "POST" && url.pathname === "/ghost") return (await allowed(request, env, "ghost")) ? addGhost(request, env) : slowDown();
     if (request.method === "GET" && url.pathname === "/ghosts") return ghosts(env);
     if (request.method === "GET" && url.pathname === "/ghost") return ghost(url, env);
+    if (request.method === "GET" && url.pathname === "/community") return community(request, env);
+    if (request.method === "GET" && url.pathname === "/refused") return refused(env);
     if (url.pathname === "/shared" || url.pathname.startsWith("/shared/")) return shared(request, url, env);
     if (request.method === "OPTIONS") return text("", 204);
     return text("OpenMCM2 lap leaderboards\n", url.pathname === "/" ? 200 : 404);
