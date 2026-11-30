@@ -148,6 +148,22 @@ impl HiRes {
         Some((w, rgba))
     }
 
+    /// The pack's image for `key` as it is: width, height and RGBA, top
+    /// row first.
+    pub fn raw(&self, key: &str) -> Option<(u32, u32, Vec<u8>)> {
+        let path = self.files.get(key)?;
+        match read_png(path) {
+            Ok(image) => {
+                self.used.fetch_add(1, Ordering::Relaxed);
+                Some(image)
+            }
+            Err(err) => {
+                eprintln!("{}: {err}; using the original", path.display());
+                None
+            }
+        }
+    }
+
     pub fn image(&self, key: &str, tex: &Texture) -> Option<Image> {
         let path = self.files.get(key)?;
         let loaded = read_png(path)

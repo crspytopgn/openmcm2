@@ -1076,7 +1076,8 @@ impl ObjectMesh {
                         let tex = texture::parse(e)
                             .map_err(|err| eprintln!("{name}: {err}"))
                             .ok()?;
-                        Some(hires::image(hires, &hires::model_key(archive, &name), &tex))
+                        let key = hires::model_key(archive, &name);
+                        Some(crate::ai_bikes::image(archive, &name, &key, &tex).unwrap_or_else(|| hires::image(hires, &key, &tex)))
                     }),
             };
             mesh.draws.push((start..mesh.indices.len() as u32, tex));

@@ -6,6 +6,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai_bikes;
 mod boards;
 mod demo;
 mod freepack;
@@ -195,6 +196,8 @@ struct Launcher {
     export_pick: Option<PathBuf>,
     /// That track being made: where it goes, once written.
     export_job: Option<Slot<PathBuf>>,
+    /// The bikes and riders being sharpened (the upscaler fetched first).
+    ai_job: Option<Arc<freepack::Progress>>,
 }
 
 /// What a background job gives back, once it has.
@@ -599,6 +602,11 @@ impl Launcher {
                 l.settings.game = None;
             }
         }
+        // The sharpened bikes and riders: any new or repainted skins since
+        // (quick when there are none), or what a stopped run left.
+        if l.settings.ai_bikes && l.settings.enhanced && l.settings.game.is_some() && ai_bikes::available() {
+            l.ai_job = Some(ai_bikes::start(&l.settings));
+        }
         l
     }
 
@@ -620,6 +628,7 @@ impl Launcher {
             bridge_to: String::new(),
             export_pick: None,
             export_job: None,
+            ai_job: None,
             note: None,
             removing: None,
             exit_asked: false,
@@ -2547,6 +2556,7 @@ impl Launcher {
         use look::{icon, Choice};
         look::page_title(ui, "Graphics", "F3 switches look while racing.");
         let s = &mut self.settings;
+        let ai_job = &mut self.ai_job;
         // The preset the settings are (another one, if changed to just
         // what it sets, which then stands for them).
         if let Some(q) = preset_of(s) {
@@ -2613,6 +2623,31 @@ impl Launcher {
                     }
                 }
             });
+            if ai_bikes::available() {
+                look::card(ui, icon::ICON_TWO_WHEELER, "Bikes and riders", |ui| {
+                    let width = ui.available_width();
+                    let was = s.ai_bikes;
+                    look::switch_row(ui, &mut s.ai_bikes, "AI sharpen (2x)", AI_BIKES_TEXT, width);
+                    let idle = ai_job.as_ref().is_none_or(|j| j.result.lock().unwrap().is_some());
+                    if s.ai_bikes && !was && s.game.is_some() && idle {
+                        *ai_job = Some(ai_bikes::start(s));
+                    }
+                    if !s.ai_bikes {
+                        return;
+                    }
+                    let (line, bad) = match ai_job.as_deref() {
+                        _ if s.game.is_none() => ("Needs your MM2 files or the demo.".to_string(), true),
+                        Some(j) => ai_bikes::status(j),
+                        None if settings::ai_bikes_dir().join("made.txt").is_file() => ("Ready.".to_string(), false),
+                        None => ("Made when the launcher next starts.".to_string(), false),
+                    };
+                    if !idle {
+                        ui.ctx().request_repaint_after(Duration::from_millis(250));
+                    }
+                    let text = if bad { egui::RichText::new(line).color(look::BAD) } else { look::weak(line) };
+                    ui.add(egui::Label::new(text).wrap());
+                });
+            }
             // Under Auto, changing what it picks means picking yourself.
             let before = (s.antialiasing.clone(), s.resolution.clone(), s.upgrades.clone());
             look::card(ui, icon::ICON_TUNE, "Advanced", |ui| {
@@ -3253,6 +3288,9 @@ fn look_switch(ui: &mut egui::Ui, s: &mut Settings) -> bool {
 /// What Enhanced is, for its hover.
 const ENHANCED_TEXT: &str = "The same game with modern light: per-pixel lighting, real shadows, haze, dust, 3D grass and more, kept subtle so it still looks like MM2. Auto fits the effects to your computer; the Graphics page has the quality and every effect. F3 flips back to the original look while racing to compare. The riding is the same.";
 
+/// What the AI bikes and riders switch does, for its hover.
+const AI_BIKES_TEXT: &str = "Sharpens the bike, suit and helmet paints to twice their size with Real-ESRGAN, an open-source AI upscaler. It runs once on your computer from your own game files (your own skins and MM1 bikes too) and keeps the result; nothing is uploaded or shared. The first time downloads the upscaler (45 MB) and needs a graphics card with Vulkan: about a minute on most. With Enhanced only; the number plates and Free Pack bikes stay as they are. Desktop only.";
+
 /// What Enhanced+ is, for its hover.
 const NEXT_GEN_TEXT: &str = "Enhanced turned up, bolder than plain Enhanced: sunlit air you can see shafts of light in, thick grass blowing in waves of wind, trees plainly moving, photo dirt sharp right up to your wheels, the real sky with clouds, bounce light, a soft glow round bright light, and glossier bikes. Heavy: for a strong graphics card. If frames come late it draws softer and sets effects aside, so a laptop gets what it can.";
 
@@ -3631,6 +3669,7 @@ mod shots {
         for (name, page, enhanced, height) in [
             ("play", Page::Play, true, 1300.0),
             ("graphics", Page::Graphics, true, 1000.0),
+            ("graphics_ai", Page::Graphics, true, 1000.0),
             ("graphics_advanced", Page::Graphics, true, 2300.0),
             ("graphics_nextgen", Page::Graphics, true, 900.0),
             ("graphics_original", Page::Graphics, false, 760.0),
@@ -3703,6 +3742,14 @@ mod shots {
             let mut l = Launcher::with(s, Err("built from source".into()));
             l.page = page;
             l.choosing = name == "play_change";
+            // The bikes and riders part-way through sharpening.
+            if name == "graphics_ai" {
+                l.settings.ai_bikes = true;
+                let p = freepack::Progress::default();
+                p.total.store(90, Ordering::Relaxed);
+                p.done.store(12, Ordering::Relaxed);
+                l.ai_job = Some(Arc::new(p));
+            }
             // Linux: the Add to Steam button, not yet pressed.
             l.steam = steam::State::NotAdded;
             // No listing fetched from the net.

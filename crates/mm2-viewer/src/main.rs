@@ -52,6 +52,7 @@
 // keeps stderr in last-run.log.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai_bikes;
 mod bench;
 mod curves;
 #[cfg(not(target_arch = "wasm32"))]
@@ -288,6 +289,17 @@ fn main() -> Result<(), BoxError> {
             std::thread::sleep(std::time::Duration::from_secs(3600));
         }
     }
+    // The bikes' and riders' paints sharpened once by an AI upscaler,
+    // with no window (`--ai-bikes-make <GAME> <upscaler> <models> <out>`;
+    // the launcher's switch).
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(i) = args.iter().position(|a| a == "--ai-bikes-make") {
+        let [Some(game), Some(exe), Some(models), Some(out)] = [1, 2, 3, 4].map(|k| args.get(i + k).map(PathBuf::from)) else {
+            return Err("usage: --ai-bikes-make <GAME folder> <upscaler> <models folder> <out folder>".into());
+        };
+        freepack::set_game(&game);
+        return ai_bikes::make(&game, &exe, &models, &out).map_err(Into::into);
+    }
     // A Course Builder track made for the original game, with no window
     // (`--export-original <track.course or .env> <out.env>`; the launcher's
     // Course Builder card).
@@ -339,6 +351,11 @@ fn main() -> Result<(), BoxError> {
         let list = arg.strip_prefix("--enhanced").unwrap().trim_start_matches('=');
         graphics::enable_list(list)?;
         eprintln!("enhanced graphics: {:?} (F3 switches to the original look)", graphics::enhanced().unwrap());
+    }
+    // The bikes' and riders' paints sharpened by AI on this computer
+    // (`--ai-bikes DIR`, made by `--ai-bikes-make`).
+    if let Some(dir) = flag("--ai-bikes") {
+        ai_bikes::set(Path::new(dir));
     }
     if let Some(dir) = flag("--hires") {
         let pack = HiRes::open(Path::new(dir)).map_err(|e| format!("{dir}: {e}"))?;
