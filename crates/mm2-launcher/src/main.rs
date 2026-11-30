@@ -3226,7 +3226,7 @@ fn look_switch(ui: &mut egui::Ui, s: &mut Settings) -> bool {
 const ENHANCED_TEXT: &str = "The same game with modern light: per-pixel lighting, real shadows, haze, dust, 3D grass and more, kept subtle so it still looks like MM2. Auto fits the effects to your computer; the Graphics page has the quality and every effect. F3 flips back to the original look while racing to compare. The riding is the same.";
 
 /// What Enhanced+ is, for its hover.
-const NEXT_GEN_TEXT: &str = "Enhanced turned up, bolder than plain Enhanced: sunlit air you can see shafts of light in, thick grass blowing in waves of wind, trees plainly moving, photo dirt sharp right up to your wheels, the real sky with clouds, bounce light, a soft glow round bright light, glossier bikes and trackside props. Heavy: for a strong graphics card. If frames come late it draws softer and sets effects aside, so a laptop gets what it can.";
+const NEXT_GEN_TEXT: &str = "Enhanced turned up, bolder than plain Enhanced: sunlit air you can see shafts of light in, thick grass blowing in waves of wind, trees plainly moving, photo dirt sharp right up to your wheels, the real sky with clouds, bounce light, a soft glow round bright light, and glossier bikes. Heavy: for a strong graphics card. If frames come late it draws softer and sets effects aside, so a laptop gets what it can.";
 
 /// Puts the effects, anti-aliasing and resolution to what preset `q` sets.
 fn set_preset(s: &mut Settings, q: Quality) {
@@ -3486,7 +3486,7 @@ fn preset_text(q: Quality) -> String {
         Quality::High => "every effect that's on unless changed",
         Quality::Ultra => "every effect but ray tracing",
         Quality::Max => "for the strongest graphics cards: Ultra's effects drawn finer, the scene supersampled (drawn with more pixels than the screen and shrunk to it) and the grass, smooth hills and shadows reaching further; the same light and colours as High",
-        Quality::NextGen => "Enhanced turned up, bolder than the rest: thicker sunlit air you can see shafts of light in, thick grass blowing in waves of wind, trees plainly moving, photo dirt sharp right up to your wheels, the real sky with clouds, bounce light, a soft glow round bright light, glossier bikes and trackside props, with ray tracing where your card can. Heavy: for a strong graphics card. If frames come late it draws softer and sets effects aside, so a laptop gets what it can",
+        Quality::NextGen => "Enhanced turned up, bolder than the rest: thicker sunlit air you can see shafts of light in, thick grass blowing in waves of wind, trees plainly moving, photo dirt sharp right up to your wheels, the real sky with clouds, bounce light, a soft glow round bright light, and glossier bikes, with ray tracing where your card can. Heavy: for a strong graphics card. If frames come late it draws softer and sets effects aside, so a laptop gets what it can",
     };
     let msaa = ANTIALIASING.iter().find(|a| a.0 == q.antialiasing()).map_or("", |a| a.1);
     // Past 1440p each pixel is small enough that 4x looks the same, for

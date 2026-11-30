@@ -133,8 +133,8 @@ pub enum Quality {
     Max,
     /// Enhanced turned up, bolder than the others: lit air with sun
     /// shafts, lusher grass blowing in the wind, firmer ground detail,
-    /// bounce light, the real sky, glossier bikes and trackside props,
-    /// with TAA and FSR. Holds the frame rate by setting effects aside.
+    /// bounce light, the real sky and glossier bikes, with TAA and FSR. Holds the frame rate by setting effects aside. The
+    /// trackside props and crowd stay off, as in every preset.
     NextGen,
 }
 
@@ -235,7 +235,7 @@ impl Quality {
             Quality::Max => &["supersample", "far"],
             // Ray tracing only where the card can (the shadow maps
             // elsewhere).
-            Quality::NextGen => &["raytracing", "far", "bounce", "bloom", "bikes", "scenery"],
+            Quality::NextGen => &["raytracing", "far", "bounce", "bloom", "bikes"],
             _ => &[],
         };
         if on.contains(&name) {
@@ -1026,6 +1026,10 @@ impl Settings {
                 // (and the tyre marks were too faint to see): both start
                 // on now.
                 "upgrade.grime" | "upgrade.ruts" if version < 6 => {}
+                // Before version 7 Enhanced+ turned the trackside props and
+                // crowd on, and its files kept that; they start off now
+                // with every look.
+                "upgrade.scenery" if version < 7 => {}
                 k => {
                     if let Some(i) = UPGRADES.iter().position(|u| k == format!("upgrade.{}", u.0)) {
                         s.upgrades[i] = yes(v);
@@ -1055,7 +1059,7 @@ impl Settings {
         let p = |o: &Option<PathBuf>| o.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
         let b = |v: bool| if v { "1" } else { "0" };
         let mut t = format!(
-            "version=6\ngame={}\nhires={}\nuse_hires={}\nenhanced={}\nauto_quality={}\nquality={}\nantialiasing={}\nresolution={}\ntime={}\nweather={}\ndetail={}\nfullscreen={}\nscreen={}x{}\nwindow={}x{}\nvsync={}\ncentred_display={}\nshow_fps={}\ndifficulty={}\nvibration={}\nvibration_strength={}\nsharp_display={}\nair_steer={}\nair_brake={}\nquick_get_up={}\nlap_gap={}\nsteady_camera={}\nfov={}\ncheck_updates={}\nupdate_notice={}\nclean_starts={}\none_lap={}\nkmh={}\nmute_in_background={}\nscreenshot_key={}\nopengl={}\nforgiving_landings={}\n",
+            "version=7\ngame={}\nhires={}\nuse_hires={}\nenhanced={}\nauto_quality={}\nquality={}\nantialiasing={}\nresolution={}\ntime={}\nweather={}\ndetail={}\nfullscreen={}\nscreen={}x{}\nwindow={}x{}\nvsync={}\ncentred_display={}\nshow_fps={}\ndifficulty={}\nvibration={}\nvibration_strength={}\nsharp_display={}\nair_steer={}\nair_brake={}\nquick_get_up={}\nlap_gap={}\nsteady_camera={}\nfov={}\ncheck_updates={}\nupdate_notice={}\nclean_starts={}\none_lap={}\nkmh={}\nmute_in_background={}\nscreenshot_key={}\nopengl={}\nforgiving_landings={}\n",
             p(&self.game),
             p(&self.hires),
             b(self.use_hires),
@@ -1568,6 +1572,12 @@ mod tests {
         assert!(Settings::default().upgrades[grime]);
         assert!(Settings::parse("version=5\nupgrade.grime=0\n").upgrades[grime]);
         assert!(!Settings::parse("version=6\nupgrade.grime=0\n").upgrades[grime]);
+        // The crowd and props start off, with every look, even where an
+        // Enhanced+ file kept them on.
+        let scenery = UPGRADES.iter().position(|u| u.0 == "scenery").unwrap();
+        assert!(Quality::ALL.iter().all(|q| !q.has("scenery")));
+        assert!(!Settings::parse("version=6\nquality=nextgen\nupgrade.scenery=1\n").upgrades[scenery]);
+        assert!(Settings::parse("version=7\nupgrade.scenery=1\n").upgrades[scenery]);
         let none = More { leaderboard_url: String::new(), ..More::default() };
         assert_eq!(More::from_args(&none.args()).leaderboard_url, "");
         let kept = Settings { more: none.clone(), ..Settings::default() };

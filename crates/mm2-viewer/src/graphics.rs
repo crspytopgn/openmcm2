@@ -401,7 +401,8 @@ fn preset(e: &mut Enhanced, name: &str) -> Result<(), String> {
         // A modern game's look, for those who want it bolder than the
         // original: Max's finer drawing, with ray tracing where the card
         // can (the shadow maps elsewhere), bounce light, glossier bikes,
-        // the trackside props, a soft bloom and stronger sun shafts.
+        // a soft bloom and stronger sun shafts (the trackside props and
+        // crowd stay off: a matter of taste, left to the player).
         // Temporal anti-aliasing with FSR in place of MSAA, as modern
         // engines draw. It holds the frame rate by drawing softer and
         // setting effects aside when frames come late, so a weaker
@@ -420,7 +421,6 @@ fn preset(e: &mut Enhanced, name: &str) -> Result<(), String> {
             e.raytracing = true;
             e.bounce = true;
             e.bikes = true;
-            e.scenery = true;
             e.bloom = true;
             e.clouds = true;
             e.nextgen = true;
