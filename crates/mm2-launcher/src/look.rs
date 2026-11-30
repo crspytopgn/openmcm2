@@ -179,7 +179,9 @@ pub fn card<R>(ui: &mut Ui, i: MaterialIcon, title: &str, body: impl FnOnce(&mut
 pub fn page_title(ui: &mut Ui, title: &str, about: &str) {
     ui.add_space(6.0);
     ui.label(RichText::new(title.to_uppercase()).size(26.0).color(TEXT).family(title_family()));
-    ui.add(egui::Label::new(RichText::new(about).color(WEAK).size(15.0)).wrap());
+    if !about.is_empty() {
+        ui.add(egui::Label::new(RichText::new(about).color(WEAK).size(15.0)).wrap());
+    }
     ui.add_space(10.0);
 }
 
@@ -187,15 +189,34 @@ pub fn page_title(ui: &mut Ui, title: &str, about: &str) {
 /// id, to name the control after it (`labelled_by`).
 pub fn label(ui: &mut Ui, name: &str, about: &str) -> egui::Id {
     ui.add_space(4.0);
-    let mut named = ui.label(RichText::new(name).color(TEXT).size(15.5).family(bold_family()));
-    if !about.is_empty() {
-        named = named.on_hover_text(about);
-    }
-    let id = named.id;
-    if !about.is_empty() {
-        ui.add(egui::Label::new(RichText::new(about).color(WEAK).size(13.5)).wrap());
-    }
-    id
+    let named = ui
+        .horizontal(|ui| {
+            let mut named = ui.label(RichText::new(name).color(TEXT).size(15.5).family(bold_family()));
+            if !about.is_empty() {
+                named = named.on_hover_text(about);
+                info(ui, about);
+            }
+            named
+        })
+        .inner;
+    named.id
+}
+
+/// A small (i) mark: more on what's beside it when the pointer is on it,
+/// so the screen keeps to short words.
+pub fn info(ui: &mut Ui, about: &str) -> egui::Response {
+    ui.add(egui::Label::new(RichText::new(String::from(icon::ICON_INFO)).size(14.0).color(WEAK)).sense(Sense::hover())).on_hover_text(about)
+}
+
+/// A short weak line, with the whole story on hover and an (i) mark.
+pub fn note(ui: &mut Ui, short: &str, about: &str) {
+    ui.horizontal_wrapped(|ui| {
+        let r = ui.add(egui::Label::new(weak(short)).wrap());
+        if !about.is_empty() {
+            r.on_hover_text(about);
+            info(ui, about);
+        }
+    });
 }
 
 /// Text a little weaker than the rest.
@@ -300,13 +321,14 @@ pub fn switch_tile(ui: &mut Ui, on: &mut bool, name: &str, about: &str, width: f
         .show(ui, |ui| {
             ui.set_width(width - 24.0);
             // All one height, so a row of them lines up.
-            ui.set_min_height(46.0);
+            ui.set_min_height(24.0);
             ui.horizontal_top(|ui| {
                 let r = switch(ui, on);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(name).color(TEXT).family(bold_family()));
-                    ui.add(egui::Label::new(weak(about)).wrap());
+                    if !about.is_empty() {
+                        info(ui, about);
+                    }
                 });
                 r
             })
@@ -331,6 +353,9 @@ pub fn switch_row(ui: &mut Ui, on: &mut bool, name: &str, about: &str, width: f3
             ui.horizontal(|ui| {
                 let r = switch(ui, on);
                 ui.add(egui::Label::new(RichText::new(name).color(TEXT)).wrap());
+                if !about.is_empty() {
+                    info(ui, about);
+                }
                 r
             })
             .inner

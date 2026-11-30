@@ -143,9 +143,9 @@ fn get_track(server: &str, row: &Row, voter: &str, again: Option<String>, homes:
 pub fn card(ui: &mut egui::Ui, t: &mut SharedTracks, server: &str, homes: &[PathBuf], viewer: Option<PathBuf>, args: Vec<String>) {
     use look::icon;
     look::card(ui, icon::ICON_EDIT_ROAD, "Shared Course Builder tracks", |ui| {
-        ui.label(look::weak("Tracks players made in the Course Builder and shared from it (Save / Export, Share with other players). Get one and it's in the game's track list for its event, and in your Course Builder to change."));
+        look::note(ui, "Tracks other players made and shared.", "Tracks players made in the Course Builder and shared from it (Save / Export, Share with other players). Get one and it's in the game's track list for its event, and in your Course Builder to change.");
         if server.is_empty() {
-            look::status(ui, false, "These come from the leaderboard server, and its address is cleared (Extras, Lap leaderboards).");
+            look::status(ui, false, "Needs the leaderboard server (Extras).");
             return;
         }
         let mut fetch = t.rows.is_none() && t.fetching.is_none() && t.error.is_none();
