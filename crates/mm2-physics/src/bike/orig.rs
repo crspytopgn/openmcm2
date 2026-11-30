@@ -686,7 +686,7 @@ impl Bike {
                 if len > 0.001 {
                     let local = f.local(t);
                     result = local.dot(fork_axis()).abs() / len;
-                    self.o.steer_torque += local * steer_gains(self.spec.weight) * (result * h);
+                    self.o.steer_torque += local * steer_gains(self.spec.weight * self.tune.weight) * (result * h);
                 }
             }
         }
@@ -779,7 +779,7 @@ impl Bike {
             if p.in_contact {
                 count += 1;
             }
-            p.grip = ground.friction(world);
+            p.grip = ground.friction(world) * self.tune.grip;
         }
         self.o.touching = count;
         true
@@ -794,12 +794,14 @@ impl Bike {
         // Mass: once the rider is thrown (the Wrecker running, IsWrecking)
         // the bike's weight alone (UpdateMass(0), 0x52ffb0's crashed branch).
         let rider = if crashed { 0.0 } else { RIDER };
-        let weight = self.spec.weight + rider;
+        // The Physics Studio's weight (×1, the original's).
+        let bike_weight = self.spec.weight * self.tune.weight;
+        let weight = bike_weight + rider;
         let mass = weight * 0.031_055_9;
         let inv_mass = 1.0 / mass;
-        let suspension_mass = (SUSPENSION_SHARE * self.spec.weight + rider) * 0.031_055_9;
+        let suspension_mass = (SUSPENSION_SHARE * bike_weight + rider) * 0.031_055_9;
         let inv_inertia = if crashed {
-            Vec3::ONE / (CRASHED_INERTIA * (self.spec.weight * 0.031_055_9) / 12.0)
+            Vec3::ONE / (CRASHED_INERTIA * (bike_weight * 0.031_055_9) / 12.0)
         } else {
             Vec3::ONE / (INERTIA * mass / 12.0)
         };
@@ -877,7 +879,7 @@ impl Bike {
         let all = wic == 2;
         let any = wic > 0;
         let mut speed = prev_speed;
-        let mut force = Vec3::new(0.0, -weight, 0.0);
+        let mut force = Vec3::new(0.0, -weight * self.tune.gravity, 0.0);
         let [front, rear] = self.o.wheels;
         let basis = (front.cp.world - rear.cp.world).normalize_or(f.o.z_axis);
         let lean_pivot = f.local_point(rear.cp.world);
@@ -901,7 +903,7 @@ impl Bike {
         self.o.front_lifted = wic > 0 && self.o.wheels[0].cp.penetration < -2.5;
         // ApplyDrag (0x506ce0).
         if prev_speed > 0.001 && linear != 0.0 {
-            let drag = self.velocity * -(DRAG * linear);
+            let drag = self.velocity * -((DRAG * self.tune.drag) * linear);
             let length = drag.length();
             if length > 0.0 {
                 let charge = linear.min(speed).max(0.0);
@@ -1158,7 +1160,7 @@ impl Bike {
             let after = self.velocity.length();
             let step = if h < STEP { (STEP * 0.8).max(h) } else { h };
             let forgiven = if self.forgiving_landings && self.lands_level() { FORGIVING } else { 1.0 };
-            if after < before && after - prev_speed < self.crash_tolerance * forgiven * -CRASH_DROP * step {
+            if after < before && after - prev_speed < (self.crash_tolerance * self.tune.toughness) * forgiven * -CRASH_DROP * step {
                 self.crash = Some((Crash::Impact, self.crash_time));
                 self.wreck = Some(self.throw(Crash::Impact));
                 crashed_now = true;
@@ -1333,7 +1335,7 @@ impl Bike {
         if pen < 0.0 && pen > -0.01 {
             pen = 0.0;
         }
-        let grip = ground.friction(world);
+        let grip = ground.friction(world) * self.tune.grip;
         let scale_b = ground.traction(world);
         let w = &mut self.o.wheels[i];
         w.center = center;
@@ -1712,7 +1714,7 @@ impl Bike {
             let (force, mag) = if d.disengaged {
                 if backing { (roll * -ramp, ramp) } else { (Vec3::ZERO, 0.0) }
             } else {
-                let p = d.power(d.rpm) * crate::drivetrain::RATIOS[d.gear] * 341.62;
+                let p = d.power(d.rpm) * crate::drivetrain::RATIOS[d.gear] * 341.62 * self.tune.power;
                 let mag = if linear < 1.01 { p } else { p / linear };
                 (roll * mag, mag)
             };
@@ -1726,7 +1728,7 @@ impl Bike {
         }
         let saved = self.o.saved;
         let accel = self.o.acceleration.length();
-        let mass = (self.spec.weight + RIDER) * 0.031_055_9;
+        let mass = (self.spec.weight * self.tune.weight + RIDER) * 0.031_055_9;
         let lean = self.rider.1;
         let w = &mut self.o.wheels[1];
         if w.slip_speed < SPIN_SPEED && !crashed {
@@ -1825,7 +1827,7 @@ impl Bike {
                     continue;
                 }
                 // Tire::ApplyDrive (0x514170).
-                let grip = w.cp.grip * BRAKE * w.ramp;
+                let grip = w.cp.grip * (BRAKE * self.tune.brakes) * w.ramp;
                 let push = w.roll * -grip;
                 let dir = if forward { push } else { -push };
                 let amount = (share * w.slip_speed).min(*speed).max(0.0);
@@ -1884,10 +1886,10 @@ impl Bike {
     fn damp(&mut self, i: usize, load: f32, suspension_mass: f32) {
         let s = &mut self.o.shocks[i];
         let (soft, stiff) = SPRING[i];
-        let k = soft + (stiff - soft) * s.ratio;
+        let k = (soft + (stiff - soft) * s.ratio) * self.tune.springs;
         let m = load * suspension_mass;
         let len = s.velocity.length();
-        let mut coeff = (m * k).max(0.0).sqrt() * DAMPING * -2.0;
+        let mut coeff = (m * k).max(0.0).sqrt() * (DAMPING * self.tune.damping) * -2.0;
         if len > SHOCK_KNEE {
             coeff *= ((len - SHOCK_KNEE) * 0.5 + SHOCK_KNEE) / len;
         }
@@ -2125,12 +2127,12 @@ impl Bike {
     /// Bike::ApplyAirControl (0x40bcc0).
     fn air_control(&mut self, c: Controls, f: &mut Frame, saved: &Angles, h: f32, mut linear: f32) {
         self.air_time += h;
-        let dt = h * AIR_PITCH;
+        let dt = h * (AIR_PITCH * self.tune.flip);
         let lean_force = self.sliders.pitch * self.rider.1 * dt;
         let mut force = if self.stunting {
             Vec3::new(lean_force * 0.5, 0.0, 0.0)
         } else {
-            Vec3::new(lean_force, self.rider.0 * h * AIR_YAW, 0.0)
+            Vec3::new(lean_force, self.rider.0 * h * (AIR_YAW * self.tune.twist), 0.0)
         };
         if self.air_pose && self.o.wheels[1].cp.penetration < -2.0 {
             let rear = self.o.wheels[1];
@@ -2241,7 +2243,7 @@ impl Bike {
         }
         let step = if h < STEP { (STEP * 0.8).max(h) } else { h };
         let forgiven = if self.forgiving_landings && self.lands_level() { FORGIVING } else { 1.0 };
-        if linear - prev_speed < self.crash_tolerance * forgiven * -CRASH_DROP * step {
+        if linear - prev_speed < (self.crash_tolerance * self.tune.toughness) * forgiven * -CRASH_DROP * step {
             return Some(Crash::Impact);
         }
         None
