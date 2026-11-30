@@ -825,7 +825,7 @@ impl Launcher {
                 match r {
                     Ok(dir) => {
                         self.settings.more.mm1_folder = dir.display().to_string();
-                        self.note = Some(("The MM1 demo is ready: its tracks are in the race lists with (MM1) after their names, and its bike and riders in the bike and outfit lists.".into(), false));
+                        self.note = Some(("MM1 demo ready: its tracks are marked (MM1).".into(), false));
                         let _ = self.settings.save();
                     }
                     Err(e) => self.note = Some((e, true)),
@@ -1165,7 +1165,7 @@ impl Launcher {
     // ---- Play ----
 
     fn play_page(&mut self, ui: &mut egui::Ui, busy: bool) {
-        look::page_title(ui, "Ready to ride", "Motocross Madness 2, running natively on your computer.");
+        look::page_title(ui, "Ready to ride", "");
         self.update_banner(ui, busy);
         // Coming back: what was picked last time, and one big Play. The
         // first time (or after Change, or while something is coming in):
@@ -1194,10 +1194,8 @@ impl Launcher {
         }
         self.starter_card(ui, busy);
         self.make_card(ui, busy);
-        // Only for players with the first game: where it was found.
-        if mm1_found(&self.settings).is_some() {
-            self.mm1_card(ui, busy);
-        }
+        // The first game: where it was found, or how to add it.
+        self.mm1_card(ui, busy);
         if ready {
             self.summary_card(ui, false);
         }
@@ -1227,11 +1225,8 @@ impl Launcher {
         let s = &self.settings;
         let is_demo = s.game.as_deref().is_some_and(mm2_settings::is_demo);
         let (title, why) = match (s.free_graphics, is_demo) {
-            (true, _) => ("The free version", "All-new art and sound made for OpenMCM2, from the Free Pack.".to_string()),
-            (false, true) => (
-                "The free MM2 demo",
-                "Microsoft's demo with the original look. The Free Pack fills in the other tracks, so every event is open.".to_string(),
-            ),
+            (true, _) => ("The free version", "New free art and sound.".to_string()),
+            (false, true) => ("The free MM2 demo", "Original look, extra tracks from the Free Pack.".to_string()),
             (false, false) => ("Your MM2 game", match &s.game {
                 Some(g) => format!("From {}", g.display()),
                 None => String::new(),
@@ -1255,7 +1250,11 @@ impl Launcher {
         let mut change = false;
         look::card(ui, icon::ICON_PLAY_CIRCLE, title, |ui| {
             look::tag(ui, "Ready");
-            ui.add(egui::Label::new(look::weak(why)).wrap());
+            ui.add(egui::Label::new(look::weak(why)).truncate()).on_hover_text(match (free, is_demo) {
+                (true, _) => "All-new art and sound made for OpenMCM2, from the Free Pack.",
+                (false, true) => "Microsoft's demo with the original look. The Free Pack fills in the other tracks, so every event is open.",
+                (false, false) => "Your own Motocross Madness 2 files.",
+            });
             ui.add_space(6.0);
             let busy_now = busy || self.running.is_some();
             egui::Grid::new("ready_switches").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
@@ -1338,7 +1337,7 @@ impl Launcher {
                     });
                     if s.enhanced {
                         to_graphics = ui
-                            .small_button("Quality and effects")
+                            .small_button("More")
                             .on_hover_text("The Graphics page: the quality for your computer, the colour look and every effect on its own.")
                             .clicked();
                     }
@@ -1361,7 +1360,7 @@ impl Launcher {
                 ui.add_space(8.0);
                 change = ui
                     .add_enabled(!busy && self.running.is_none(), egui::Button::new(look::with(icon::ICON_TUNE, "Change")).min_size(egui::vec2(110.0, 54.0)))
-                    .on_hover_text("Pick another way to play: your own MM2 files, the free MM2 demo or the free version. Nothing on this computer is deleted.")
+                    .on_hover_text("Pick another way to play: your own MM2 files, the free MM2 demo, the free version, or add MM1. Nothing on this computer is deleted.")
                     .clicked();
             });
         });
@@ -1407,7 +1406,7 @@ impl Launcher {
         let mut use_it = false;
         look::card(ui, icon::ICON_DISC_FULL, "Play Motocross Madness 2", |ui| {
             look::tag(ui, "Recommended");
-            ui.label(look::weak("The original game: its own bikes, tracks, menus and sound."));
+            look::note(ui, "The original game.", "The original game: its own bikes, tracks, menus and sound.");
             if let Some(g) = &game {
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
@@ -1429,12 +1428,12 @@ impl Launcher {
                     ui,
                     icon::ICON_DRIVE_FOLDER_UPLOAD,
                     "I have the game",
-                    "Pick your CD, a CD image of it (.iso, .bin/.cue, .mdf/.mds, .img), a .zip of either, or the folder it's installed in. OpenMCM2 doesn't include the game: it uses your own copy.",
+                    "Your CD, CD image, zip or install folder.",
                     w,
                     |ui| {
                         ui.add_enabled_ui(!busy, |ui| {
                             if ui
-                                .button(look::with(icon::ICON_DISC_FULL, "Choose CD image or zip…"))
+                                .button(look::with(icon::ICON_DISC_FULL, "CD image or zip…"))
                                 .on_hover_text("Your game CD's image (.iso, .bin/.cue, .img, .mdf/.mds or .nrg), or a .zip of the game folder or of a CD image. It's copied next to your settings.")
                                 .clicked()
                             {
@@ -1448,8 +1447,8 @@ impl Launcher {
                                 }
                             }
                             if ui
-                                .button(look::with(icon::ICON_DRIVE_FOLDER_UPLOAD, "Choose CD or install folder…"))
-                                .on_hover_text("The folder Motocross Madness 2 is installed in (the one with the UI, RES and TERAFORM folders in it), or the CD itself. An install is used where it is; a CD is copied.")
+                                .button(look::with(icon::ICON_DRIVE_FOLDER_UPLOAD, "Folder…"))
+                                .on_hover_text("OpenMCM2 doesn't include the game: it uses your own copy. The folder Motocross Madness 2 is installed in (the one with the UI, RES and TERAFORM folders in it), or the CD itself. An install is used where it is; a CD is copied.")
                                 .clicked()
                             {
                                 if let Some(d) = rfd::FileDialog::new().set_title("Your Motocross Madness 2 CD or install folder").pick_folder() {
@@ -1466,12 +1465,12 @@ impl Launcher {
                     ui,
                     icon::ICON_DOWNLOAD,
                     "No copy? Try the demo",
-                    "Microsoft's free Motocross Madness 2 demo from 2000, with the original look. The Free Pack fills in the other tracks, so every event is open.",
+                    "Microsoft's free demo.",
                     w,
                     |ui| {
                         let can = no_game && !busy && !is_demo;
                         if ui
-                            .add_enabled(can, egui::Button::new(look::with(icon::ICON_DOWNLOAD, "Play the free demo (43 MB)")))
+                            .add_enabled(can, egui::Button::new(look::with(icon::ICON_DOWNLOAD, "Get the demo (43 MB)")))
                             .on_hover_text(
                                 "Downloads Microsoft's free Motocross Madness 2 demo from 2000 from the Internet Archive, checks it, and plays it with the original graphics: the Voodoo Basin national track and the Donner Pass stunt quarry. The Free Pack fills in everything else, so every event, the Pro Circuit and multiplayer are open. Nothing of the demo comes with OpenMCM2 itself.",
                             )
@@ -1533,10 +1532,10 @@ impl Launcher {
                     ui.vertical(|ui| {
                         ui.set_max_width((ui.available_width() - 220.0).max(240.0));
                         ui.label(egui::RichText::new(look::with(icon::ICON_FOREST, "Or play the free version")).color(look::TEXT).family(look::bold_family()));
-                        ui.add(egui::Label::new(look::weak("All-new art and sound made for OpenMCM2, free for anyone. No MM2 files needed.")).wrap());
+                        look::note(ui, "No MM2 files needed.", "All-new art and sound made for OpenMCM2, free for anyone. No MM2 files needed.");
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let hover = "Plays with the Free Pack instead of the original's files: new bikes, riders, ground, trees, stadium and engine sounds, all openly licensed. Every menu works as in the original; only what's in them changes.";
+                        let hover = "All-new art and sound made for OpenMCM2, free for anyone. Plays with the Free Pack instead of the original's files: new bikes, riders, ground, trees, stadium and engine sounds, all openly licensed. Every menu works as in the original; only what's in them changes.";
                         if has_pack {
                             pick = ui.add_enabled(!busy, egui::Button::new(look::with(icon::ICON_PLAY_CIRCLE, "Play the free version"))).on_hover_text(hover).clicked();
                         } else if !open {
@@ -1561,12 +1560,12 @@ impl Launcher {
         use look::icon;
         let mut tracks = false;
         look::card(ui, icon::ICON_EDIT_ROAD, "Course Builder", |ui| {
-            ui.label(look::weak("Make your own track and ride it. It works with either graphics, and it's on the game's main menu too (the shovel on the chain)."));
+            look::note(ui, "Make your own track and ride it.", "Make your own track and ride it. It works with either graphics, and it's on the game's main menu too (the shovel on the chain).");
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 let can = self.can_play() && !busy && self.running.is_none();
                 if ui
-                    .add_enabled(can, egui::Button::new(look::with(icon::ICON_CONSTRUCTION, "Open the Course Builder")))
+                    .add_enabled(can, egui::Button::new(look::with(icon::ICON_CONSTRUCTION, "Open")))
                     .on_hover_text("Starts the game straight in the Course Builder, with the way to play picked above. Draw the track's line, drop in jumps, shape and paint the ground, then press Ride it. Your tracks join the game's track lists.")
                     .clicked()
                 {
@@ -1576,7 +1575,7 @@ impl Launcher {
                     self.play_with(&ctx, &["--course-builder"]);
                 }
                 tracks = ui
-                    .button(look::with(icon::ICON_ROUTE, "Add tracks players made"))
+                    .button(look::with(icon::ICON_ROUTE, "Get more tracks"))
                     .on_hover_text("The Tracks page: the most raced tracks players have made, and thousands more from MDX Racing. They join the game's track lists.")
                     .clicked();
             });
@@ -1606,8 +1605,8 @@ impl Launcher {
         if kept.is_empty() {
             return;
         }
-        look::card(ui, look::icon::ICON_DELETE, "Downloaded on this computer", |ui| {
-            ui.label(look::weak("What OpenMCM2 downloaded for you. Your profiles, saves and own tracks elsewhere stay."));
+        look::card(ui, look::icon::ICON_DELETE, "Downloads", |ui| {
+            look::note(ui, "Your saves always stay.", "What OpenMCM2 downloaded for you. Your profiles, saves and own tracks elsewhere stay.");
             for what in kept {
                 self.remove_row(ui, busy, what);
             }
@@ -1621,7 +1620,7 @@ impl Launcher {
         look::card(ui, icon::ICON_AUTO_AWESOME, "New look menus", |ui| {
             match &self.settings.menus_pack {
                 Some(p) => look::status(ui, true, &format!("Ready: {}", p.display())),
-                None => look::status(ui, false, "Not downloaded yet: until then the game shows the original menus"),
+                None => look::status(ui, false, "Not downloaded yet"),
             }
             let update = match &*self.menus_update.lock().unwrap() {
                 Some(Ok(Some(u))) => Some((u.version.clone(), u.bytes)),
@@ -1630,9 +1629,7 @@ impl Launcher {
             if let Some((version, bytes)) = &update {
                 look::status(ui, true, &format!("Newer menus are out ({version}): {} MB to download", (bytes >> 20).max(1)));
             }
-            ui.label(look::weak(
-                "Just the menus from the Free Pack: their art, layout, words and sounds, under 100 MB. Your bikes, tracks and sounds stay the original game's. You don't need the whole Free Pack for this.",
-            ));
+            look::note(ui, "Just the menus, under 100 MB.", "Just the menus from the Free Pack: their art, layout, words and sounds, under 100 MB. Your bikes, tracks and sounds stay the original game's. You don't need the whole Free Pack for this.");
             if let Some(p) = &self.menus_download {
                 let total = p.total.load(Ordering::Relaxed).max(1);
                 let done = p.done.load(Ordering::Relaxed);
@@ -1683,9 +1680,7 @@ impl Launcher {
             if let Some((version, bytes)) = &update {
                 look::status(ui, true, &format!("A newer Free Pack is out ({version}): {} MB to download", (bytes >> 20).max(1)));
             }
-            ui.label(look::weak(
-                "The Free Pack is a separate download, so OpenMCM2 itself stays small. Updates only download the parts that changed. Your Motocross Madness 2 files stay set up, so you can switch back any time.",
-            ));
+            look::note(ui, "A separate download. Switch back any time.", "The Free Pack is a separate download, so OpenMCM2 itself stays small. Updates only download the parts that changed. Your Motocross Madness 2 files stay set up, so you can switch back any time.");
             if let Some(p) = &self.pack_download {
                 let total = p.total.load(Ordering::Relaxed).max(1);
                 let done = p.done.load(Ordering::Relaxed);
@@ -1737,7 +1732,7 @@ impl Launcher {
                         }
                     }
                     if ui
-                        .button(look::with(icon::ICON_FOLDER_ZIP, "Choose Free Pack zip…"))
+                        .button(look::with(icon::ICON_FOLDER_ZIP, "Zip…"))
                         .on_hover_text("A Free Pack zip you already have. It's unpacked next to your settings, and the zip can go after.")
                         .clicked()
                     {
@@ -1747,7 +1742,7 @@ impl Launcher {
                         }
                     }
                     if ui
-                        .button(look::with(icon::ICON_DRIVE_FOLDER_UPLOAD, "Choose Free Pack folder…"))
+                        .button(look::with(icon::ICON_DRIVE_FOLDER_UPLOAD, "Folder…"))
                         .on_hover_text("A Free Pack you've already unpacked: the folder with stockmap.toml in it. It's used where it is.")
                         .clicked()
                     {
@@ -1789,10 +1784,11 @@ impl Launcher {
         let mut no = false;
         look::card(ui, look::icon::ICON_ROUTE, "Want more tracks?", |ui| {
             let ours = if is_demo { "The demo has two tracks of its own." } else { "Without the original game there are only a few tracks to ride." };
-            ui.label(format!(
-                "{ours} Players have made thousands more. The starter set is {} of the most raced: a National, five Supercross tracks, three Baja maps and an Enduro map.",
-                starter.len()
-            ));
+            look::note(
+                ui,
+                &format!("{} top player-made tracks.", starter.len()),
+                &format!("{ours} Players have made thousands more. The starter set is {} of the most raced: a National, five Supercross tracks, three Baja maps and an Enduro map.", starter.len()),
+            );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 if working {
@@ -1876,7 +1872,7 @@ impl Launcher {
         look::card(ui, icon::ICON_SCHEDULE, "Playtime", |ui| {
             let get = |k: &str| mine.get(k).copied().unwrap_or(0);
             if get("total") == 0 {
-                ui.label(look::weak("Nothing yet. The time you play goes here."));
+                ui.label(look::weak("Nothing yet."));
             } else {
                 ui.label(format!(
                     "{} played, {} of it racing in {} race{}.",
@@ -1922,7 +1918,7 @@ impl Launcher {
             look::switch_tile(
                 ui,
                 &mut m.share_playtime,
-                "Add my time to everyone's",
+                "Share my time (anonymous)",
                 "Sends how long you play each event, track and bike class to the OpenMCM2 server, added to everyone's. No name or anything else that says who you are.",
                 ui.available_width(),
             );
@@ -1962,7 +1958,7 @@ impl Launcher {
                 }
                 parts.push(if s.resolution == "auto" { "Auto resolution".into() } else { format!("{} resolution", s.resolution) });
             } else {
-                parts.push(if switch { "Original: as the game drew it in 2000".into() } else { "The original look, as the game drew it".into() });
+                parts.push("Original".into());
             }
             ui.horizontal_wrapped(|ui| {
                 for p in &parts {
@@ -1971,7 +1967,7 @@ impl Launcher {
             });
             ui.add_space(4.0);
             go = ui
-                .button(look::with(look::icon::ICON_TUNE, "Change graphics"))
+                .button(look::with(look::icon::ICON_TUNE, "Graphics…"))
                 .on_hover_text("The Graphics page: the look, the quality for your computer, the colour look and every effect on its own.")
                 .clicked();
         });
@@ -2017,6 +2013,17 @@ impl Launcher {
                     "Resolution",
                     "How many pixels the full screen has. Your screen's own is the sharpest and switches fastest; a lower one can run faster on an older computer.",
                 );
+                let note = match (s.screen, pixels) {
+                    ((0, 0), Some(m)) if m.0 * 5 > m.1 * 12 => {
+                        "Super ultrawide: the race is drawn 21:9 in the middle, with black bars at the sides.".to_string()
+                    }
+                    ((0, 0), Some(m)) => format!("{}: {}", SHAPES[shape_of(m)].0, SHAPES[shape_of(m)].1),
+                    ((0, 0), None) => "The screen as it is.".into(),
+                    (z, _) => format!(
+                        "The screen switches to {} × {} while you play, and back after. If it can't show that, the game uses the screen's own.",
+                        z.0, z.1
+                    ),
+                };
                 // The sizes the screen is big enough for, by shape.
                 let own = match pixels {
                     Some(m) => format!("Your screen's own ({})", size_text(m)),
@@ -2043,19 +2050,7 @@ impl Launcher {
                     })
                     .response
                     .labelled_by(named)
-                    .on_hover_text("How many pixels the full screen has while you play.");
-                let note = match (s.screen, pixels) {
-                    ((0, 0), Some(m)) if m.0 * 5 > m.1 * 12 => {
-                        "Super ultrawide: the race is drawn 21:9 in the middle, with black bars at the sides.".to_string()
-                    }
-                    ((0, 0), Some(m)) => format!("{}: {}", SHAPES[shape_of(m)].0, SHAPES[shape_of(m)].1),
-                    ((0, 0), None) => "The screen as it is.".into(),
-                    (z, _) => format!(
-                        "The screen switches to {} × {} while you play, and back after. If it can't show that, the game uses the screen's own.",
-                        z.0, z.1
-                    ),
-                };
-                ui.add(egui::Label::new(look::weak(note)).wrap());
+                    .on_hover_text(note);
             } else {
                 // A window as big as the screen is full screen done worse:
                 // a size that doesn't fit gives way to the biggest that does.
@@ -2096,17 +2091,14 @@ impl Launcher {
                     })
                     .response
                     .labelled_by(named)
-                    .on_hover_text("Only the sizes that fit on your screen with room for the title bar.");
-                if points != pixels {
-                    ui.add(egui::Label::new(look::weak(
-                        "Sizes are in your screen's points, as your system counts them; the game still draws at full sharpness.",
-                    )).wrap());
-                }
+                    .on_hover_text(if points != pixels {
+                        "Only the sizes that fit on your screen with room for the title bar. Sizes are in your screen's points, as your system counts them; the game still draws at full sharpness."
+                    } else {
+                        "Only the sizes that fit on your screen with room for the title bar."
+                    });
             }
             ui.add_space(4.0);
-            ui.add(egui::Label::new(look::weak(
-                "Alt+Enter switches between full screen and a window while playing. The game's Options, Graphics, Display Resolution changes these too.",
-            )).wrap());
+            look::note(ui, "Alt+Enter switches while playing.", "Alt+Enter switches between full screen and a window while playing. The game's Options, Graphics, Display Resolution changes these too.");
         });
     }
 
@@ -2119,7 +2111,7 @@ impl Launcher {
         look::page_title(
             ui,
             "Extras",
-            "Things the original game didn't have. They all start off, so the game plays as it did. Most of them are also in the game: Options, then Tweaks... at the bottom.",
+            "New things, all off to start. Point at any for more.",
         );
         let s = &mut self.settings;
         let original = s.is_original();
@@ -2139,8 +2131,8 @@ impl Launcher {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(name).family(look::bold_family()));
                 ui.add(egui::Slider::new(value, range).step_by(step).suffix(suffix)).on_hover_text(about);
+                look::info(ui, about);
             });
-            ui.label(look::weak(about));
         };
         look::card(ui, icon::ICON_SPORTS_MOTORSPORTS, "Riding", |ui| {
             tile(ui, &mut s.quick_get_up, "Quick get-up", "After a crash, G or a pad's Back puts you straight back on the bike. Not in network races. Laps don't go on the leaderboards while it's on.");
@@ -2149,7 +2141,7 @@ impl Launcher {
             slider(ui, "Air braking", "How much braking in the air shortens your flight. 0% is the original game. Laps go on the leaderboards only at 0%.", &mut s.air_brake, 0..=mm2_settings::AIR_MOST, 10.0, "%");
             tile(ui, &mut s.clean_starts, "Cleaner starts", "The computer riders keep their order across the gate off the start, so fewer pile into each other.");
             tile(ui, &mut s.one_lap, "One-lap races", "National and Supercross races can be 1 lap long (the original starts at 2). A 1-lap race sends no leaderboard lap, as laps count from lap 2.");
-            ui.label(look::weak("The difficulty table is in the game: Options, Tweaks..., Difficulty..."));
+            look::note(ui, "Difficulty: in the game's Tweaks.", "The difficulty table is in the game: Options, Tweaks..., Difficulty... Most extras here are also in the game: Options, then Tweaks... at the bottom.");
         });
         look::card(ui, icon::ICON_SPEED, "Race display and camera", |ui| {
             tile(ui, &mut s.sharp_display, "Modernised HUD", "Crisp see-through race panel, radar and speedometer at your screen's resolution.");
@@ -2189,27 +2181,27 @@ impl Launcher {
             tile(ui, &mut s.more.big_head, "Big Head", "Every rider's head (and helmet) grows to over twice its size, like the big-head cheats of old games. Only the look changes, not the riding. Off is the original game. Your laps still go on the leaderboards.");
             tile(ui, &mut s.more.drive_vehicles, "Drive the scenery", "In Practice and free roam, press V (or the pad's D-pad down) next to one of a track's cars, trucks or trains to get in and drive it, or press V anywhere to jump into the nearest plane, helicopter or blimp in the sky and fly it. Each one has its own springs, weight, power and grip. Each one sounds like what it is, and your bike goes quiet meanwhile. V again puts you back on your bike beside it. The Enduro tracks (Airfield, Farm, Open Pit, Ski Lodge, Trailer) have the most, and the free tracks get a car park by the start and planes, a helicopter, a blimp and a UFO out on open ground.");
             tile(ui, &mut s.more.free_tracks, "Our own free tracks", "The tracks we made for the Free Pack, in the single race and multiplayer track lists. Off, they only show for an event that has no other track, so add player-made tracks (the starter set on the Tracks page) to ride those instead. The Pro Circuit with the Free Pack and races hosted on one of them work either way.");
-            tile(ui, &mut s.more.demo_tracks, "Rebuilt demo tracks", "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included.");
+            tile(ui, &mut s.more.demo_tracks, "More demo tracks", "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included.");
             slider(ui, "Riders on the gate", "Up to 30 riders in a single race. 0 is the original game's count.", &mut s.more.riders, 0..=mm2_settings::RIDERS_MOST, 1.0, "");
-            ui.label(look::weak("Extra art for added tracks goes in the game's RES/ADDONS folder; it never replaces the game's own."));
+            look::note(ui, "Track art: RES/ADDONS.", "Extra art for added tracks goes in the game's RES/ADDONS folder; it never replaces the game's own.");
         });
         self.builder_card(ui);
         self.leaderboard_card(ui);
         self.network_card(ui);
-        ui.label(look::weak("Thanks to Daniel (github.com/dwolp) for many of these, the new launcher, the ray tracing and night races, and the fixes that came with them."));
+        look::note(ui, "Many of these thanks to Daniel (dwolp).", "Thanks to Daniel (github.com/dwolp) for many of these, the new launcher, the ray tracing and night races, and the fixes that came with them.");
     }
 
     /// The Course Builder, which opens in the game.
     fn builder_card(&mut self, ui: &mut egui::Ui) {
         use look::icon;
         look::card(ui, icon::ICON_EDIT_ROAD, "Course Builder", |ui| {
-            ui.label(look::weak("Make your own track: draw its line on the land, drop jumps on it from a kit, shape and paint the ground, place objects, then ride it straight away. Your tracks join the game's track lists. It's in the game too: the shovel on the main menu's chain, or Options, Tweaks..., Course Builder..."));
+            look::note(ui, "Make your own track and ride it.", "Make your own track: draw its line on the land, drop jumps on it from a kit, shape and paint the ground, place objects, then ride it straight away. Your tracks join the game's track lists. It's in the game too: the shovel on the main menu's chain, or Options, Tweaks..., Course Builder...");
             ui.add_space(4.0);
             let w = ui.available_width();
             look::switch_tile(
                 ui,
                 &mut self.settings.more.builder_menu,
-                "Course Builder on the main menu",
+                "Show on main menu",
                 "On unless you turn it off. Adds a shovel link to the empty spot on the main menu's chain, above Help, that opens the Course Builder. Off, the main menu is exactly the original's, and the builder is still under Options, Tweaks.",
                 w,
             );
@@ -2233,15 +2225,17 @@ impl Launcher {
     /// writes it (`--export-original`) with no window.
     fn export_original(&mut self, ui: &mut egui::Ui) {
         use look::icon;
-        ui.label(egui::RichText::new("Play your tracks in the original game").color(look::TEXT).family(look::bold_family()));
-        ui.label(look::weak("Makes one of your tracks into a file the original Motocross Madness 2 loads as it is. Put it in the original's Teraform folder for its event (Teraform\\National, SX, Baja or Enduro), and anyone with the original can race it, no OpenMCM2 needed. The game's own ground shading and level of detail are filled in, so it looks and rides as the original's tracks do."));
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Export for the original game").color(look::TEXT).family(look::bold_family()));
+            look::info(ui, "Makes one of your tracks into a file the original Motocross Madness 2 loads as it is. Put it in the original's Teraform folder for its event (Teraform\\National, SX, Baja or Enduro), and anyone with the original can race it, no OpenMCM2 needed. The game's own ground shading and level of detail are filled in, so it looks and rides as the original's tracks do.");
+        });
         let dir = settings::user_dir().join("Courses");
         let mut courses: Vec<PathBuf> = std::fs::read_dir(&dir)
             .map(|r| r.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("course"))).collect())
             .unwrap_or_default();
         courses.sort();
         if courses.is_empty() {
-            ui.label(look::weak("You haven't made a track yet. Open the Course Builder and press Save."));
+            ui.label(look::weak("No tracks made yet."));
             return;
         }
         if self.export_pick.as_ref().is_none_or(|p| !courses.contains(p)) {
@@ -2356,7 +2350,7 @@ impl Launcher {
         ui.label(egui::RichText::new("Original MM2 in a race anywhere").strong());
         if let Some((_, name)) = &self.bridge {
             ui.label(look::weak(&format!(
-                "Open now. In the original MM2: Multiplayer, TCP/IP, then Join \"{name}\" (leave the address empty). Keep this window open while you race."
+                "Open. In MM2: Multiplayer, TCP/IP, Join \"{name}\"."
             )));
             if ui.button("Stop").on_hover_text("Closes the bridge. Original players in that race leave it.").clicked() {
                 self.stop_bridge();
@@ -2392,14 +2386,14 @@ impl Launcher {
             look::switch_tile(
                 ui,
                 &mut m.list_races,
-                "List my races in the server browser",
+                "List my races",
                 "On unless you turn it off. A race you host shows in everyone's Host or Join list (Multiplayer, in the game and the browser version) with its name, track and riders, so players anywhere can join. It's listed by its race code, so no port forwarding is needed. Turn this off to keep your races to people you give the race code to.",
                 w,
             );
             look::switch_tile(
                 ui,
                 &mut m.original_lan,
-                "Race with the original MM2 on your network",
+                "Play with original MM2",
                 "On unless you turn it off. Players of the original Motocross Madness 2 from 2000 (the full game or the demo) on your local network see your races in their own Multiplayer list and can join them, and their games show in your Join list. Everyone rides the same track, which both games need to have. If your router allows it (UPnP), players elsewhere can join too: your race's lobby chat says which address they type.",
                 w,
             );
@@ -2410,7 +2404,7 @@ impl Launcher {
             let m = &mut self.settings.more;
             let url = m.leaderboard_url.trim().to_string();
             if url.is_empty() {
-                ui.label(look::weak("The server browser uses the leaderboard server, and its address is cleared (Lap leaderboards)."));
+                look::note(ui, "Needs the leaderboard server.", "The server browser uses the leaderboard server, and its address is cleared (Lap leaderboards).");
                 return;
             }
             ui.horizontal(|ui| {
@@ -2430,7 +2424,7 @@ impl Launcher {
                     ui.label(look::weak(e));
                 }
                 Some(Ok(races)) if races.is_empty() => {
-                    ui.label(look::weak("No open races just now. Host one in the game: Multiplayer, the Gaming Zone panel, then Host."));
+                    look::note(ui, "No open races just now.", "Host one in the game: Multiplayer, the Gaming Zone panel, then Host.");
                 }
                 Some(Ok(races)) => {
                     egui::Grid::new("open races").striped(true).num_columns(5).show(ui, |ui| {
@@ -2453,7 +2447,7 @@ impl Launcher {
                             ui.end_row();
                         }
                     });
-                    ui.label(look::weak("To join: start the game, open Multiplayer on the main menu and click the Gaming Zone panel. Double-click a race in the list, or type a race code a friend gave you on its last line."));
+                    look::note(ui, "Join in the game: Multiplayer.", "To join: start the game, open Multiplayer on the main menu and click the Gaming Zone panel. Double-click a race in the list, or type a race code a friend gave you on its last line.");
                 }
             }
             if let Some((to, name)) = bridge_to {
@@ -2480,8 +2474,8 @@ impl Launcher {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Leaderboard server").family(look::bold_family()));
                 ui.add(egui::TextEdit::singleline(&mut m.leaderboard_url).hint_text("https://…").desired_width(360.0));
+                look::info(ui, "Your best laps go on the OpenMCM2 leaderboard under your rider name, and Board shows everyone's. Clear the address to keep them on this computer only.");
             });
-            ui.label(look::weak("Your best laps go on the OpenMCM2 leaderboard under your rider name, and Board shows everyone's. Clear the address to keep them on this computer only."));
             look::switch_tile(
                 ui,
                 &mut m.online_ghosts,
@@ -2495,7 +2489,7 @@ impl Launcher {
             }
             let mine = mm2_settings::laps::read(&dir.join(mm2_settings::laps::BEST));
             if mine.is_empty() {
-                ui.label(look::weak("No laps yet. Race a lap race and finish a lap after the first."));
+                look::note(ui, "No laps yet.", "Race a lap race and finish a lap after the first.");
                 return;
             }
             egui::Grid::new("my laps").striped(true).num_columns(4).show(ui, |ui| {
@@ -2541,7 +2535,7 @@ impl Launcher {
 
     fn graphics_page(&mut self, ui: &mut egui::Ui, _busy: bool) {
         use look::{icon, Choice};
-        look::page_title(ui, "Graphics", "How the game looks. Pick a look and a quality; the rest waits under Advanced. F3 switches between the original look and the enhanced one while racing.");
+        look::page_title(ui, "Graphics", "F3 switches look while racing.");
         let s = &mut self.settings;
         // The preset the settings are (another one, if changed to just
         // what it sets, which then stands for them).
@@ -2550,15 +2544,13 @@ impl Launcher {
         }
         look::card(ui, icon::ICON_PALETTE, "Look", |ui| {
             look_switch(ui, s);
-            ui.label(look::weak("The riding is the same with every look."));
+            look::note(ui, "Riding is the same in every look.", "The riding is the same with every look. F3 switches between the original look and the enhanced one while racing.");
         });
         if s.enhanced {
             let next_gen = !s.auto && s.quality == Quality::NextGen;
             look::card(ui, icon::ICON_SPEED, "Quality", |ui| {
                 if next_gen {
-                    ui.add(egui::Label::new(look::weak(
-                        "Enhanced+ picks its own: it draws a little softer and sets effects aside when frames come late, so it keeps the racing smooth on any computer. Pick Enhanced for the quality choices.",
-                    )).wrap());
+                    look::note(ui, "Enhanced+ picks its own.", "Enhanced+ picks its own: it draws a little softer and sets effects aside when frames come late, so it keeps the racing smooth on any computer. Pick Enhanced for the quality choices.");
                     return;
                 }
                 // Auto stands first, as its own pick (`None`).
@@ -2574,18 +2566,18 @@ impl Launcher {
                     }
                     None => {}
                 }
-                let about = if s.auto {
+                let (short, about) = if s.auto {
                     match auto_last() {
-                        Some((q, card)) => format!("Auto picks for your computer each time the game starts. Last time it picked {q} for your {card}."),
-                        None => "Auto picks for your computer each time the game starts. It says what it picked here after the game's first start.".into(),
+                        Some((q, card)) => (format!("Last pick: {q}."), format!("Auto picks for your computer each time the game starts. Last time it picked {q} for your {card}.")),
+                        None => ("Picks for your computer.".to_string(), "Auto picks for your computer each time the game starts. It says what it picked here after the game's first start.".into()),
                     }
                 } else {
-                    format!("{}.", tier_line(tier(s.quality)))
+                    (tier_short(tier(s.quality)).to_string(), format!("{}.", tier_line(tier(s.quality))))
                 };
-                ui.add(egui::Label::new(look::weak(about)).wrap());
+                look::note(ui, &short, &about);
                 if !s.auto && preset_of(s).is_none() {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(look::weak("You've changed some settings under Advanced."));
+                        ui.label(look::weak("Changed under Advanced."));
                         let label = format!("Back to {}", tier(s.quality).label());
                         if ui.button(label).on_hover_text("Puts every setting under Advanced back to what this quality sets.").clicked() {
                             let q = s.quality;
@@ -2597,18 +2589,24 @@ impl Launcher {
             look::card(ui, icon::ICON_IMAGE, "Colour look", |ui| {
                 let current = settings::LOOKS.iter().find(|l| l.0 == s.look).map_or("original", |l| l.0);
                 let choices: Vec<_> = settings::LOOKS.iter().map(|l| Choice::new(l.0, l.1).hover(look_about(l.0))).collect();
-                if let Some(l) = look::segmented(ui, current, &choices) {
+                let picked = ui
+                    .horizontal(|ui| {
+                        let p = look::segmented(ui, current, &choices);
+                        look::info(ui, "A gentle colour grade over the finished picture. Original leaves the colours as drawn.");
+                        p
+                    })
+                    .inner;
+                if let Some(l) = picked {
                     s.look = l.into();
                     if let Some(i) = UPGRADES.iter().position(|u| u.0 == "grade") {
                         s.upgrades[i] = l != "original";
                     }
                 }
-                ui.label(look::weak("A gentle colour grade over the finished picture. Original leaves the colours as drawn."));
             });
             // Under Auto, changing what it picks means picking yourself.
             let before = (s.antialiasing.clone(), s.resolution.clone(), s.upgrades.clone());
             look::card(ui, icon::ICON_TUNE, "Advanced", |ui| {
-                egui::CollapsingHeader::new(look::weak("Anti-aliasing, scene resolution and each effect on its own. The quality above sets them all."))
+                egui::CollapsingHeader::new(look::weak("Each setting on its own"))
                     .id_salt("graphics-advanced")
                     // Open only in the pictures of it (`shots`).
                     .default_open(cfg!(test) && std::env::var_os("MM2_SHOTS_ADVANCED").is_some())
@@ -2666,7 +2664,7 @@ impl Launcher {
             Update::Found(r) => {
                 look::card(ui, look::icon::ICON_DOWNLOAD, "Update available", |ui| {
                     ui.add(egui::Label::new(format!(
-                        "OpenMCM2 {} is out. You have {}. Updating replaces only the program; your game data and settings stay as they are.",
+                        "OpenMCM2 {} is out (you have {}). Your games and settings stay.",
                         r.tag,
                         update::current().unwrap_or("?")
                     )).wrap());
@@ -2709,7 +2707,7 @@ impl Launcher {
     }
 
     fn updates_page(&mut self, ui: &mut egui::Ui) {
-        look::page_title(ui, "Updates", "OpenMCM2 can update itself from its releases on GitHub.");
+        look::page_title(ui, "Updates", "");
         let busy = self.import.is_some();
         self.update_banner(ui, busy);
         let mut check = false;
@@ -2725,7 +2723,7 @@ impl Launcher {
                 ui.horizontal(|ui| {
                     let tip = "If you start the game without the launcher, a small note on the main menu tells you when a new version is out. Click it to open the launcher and update, or click its × to hide it until the next version.";
                     look::switch(ui, &mut self.settings.update_notice).on_hover_text(tip);
-                    ui.label("Tell me about updates in the game's main menu").on_hover_text(tip);
+                    ui.label("Show updates in the game").on_hover_text(tip);
                 });
             }
             if let Err(e) = &self.install {
@@ -2735,7 +2733,7 @@ impl Launcher {
             ui.horizontal(|ui| {
                 let tip = "Each time the launcher opens it asks GitHub whether a newer OpenMCM2 is out, and offers to update. Nothing is downloaded unless you say so.";
                 look::switch(ui, &mut self.settings.check_updates).on_hover_text(tip);
-                ui.label("Check for updates when the launcher opens").on_hover_text(tip);
+                ui.label("Check on start").on_hover_text(tip);
             });
             let can = self.import.is_none() && self.running.is_none();
             ui.horizontal(|ui| {
@@ -2761,9 +2759,9 @@ impl Launcher {
             });
         });
         look::card(ui, look::icon::ICON_FAVORITE, "Enjoying OpenMCM2?", |ui| {
-            ui.add(egui::Label::new("Want more updates? OpenMCM2 is free and always will be. If you enjoy it, a small donation helps keep the updates coming.").wrap());
+            ui.add(egui::Label::new(look::weak("Free forever. Tips keep updates coming.")).wrap());
             ui.horizontal_wrapped(|ui| {
-                let b = egui::Button::new(egui::RichText::new(look::with(look::icon::ICON_FAVORITE, "Buy me a coffee on Ko-fi")).color(look::ON_ACCENT)).fill(look::ACCENT);
+                let b = egui::Button::new(egui::RichText::new(look::with(look::icon::ICON_FAVORITE, "Ko-fi")).color(look::ON_ACCENT)).fill(look::ACCENT);
                 if ui.add(b).on_hover_text(format!("A one-off tip, no account needed. Opens {KOFI_URL}")).clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(KOFI_URL));
                 }
@@ -2773,7 +2771,7 @@ impl Launcher {
             });
         });
         look::card(ui, look::icon::ICON_INFO, "Command line", |ui| {
-            ui.label(look::weak("What the Play button starts, for a shortcut of your own or to report a problem."));
+            look::note(ui, "What Play runs.", "What the Play button starts, for a shortcut of your own or to report a problem.");
             let line = std::iter::once("mm2-viewer".to_string())
                 .chain(self.settings.args().into_iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a }))
                 .collect::<Vec<_>>()
@@ -2795,12 +2793,14 @@ impl Launcher {
 
     fn tracks_page(&mut self, ui: &mut egui::Ui, busy: bool) {
         let site = &tracks::SITES[self.tracks.site];
-        look::page_title(ui, "Tracks", "Thousands of tracks made by players, added to the game's own.");
+        look::page_title(ui, "Tracks", "");
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            ui.label(look::weak("Each one is downloaded from "));
+            ui.label(look::weak("Player-made tracks from "));
             ui.hyperlink_to(site.name, site.home);
-            ui.label(look::weak(" only when you pick it (the popular ones from our own copy), and belongs to the player who made it. Added tracks show up in the game's track list for their event, with either graphics."));
+            ui.label(look::weak("."));
+            ui.add_space(4.0);
+            look::info(ui, "Thousands of tracks made by players, added to the game's own. Each one is downloaded only when you pick it (the popular ones from our own copy), and belongs to the player who made it. Added tracks show up in the game's track list for their event, with either graphics.");
         });
         ui.add_space(8.0);
         self.mm1_card(ui, busy);
@@ -2809,7 +2809,7 @@ impl Launcher {
         let homes: Vec<std::path::PathBuf> = [self.settings.game.clone(), self.settings.freepack.clone()].into_iter().flatten().collect();
         let Some(game) = homes.first().cloned() else {
             look::card(ui, look::icon::ICON_DISC_FULL, "Set up the game first", |ui| {
-                ui.label(look::weak("Tracks are added to your copy of the game or to the Free Pack: choose one on the Play page."));
+                look::note(ui, "Pick a way to play first (Play page).", "Tracks are added to your copy of the game or to the Free Pack: choose one on the Play page.");
             });
             return;
         };
@@ -2952,11 +2952,15 @@ fn classics_card(ui: &mut egui::Ui, t: &mut Tracks, game: &std::path::Path, add:
     }
     look::card(ui, look::icon::ICON_HISTORY, "Classic tracks (2000 to 2005)", |ui| {
         let gb = all.iter().map(|c| c.track.size).sum::<u64>() as f64 / 1e9;
-        ui.label(format!(
-            "{},{:03} tracks players made while MM2 was new, dated from their own files ({gb:.0} GB in all). They come from MDX Racing, a few megabytes each, and each belongs to the player who made it.",
-            all.len() / 1000,
-            all.len() % 1000
-        ));
+        look::note(
+            ui,
+            &format!("{},{:03} tracks from MM2's early days.", all.len() / 1000, all.len() % 1000),
+            &format!(
+                "{},{:03} tracks players made while MM2 was new, dated from their own files ({gb:.0} GB in all). They come from MDX Racing, a few megabytes each, and each belongs to the player who made it.",
+                all.len() / 1000,
+                all.len() % 1000
+            ),
+        );
         let mb = |l: &[tracks::Track]| (l.iter().map(|x| x.size).sum::<u64>() >> 20).max(1);
         let working = t.queued > 0;
         let missing = |l: Vec<tracks::Track>, t: &Tracks| -> Vec<tracks::Track> { l.into_iter().filter(|x| !t.added.has(game, &x.url) && !t.jobs.contains_key(&x.url)).collect() };
@@ -3085,11 +3089,15 @@ fn popular_card(ui: &mut egui::Ui, t: &mut Tracks, game: &std::path::Path, remov
                 (n > 0).then(|| format!("{n} {}", k.label))
             })
             .collect();
-        ui.label(format!(
-            "{} tracks: the Nationals and Supercross tracks players have raced most, going by the lap times posted on MDX Racing, and the Baja and Enduro maps players made there ({}). Each one belongs to the player who made it.",
-            list.len(),
-            counts.join(", ")
-        ));
+        look::note(
+            ui,
+            &format!("{} most raced ({}).", list.len(), counts.join(", ")),
+            &format!(
+                "{} tracks: the Nationals and Supercross tracks players have raced most, going by the lap times posted on MDX Racing, and the Baja and Enduro maps players made there ({}). Each one belongs to the player who made it.",
+                list.len(),
+                counts.join(", ")
+            ),
+        );
         let have = list.iter().filter(|x| t.added.has(game, &x.url)).count();
         let missing: Vec<tracks::Track> = list.iter().filter(|x| !t.added.has(game, &x.url) && !t.jobs.contains_key(&x.url)).cloned().collect();
         let working = t.queued > 0;
@@ -3181,6 +3189,16 @@ fn tier(q: Quality) -> Quality {
 }
 
 /// One line on what a quality is for, under the Quality row.
+/// A quality tier in a few words, for under its buttons.
+fn tier_short(q: Quality) -> &'static str {
+    match q {
+        Quality::Low => "For older laptops.",
+        Quality::Medium => "For most laptops.",
+        Quality::High => "For a gaming PC.",
+        _ => "For a strong graphics card.",
+    }
+}
+
 fn tier_line(q: Quality) -> &'static str {
     match q {
         Quality::Low => "Low: for older laptops and handhelds, the lightest effects",
@@ -3793,22 +3811,17 @@ impl Launcher {
         look::card(ui, icon::ICON_SPORTS_MOTORSPORTS, "Motocross Madness 1", |ui| {
             match &found {
                 Some(_) if on_demo => {
-                    ui.label(look::weak(
-                        "Playing with the free MM1 demo: its two tracks, the Nationals track and the stunt quarry, are in the race lists with (MM1) after their names, and its bike and riders are in the bike and outfit lists (MM1 Bike 1 to 12, MM1 Rider 1 to 12). Got the full game? Choose its folder for every track.",
-                    ))
-                    .on_hover_text(ABOUT_MM1_DEMO);
+                    look::status(ui, true, "MM1 demo ready: 2 tracks, marked (MM1)");
+                    look::info(ui, "Playing with the free MM1 demo: its two tracks, the Nationals track and the stunt quarry, are in the race lists with (MM1) after their names, and its bike and riders are in the bike and outfit lists (MM1 Bike 1 to 12, MM1 Rider 1 to 12). Got the full game? Choose its folder for every track.");
                 }
                 Some((dir, picked, n)) => {
-                    let how = if *picked { "Using your MM1 folder" } else { "Found your MM1 by itself" };
-                    ui.label(look::weak(format!(
-                        "{how}: {n} of its tracks are in the race lists with (MM1) after their names, and its bike and riders are in the bike and outfit lists (MM1 Bike 1 to 12, MM1 Rider 1 to 12). Pick them in the game like any other."
-                    )))
-                    .on_hover_text(ABOUT_MM1);
+                    let how = if *picked { "Using your MM1" } else { "Found your MM1" };
+                    look::status(ui, true, &format!("{how}: {n} tracks, marked (MM1)"));
+                    look::info(ui, &format!("{how}: {n} of its tracks are in the race lists with (MM1) after their names, and its bike and riders are in the bike and outfit lists (MM1 Bike 1 to 12, MM1 Rider 1 to 12). Pick them in the game like any other.\n\n{ABOUT_MM1}"));
                     ui.add(egui::Label::new(look::weak(dir.display().to_string())).truncate()).on_hover_text(dir.display().to_string());
                 }
                 None => {
-                    ui.label(look::weak("Got the first Motocross Madness from 1998? Its tracks, bike and riders can join this game's lists. Install it in the usual place or beside your MM2 folder and it's found by itself, or choose its folder here."))
-                        .on_hover_text(ABOUT_MM1);
+                    look::note(ui, "Add MM1's tracks, bike and riders.", &format!("Got the first Motocross Madness from 1998? Its tracks, bike and riders can join this game's lists. Install it in the usual place or beside your MM2 folder and it's found by itself, or choose its folder here.\n\n{ABOUT_MM1}"));
                 }
             }
             ui.add_space(4.0);
@@ -3817,7 +3830,7 @@ impl Launcher {
                 if found.is_none() || on_demo {
                     let can = !busy && !on_demo;
                     if ui
-                        .add_enabled(can, egui::Button::new(look::with(icon::ICON_DOWNLOAD, "Get the free MM1 demo (19 MB)")))
+                        .add_enabled(can, egui::Button::new(look::with(icon::ICON_DOWNLOAD, "Get MM1 demo (19 MB)")))
                         .on_hover_text(ABOUT_MM1_DEMO)
                         .on_disabled_hover_text(if on_demo { "The MM1 demo is already here." } else { "Wait for the download that's running to finish." })
                         .clicked()
@@ -3839,7 +3852,7 @@ impl Launcher {
                     let _ = self.settings.save();
                 }
                 let path = &mut self.settings.more.mm1_folder;
-                let label = if found.is_some() && !on_demo { "Use another folder…" } else { "Choose MM1 folder…" };
+                let label = if found.is_some() && !on_demo { "Other folder…" } else { "MM1 folder…" };
                 if ui.button(look::with(icon::ICON_DRIVE_FOLDER_UPLOAD, label)).on_hover_text(ABOUT_MM1).clicked() {
                     if let Some(d) = rfd::FileDialog::new().set_title("Your Motocross Madness (1998) folder, or its add-on tracks").pick_folder() {
                         *path = d.display().to_string();
@@ -3848,7 +3861,7 @@ impl Launcher {
                 if !path.is_empty()
                     && !on_demo
                     && ui
-                        .button("Back to finding it by itself")
+                        .button("Auto-find")
                         .on_hover_text("Forgets the folder you chose. An MM1 installed in the usual place or beside your MM2 folder is still found. Your MM1 files are left where they are.")
                         .clicked()
                 {
@@ -3876,6 +3889,7 @@ fn intro_video(ui: &mut egui::Ui, path: &mut String) {
     use look::icon;
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("Your own intro video").family(look::bold_family())).on_hover_text(ABOUT_INTRO);
+        look::info(ui, ABOUT_INTRO);
         if ui.button(look::with(icon::ICON_MOVIE, "Choose video…")).on_hover_text(ABOUT_INTRO).clicked() {
             if let Some(f) = rfd::FileDialog::new().set_title("Your own intro video").add_filter("MP4 video", &["mp4", "m4v", "MP4", "M4V"]).pick_file() {
                 *path = f.display().to_string();
@@ -3886,10 +3900,8 @@ fn intro_video(ui: &mut egui::Ui, path: &mut String) {
         }
     });
     let shown = match path.is_empty() {
-        true => "None: the original intro plays.".to_string(),
+        true => "None".to_string(),
         false => std::path::Path::new(path.as_str()).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()),
     };
     ui.add(egui::Label::new(look::weak(shown)).truncate()).on_hover_text(if path.is_empty() { ABOUT_INTRO } else { path.as_str() });
-    ui.label(look::weak("Plays in place of the original intro: an MP4 (H.264) of yours, kept on your computer. Point here for more."))
-        .on_hover_text(ABOUT_INTRO);
 }

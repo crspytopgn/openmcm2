@@ -132,7 +132,7 @@ export const EXTRAS = [
     { key: "big_head", flag: "big-head", label: "Big Head", about: "Every rider's head (and helmet) grows to over twice its size, like the big-head cheats of old games. Only the look changes, not the riding. Off is the original game. Your laps still go on the leaderboards." },
     { key: "drive_vehicles", flag: "drive-vehicles", label: "Drive the scenery", about: "In Practice and free roam, press V (or the pad's D-pad down) next to one of a track's cars, trucks or trains to get in and drive it, or press V anywhere to jump into the nearest plane, helicopter or blimp in the sky and fly it. Each one has its own springs, weight, power and grip. Each one sounds like what it is, and your bike goes quiet meanwhile. V again puts you back on your bike beside it. The Enduro tracks (Airfield, Farm, Open Pit, Ski Lodge, Trailer) have the most, and the free tracks get a car park by the start and planes, a helicopter, a blimp and a UFO out on open ground." },
     { key: "free_tracks", flag: "free-tracks", label: "Our own free tracks", about: "The tracks we made for the Free Pack, in the single race and multiplayer track lists. Off, they only show for an event that has no other track, so add player-made tracks (the starter set under Your own tracks) to ride those instead. The Pro Circuit with the Free Pack and races hosted on one of them work either way." },
-    { key: "demo_tracks", flag: "demo-tracks", label: "Rebuilt demo tracks", about: "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included." },
+    { key: "demo_tracks", flag: "demo-tracks", label: "More demo tracks", about: "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included." },
     { key: "riders", flag: "gate-riders", label: "Riders on the gate", about: "Up to 30 riders in a single race. 0 is the original game's count.", range: [0, 30, 1, ""], off: 0 },
     { key: "no_leaderboards", flag: "no-leaderboards", label: "Keep my laps off the leaderboards", keep: true, about: "The lap leaderboards are on unless you tick this: after a race, your best laps go to the OpenMCM2 leaderboard under your rider name (High Scores, Online shows everyone's), each with its ghost (where the bike was, a few times a second) so the fastest lap on each track can be raced." },
     { key: "online_ghosts", flag: "online-ghosts", label: "Race the leaderboard ghosts", about: "Off unless you turn it on. The server keeps the ghost of the fastest leaderboard lap on each track and course. In the game, Replays, Saved Ghost Race Files lists the online ghosts for your tracks under your own: pick one and Start to race it as a ghost race." },
@@ -141,7 +141,7 @@ export const EXTRAS = [
   ]],
   ["Network races", [
     { key: "no_lobby_downloads", flag: "no-lobby-downloads", label: "No lobby downloads", keep: true, about: "Lobby downloads are on unless you tick this: in a network race, the host's track and other riders' own paints and outfits come over if you don't have them, and yours go to them." },
-    { key: "no_list_races", flag: "no-list-races", label: "Keep my races out of the server browser", keep: true, about: "Unless you tick this, a race you host shows in everyone's Host or Join list (Multiplayer) with its name, track and riders, so players anywhere can join with a click. Ticked, only people you send the race code or invite link to can join." },
+    { key: "no_list_races", flag: "no-list-races", label: "Hide my races from the list", keep: true, about: "Unless you tick this, a race you host shows in everyone's Host or Join list (Multiplayer) with its name, track and riders, so players anywhere can join with a click. Ticked, only people you send the race code or invite link to can join." },
   ]],
 ];
 
@@ -401,7 +401,7 @@ export function render(lookBox, box, s, changed) {
   if (device.touch) {
     look.append(checkbox("Light mode for phones", ABOUT_LIGHT, light(s), (on) => set("light", on, true)));
   }
-  look.append(el("p", { className: "hint", textContent: "While racing, the button at the top left (or F3) switches to the original look. The riding is the same with every look." }));
+  look.append(el("p", { className: "hint", textContent: "F3 switches look while racing.", title: "While racing, the button at the top left (or F3) switches to the original look. The riding is the same with every look." }));
   if (s.enhanced) {
     const grid = el("div", { className: "grid" });
     if (!nextgen) {
@@ -418,7 +418,7 @@ export function render(lookBox, box, s, changed) {
       select(LOOKS, s.look || "original", (v) => set("look", v), ABOUT_LOOK),
     );
     look.append(grid);
-    if (nextgen) look.append(el("p", { className: "hint", textContent: "Enhanced+ picks its own quality: it draws a little softer and sets effects aside when frames come late." }));
+    if (nextgen) look.append(el("p", { className: "hint", textContent: "Enhanced+ picks its own quality.", title: "Enhanced+ picks its own quality: it draws a little softer and sets effects aside when frames come late." }));
 
     // Everything else, closed unless opened.
     const adv = el("details", {}, el("summary", { textContent: "Advanced", title: "Time of day, weather, ground detail and each effect on its own. The quality sets them all; point at one to see what it does." }));
@@ -465,7 +465,7 @@ export function render(lookBox, box, s, changed) {
 
   // The extras.
   const extras = el("fieldset", {}, el("legend", { textContent: "Extras" }));
-  extras.append(el("p", { className: "hint", textContent: "Things the original game didn't have. They all start off, so the game plays as it did. Most of them are also in the game: Options, then Tweaks... at the bottom." }));
+  extras.append(el("p", { className: "hint", textContent: "New things, all off to start. Point at any for more.", title: "Things the original game didn't have. They all start off, so the game plays as it did. Most of them are also in the game: Options, then Tweaks... at the bottom." }));
   const back = el("button", { className: "small", textContent: "Back to the original", disabled: isOriginal(s), title: "Turns every extra here off." });
   back.addEventListener("click", () => {
     original(s);
@@ -492,7 +492,7 @@ export function render(lookBox, box, s, changed) {
   }
   extras.append(el("h3", { textContent: "Screen" }));
   extras.append(checkbox("Show frame rate", "The frames a second at the bottom left (F2 too).", s.show_fps, (on) => set("show_fps", on)));
-  extras.append(el("p", { className: "hint", textContent: "Thanks to Daniel (github.com/dwolp) for many of these, and for the fixes that came with them." }));
+  extras.append(el("p", { className: "hint", textContent: "Many of these thanks to Daniel (dwolp).", title: "Thanks to Daniel (github.com/dwolp) for many of these, and for the fixes that came with them." }));
   box.append(extras);
 }
 
