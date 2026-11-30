@@ -1,0 +1,11 @@
+CMakeFiles/SDL3-static.dir/src/joystick/hidapi/SDL_hidapi_flydigi.c.o: \
+ /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sdl3-src-3.4.20/SDL/src/joystick/hidapi/SDL_hidapi_flydigi.c \
+ /usr/include/stdc-predef.h \
+ /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sdl3-src-3.4.20/SDL/src/SDL_internal.h \
+ /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h \
+ /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sdl3-src-3.4.20/SDL/src/joystick/hidapi/../SDL_sysjoystick.h \
+ /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sdl3-src-3.4.20/SDL/src/joystick/hidapi/../SDL_joystick_c.h \
+ /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sdl3-src-3.4.20/SDL/src/joystick/hidapi/SDL_hidapijoystick_c.h \
+ /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sdl3-src-3.4.20/SDL/src/joystick/hidapi/../usb_ids.h \
+ /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sdl3-src-3.4.20/SDL/src/joystick/hidapi/SDL_hidapi_rumble.h \
+ /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sdl3-src-3.4.20/SDL/src/joystick/hidapi/SDL_hidapi_flydigi.h

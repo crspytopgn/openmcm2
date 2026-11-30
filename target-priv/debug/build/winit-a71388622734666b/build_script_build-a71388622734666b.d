@@ -1,0 +1,5 @@
+/home/user/openmcm2/target-priv/debug/build/winit-a71388622734666b/build_script_build-a71388622734666b.d: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/winit-0.30.13/build.rs
+
+/home/user/openmcm2/target-priv/debug/build/winit-a71388622734666b/build_script_build-a71388622734666b: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/winit-0.30.13/build.rs
+
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/winit-0.30.13/build.rs:
