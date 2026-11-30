@@ -1,4 +1,5 @@
 /target
+/target-*
 /extracted
 # Never commit game files or anything extracted or upscaled from them.
 /GAME

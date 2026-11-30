@@ -1,4 +1,0 @@
-CMakeFiles/SDL3-static.dir/src/render/software/SDL_render_sw.c.o: \
- /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sdl3-src-3.4.20/SDL/src/render/software/SDL_render_sw.c \
- /usr/include/stdc-predef.h \
- /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sdl3-src-3.4.20/SDL/src/SDL_internal.h
