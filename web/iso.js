@@ -28,9 +28,9 @@ function record(v, at, len) {
   };
 }
 
-/// The files under the image's GAME folder as [path from GAME, { size,
-/// arrayBuffer() }], or null when it has none.
-export async function entries(file) {
+// The image's file system: its root folder, what's in a folder, and a
+// file's bytes.
+async function open(file) {
   let layout = null;
   for (const start of STARTS) {
     for (const [sector, data] of LAYOUTS) {
@@ -80,10 +80,13 @@ export async function entries(file) {
     return out;
   }
 
-  const game = (await list(layout.root)).find((e) => e.dir && e.name.toUpperCase() === "GAME");
-  if (!game) return null;
+  return { root: layout.root, list, read };
+}
+
+// Every file under `top` as [path from there, { size, arrayBuffer() }].
+async function walk({ list, read }, top) {
   const out = [];
-  const todo = [["", game]];
+  const todo = [["", top]];
   while (todo.length) {
     const [path, dir] = todo.pop();
     for (const e of await list(dir)) {
@@ -93,4 +96,19 @@ export async function entries(file) {
     }
   }
   return out;
+}
+
+/// The files under the image's GAME folder as [path from GAME, { size,
+/// arrayBuffer() }], or null when it has none.
+export async function entries(file) {
+  const img = await open(file);
+  const game = (await img.list(img.root)).find((e) => e.dir && e.name.toUpperCase() === "GAME");
+  return game ? walk(img, game) : null;
+}
+
+/// Every file on the image, as [path, { size, arrayBuffer() }]: for the
+/// first Motocross Madness's CD, wherever its game folder is.
+export async function allEntries(file) {
+  const img = await open(file);
+  return walk(img, img.root);
 }

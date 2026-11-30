@@ -64,7 +64,8 @@ fn found(game: Option<&Path>) -> Option<PathBuf> {
         }
     }
     places.extend(INSTALLS.iter().map(PathBuf::from));
-    let hit = places.into_iter().find(|p| is_mm1(p));
+    // The browser's /mm1 may hold only add-on tracks, with no game.
+    let hit = places.into_iter().find(|p| is_mm1(p) || (p == Path::new("/mm1") && crate::fs::is_dir(&p.join("teraform"))));
     if let Some(p) = &hit {
         eprintln!("Motocross Madness (1998) found at {}", p.display());
     }
@@ -97,9 +98,22 @@ fn unpack_demo_in_browser() {
     }
 }
 
+/// Where the launcher unpacks add-on track packs the player picked as
+/// zips (crates/mm2-launcher/src/mm1_import.rs), a folder for each, kept
+/// apart from the player's own MM1 folder. In a browser they are under
+/// /mm1/teraform/addons instead, so found with the rest.
+pub const ADDONS: &str = "MM1ADDONS";
+
+fn addons() -> Option<PathBuf> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    Some(mm2_settings::user_dir().join(ADDONS)).filter(|d| crate::fs::is_dir(d))
+}
+
 /// Whether the extra is on.
 pub fn on() -> bool {
-    folder().is_some()
+    folder().is_some() || addons().is_some()
 }
 
 /// One first-game track found in the player's folder.
@@ -195,7 +209,8 @@ fn scan(dir: &Path, depth: usize, out: &mut Vec<Source>) {
 
 fn sources() -> Vec<Source> {
     let mut out = Vec::new();
-    if let Some(dir) = folder() {
+    // The game's own tracks first, so a pack's copy of one is passed over.
+    for dir in [folder(), addons()].into_iter().flatten() {
         scan(&dir, DEPTH, &mut out);
     }
     out

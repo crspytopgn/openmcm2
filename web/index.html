@@ -277,6 +277,14 @@
         <button type="button" class="plain small lookmore" hidden
           title="Settings: the quality for your computer, the colour look and every effect on its own.">Quality and effects</button>
       </div>
+      <span class="switchname">MM1</span>
+      <div class="lookline">
+        <label class="button small plainbutton" for="mm1file"
+          title="Add the first Motocross Madness (1998): a .zip of its folder, its CD image (.iso, .bin, .img, .mdf or .nrg), a zip with the CD image in it, or add-on track zips (pick several at once). Its tracks join the race lists marked (MM1), its bike and riders the bike and rider lists. Only what they need is kept in this browser; nothing is uploaded.">Zip or CD image</label>
+        <label class="button small plainbutton" for="mm1folder"
+          title="The folder Motocross Madness 1 is installed in (the one with the sbike and teraform folders in it), or a folder of add-on tracks.">Folder</label>
+        <span class="hint" id="readymm1" aria-live="polite"></span>
+      </div>
     </div>
     <p id="readysum" aria-live="polite"></p>
     <div class="row">
@@ -462,14 +470,14 @@
         <label class="button" for="mm1folder"
           title="The folder Motocross Madness 1 is installed in: the one with the sbike and teraform folders in it. Its tracks, bike and riders are added the next time Play starts.">Choose MM1 folder</label>
         <label class="button plainbutton" for="mm1file"
-          title="A .zip of the Motocross Madness 1 folder (or the demo's MotocrossMadnessDemo.zip, if you have it). On a phone or tablet, a .zip is the way.">MM1 .zip</label>
+          title="A .zip of the Motocross Madness 1 folder, your MM1 CD's image (.iso, .bin, .img, .mdf or .nrg), a .zip of the CD image, or add-on track zips (pick several at once; they join the tracks you have). The demo's MotocrossMadnessDemo.zip works too. Only the files the tracks and bikes need are kept in this browser; nothing is uploaded. On a phone or tablet, a .zip is the way.">MM1 zip or CD image</label>
         <button type="button" id="getmm1demo"
           title="Downloads Microsoft's free Motocross Madness (1998) trial version from the Internet Archive (19 MB), checks it and keeps it in this browser. Its two tracks join the lists with (MM1) after their names (Sky Lane, a nationals track, and its stunt quarry), and its bike and riders join the bike and rider lists as MM1 Bike 1 to 12 and MM1 Rider 1 to 12, riding with MM2's handling. Nothing of the demo comes with OpenMCM2 itself.">Get the free MM1 demo (19 MB)</button>
         <button type="button" class="ghost" id="forgetmm1b" hidden
           title="Takes the MM1 files out of this browser again. The MM1 tracks and bikes leave the lists; your saves and records stay.">Remove them</button>
       </div>
       <input id="mm1folder" type="file" webkitdirectory multiple hidden>
-      <input id="mm1file" type="file" accept=".zip,application/zip" hidden>
+      <input id="mm1file" type="file" multiple accept=".zip,.iso,.bin,.img,.mdf,.nrg,application/zip" hidden>
     </fieldset>
   </details>
   <details class="more" id="setbox">
@@ -2706,9 +2714,35 @@ function mm1Files(all) {
     const inside = rel.slice(at.length);
     if (MM1_KEEP.test(inside) && !MM1_SKIP.test(inside)) out.push(["/mm1/" + inside, blob]);
   }
-  return out;
+  // The game has its bike: tracks alone are add-ons (mm1AddOns).
+  return out.some(([p]) => /^\/mm1\/sbike\//i.test(p)) ? out : null;
 }
 const mm1Count = (list) => list.filter(([p]) => /^\/mm1\/teraform\/.+\.scn$/i.test(p)).length;
+// Add-on tracks (a ModDB pack's .scn, .trn, .dat and .tga, with no game
+// folder around them): kept in a folder of their own under
+// /mm1/teraform/addons, beside the game's tracks.
+const MM1_ADDON = /\.(scn|trn|dat|wpt|tga|cub|pcx)$/i;
+const ADDONS = "/mm1/teraform/addons/";
+function mm1AddOns(all, name) {
+  if (!all.some(([p]) => /\.scn$/i.test(p))) return null;
+  const folder = name.replace(/\.[^.]*$/, "").replace(/[^\w-]+/g, "_") || "addon";
+  return all
+    .map(([p, b]) => [p.replaceAll("\\", "/"), b])
+    .filter(([p]) => MM1_ADDON.test(p) && !p.split("/").includes(".."))
+    .map(([p, b]) => [ADDONS + folder + "/" + p, b]);
+}
+const IMAGE = /\.(iso|bin|img|mdf|nrg)$/i;
+// What a picked file holds: a zip's files, a CD image's files, or a zip's
+// CD image's files.
+async function mm1Entries(file) {
+  if (IMAGE.test(file.name)) return iso.allEntries(file);
+  const all = await zip.entries(file);
+  if (mm1Files(all) || all.some(([p]) => /\.scn$/i.test(p))) return all;
+  const image = all.filter(([p]) => IMAGE.test(p)).sort((a, b) => b[1].size - a[1].size)[0];
+  if (!image) return all;
+  mm1Say(`Opening the CD image in ${file.name}…`);
+  return iso.allEntries(new Blob([await image[1].arrayBuffer()]));
+}
 // The first game's free demo (Microsoft's 1998 trial version), kept by
 // the Internet Archive as a zip of its installer: fetched only when the
 // player asks, checked, and kept in this browser as it came. The game
@@ -2720,16 +2754,23 @@ const MM1DEMO = {
   sha256: "57489edca8a2e25c96fd64056950b7e531d39bc9719747379550f2876d309756",
 };
 const isMM1Demo = (list) => !!list?.some(([p]) => p === MM1DEMO.path);
+// What's going on with the MM1 files, in the MM1 section and on the
+// Ready card.
+function mm1Say(text) {
+  $("mm1status").textContent = text;
+  $("readymm1").textContent = text;
+}
 function showMM1() {
   const demo = isMM1Demo(keptMM1);
   const n = keptMM1 ? mm1Count(keptMM1) : 0;
   const bikes = !!keptMM1?.some(([p]) => /^\/mm1\/sbike\/bike\.slt$/i.test(p));
   const mb = keptMM1 ? MB(keptMM1.reduce((t, [, b]) => t + b.size, 0)) : 0;
-  $("mm1status").textContent = demo
+  mm1Say(demo
     ? `The free MM1 demo is kept in this browser (${mb} MB): its two tracks, the bike and the riders are in the lists the next time Play starts.`
     : keptMM1
       ? `Kept in this browser: ${n} MM1 tracks${bikes ? ", the bike and the riders" : ""} (${mb} MB). They're in the lists the next time Play starts.`
-      : "No MM1 files kept in this browser.";
+      : "No MM1 files kept in this browser.");
+  $("readymm1").textContent = demo ? "MM1 demo in" : keptMM1 ? `${n} MM1 tracks in` : "";
   $("mm1tile").textContent = demo ? "The MM1 demo is in" : keptMM1 ? "Your MM1 tracks and bikes are in" : "Add your MM1 tracks and bikes";
   $("mm1state").textContent = demo ? `The Motocross Madness 1 demo (${mb} MB)` : keptMM1 ? `Your Motocross Madness 1 files (${mb} MB)` : "No MM1 files kept";
   $("forgetmm1").hidden = $("forgetmm1b").hidden = !keptMM1;
@@ -2740,15 +2781,14 @@ function showMM1() {
 // checked against its size and SHA-256, then kept in place of any MM1
 // files before.
 async function useMM1Demo(file) {
-  const status = $("mm1status");
   let bytes;
   try {
     if (file) {
-      status.textContent = "Checking the MM1 demo…";
+      mm1Say("Checking the MM1 demo…");
       bytes = new Uint8Array(await file.arrayBuffer());
     } else {
       $("getmm1demo").disabled = true;
-      status.textContent = "Downloading the MM1 demo from the Internet Archive…";
+      mm1Say("Downloading the MM1 demo from the Internet Archive…");
       const r = await fetch(MM1DEMO.url);
       if (!r.ok) throw new Error(`the Internet Archive answered ${r.status} ${r.statusText}`);
       bytes = new Uint8Array(MM1DEMO.size);
@@ -2760,7 +2800,7 @@ async function useMM1Demo(file) {
         if (got + value.length > MM1DEMO.size) throw new Error("the download is bigger than the demo should be");
         bytes.set(value, got);
         got += value.length;
-        status.textContent = `Downloading the MM1 demo from the Internet Archive: ${MB(got)} of ${MB(MM1DEMO.size)} MB`;
+        mm1Say(`Downloading the MM1 demo from the Internet Archive: ${MB(got)} of ${MB(MM1DEMO.size)} MB`);
       }
       if (got !== MM1DEMO.size) throw new Error(`the download stopped at ${MB(got)} MB`);
     }
@@ -2768,32 +2808,42 @@ async function useMM1Demo(file) {
       throw new Error(file ? "That isn't the Motocross Madness demo's zip." : "The MM1 demo came down damaged (wrong checksum). Try again.");
   } catch (err) {
     console.warn(err);
-    status.textContent = file ? String(err.message || err) : `Couldn't download the MM1 demo: ${err.message || err}. Check your internet connection and try again.`;
+    mm1Say(file ? String(err.message || err) : `Couldn't download the MM1 demo: ${err.message || err}. Check your internet connection and try again.`);
     $("getmm1demo").disabled = false;
     return;
   }
   $("getmm1demo").disabled = false;
-  const list = [[MM1DEMO.path, new Blob([bytes], { type: "application/zip" })]];
+  // Add-on tracks picked before stay.
+  const list = [[MM1DEMO.path, new Blob([bytes], { type: "application/zip" })]].concat((keptMM1 || []).filter(([p]) => p.startsWith(ADDONS)));
   try {
     navigator.storage?.persist?.().catch(() => {});
     await fs.keepMM1(list);
     keptMM1 = list;
   } catch (e) {
     console.warn("MM1 demo not kept", e);
-    status.textContent = "This browser couldn't keep the MM1 demo (it may be out of space). Free some space and try again.";
+    mm1Say("This browser couldn't keep the MM1 demo (it may be out of space). Free some space and try again.");
     return;
   }
   showMM1();
 }
 $("getmm1demo").addEventListener("click", () => useMM1Demo());
-async function useMM1(all) {
-  const list = mm1Files(all);
-  if (!list || !list.length) {
-    $("mm1status").textContent =
-      "That doesn't look like Motocross Madness 1: there's no sbike or teraform folder in it. Pick the folder the game is installed in.";
-    return;
+async function useMM1(all, name) {
+  let list = mm1Files(all);
+  // The add-on tracks kept before stay with a new copy of the game.
+  const before = keptMM1 || [];
+  if (list && list.length) list = list.concat(before.filter(([p]) => p.startsWith(ADDONS)));
+  else {
+    const addons = name && mm1AddOns(all, name);
+    if (!addons || !addons.length) {
+      mm1Say(/\.cab$/i.test(all.map(([p]) => p).join(" "))
+        ? "This holds the game packed in installer cabinets, which the browser can't open. Install MM1 and pick its folder, or use the desktop launcher."
+        : "That doesn't look like Motocross Madness 1: there's no sbike or teraform folder and no tracks in it. Pick the folder the game is installed in.");
+      return;
+    }
+    const into = addons[0][0].split("/").slice(0, 5).join("/") + "/";
+    list = before.filter(([p]) => !p.startsWith(into)).concat(addons);
   }
-  $("mm1status").textContent = `Keeping ${list.length} files…`;
+  mm1Say(`Keeping ${list.length} files…`);
   try {
     navigator.storage?.persist?.().catch(() => {});
     // Blobs, so a .zip's files keep too.
@@ -2802,22 +2852,33 @@ async function useMM1(all) {
     keptMM1 = blobs;
   } catch (e) {
     console.warn("MM1 files not kept", e);
-    $("mm1status").textContent = "This browser couldn't keep the MM1 files (it may be out of space). Free some space and try again.";
+    mm1Say("This browser couldn't keep the MM1 files (it may be out of space). Free some space and try again.");
     return;
   }
   showMM1();
 }
-$("mm1folder").addEventListener("change", (e) => useMM1([...e.target.files].map((f) => [f.webkitRelativePath, f])));
+$("mm1folder").addEventListener("change", (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  useMM1(files.map((f) => [f.webkitRelativePath, f]), files[0]?.webkitRelativePath.split("/")[0]);
+});
 $("mm1file").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  // The demo's own zip (its installer inside): kept as it is.
-  if (file.size === MM1DEMO.size) return useMM1Demo(file);
-  const all = await zip.entries(file).catch((err) => {
-    $("mm1status").textContent = String(err.message || err);
-    return null;
-  });
-  if (all) useMM1(all);
+  // Several at once: the game first, then add-on track packs.
+  const files = [...e.target.files].sort((a, b) => b.size - a.size);
+  e.target.value = "";
+  for (const file of files) {
+    // The demo's own zip (its installer inside): kept as it is.
+    if (file.size === MM1DEMO.size) {
+      await useMM1Demo(file);
+      continue;
+    }
+    mm1Say(`Reading ${file.name}…`);
+    const all = await mm1Entries(file).catch((err) => {
+      mm1Say(`${file.name}: ${err.message || err}`);
+      return null;
+    });
+    if (all) await useMM1(all, file.name);
+  }
 });
 for (const id of ["forgetmm1", "forgetmm1b"]) {
   $(id).addEventListener("click", async () => {
