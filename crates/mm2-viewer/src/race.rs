@@ -1334,6 +1334,8 @@ impl Racer {
                 bike.settle(ground);
                 // The launcher's Forgiving landings (not the game's).
                 bike.forgiving_landings = crate::tweaks::get().forgiving_landings;
+                // The Physics Studio's setup, where the race allows it.
+                bike.tune = crate::studio::tune();
                 Bike::Player(Box::new(bike))
             } else {
                 // A lane of ±7 ft from the line (±3 in the Baja and
@@ -2118,6 +2120,9 @@ pub struct Race {
     pub wreck_reset: bool,
     /// The fork's quick get-up (G, or a pad's Back); not in network races.
     pub quick_get_up: bool,
+    /// The player rides the Physics Studio's changed physics: the race
+    /// display says so.
+    pub physics_modified: bool,
     /// Visual Cues (F4, profile +0x6a8, on in a new profile): the green
     /// arrow to where the player should head and, in a lap race, the
     /// runway lights back to the course (0x4e54c0).
@@ -2325,6 +2330,7 @@ impl Race {
             cam_head: None,
             wreck_reset: true,
             quick_get_up: crate::tweaks::get().quick_get_up,
+            physics_modified: crate::studio::modified(),
             visual_cues: true,
             player_indicator: true,
             watched: None,

@@ -373,6 +373,7 @@ impl Hud {
             self.draw_lap_gap(ui, gfx, race);
         }
         self.draw_get_up(ui, gfx, race);
+        self.draw_physics_tag(ui, gfx, race);
         if self.builder_keys {
             draw_builder_keys(ui, gfx, race.autopilot);
         }
@@ -731,6 +732,23 @@ impl Hud {
         let at = [PANEL.0 + x + 6.0, PANEL.1 + y + (h - th * fit) / 2.0];
         for (d, c) in [(1.0, [0.0, 0.0, 0.0, 1.0]), (0.0, colour)] {
             gfx.sprites.quad(t, [0.0, 0.0, 1.0, 1.0], [at[0] + d, at[1] + d, tw * fit, th * fit], c);
+        }
+    }
+
+    /// "Physics modified" at the bottom right while the player rides the
+    /// Physics Studio's changes, so a screenshot or video shows it.
+    fn draw_physics_tag(&mut self, ui: &mut Ui, gfx: &mut Gfx, race: &Race) {
+        if !race.physics_modified {
+            return;
+        }
+        let Some(t) = ui.cell_text(gfx, "Physics modified", TEXT, false) else {
+            return;
+        };
+        let (w, h) = gfx.sprites.size(t);
+        let (w, h) = (w as f32 * 0.8, h as f32 * 0.8);
+        let at = [(636.0 - w).round(), (476.0 - h).round()];
+        for (d, c) in [(1.0, [0.0, 0.0, 0.0, 0.8]), (0.0, [1.0, 0.7, 0.3, 0.85])] {
+            gfx.sprites.quad(t, [0.0, 0.0, 1.0, 1.0], [at[0] + d, at[1] + d, w, h], c);
         }
     }
 
