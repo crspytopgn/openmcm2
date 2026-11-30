@@ -388,6 +388,11 @@ MM2_DATA="/path/to/Motocross Madness 2" cargo test
   for its sound. No video comes with OpenMCM2: it plays a file you pick.
 * The Free Pack's 600 engine sounds were made with Ange Yaghi's
   [engine-sim](https://github.com/ange-yaghi/engine-sim) (MIT).
+* The AI bikes and riders switch fetches Xintao Wang's
+  [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD 3-clause) as
+  its own `realesrgan-ncnn-vulkan` release, model included, straight from
+  that release page, and runs it on your computer on your own game's
+  paints. Nothing it makes is shared.
 * Ground materials for `--enhanced` are from [ambientCG](https://ambientcg.com),
   CC0.
 * The Linux build carries [Liberation Sans](https://github.com/liberationfonts)

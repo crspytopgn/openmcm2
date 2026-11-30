@@ -849,6 +849,8 @@ pub fn is_paint(name: &str) -> bool {
 /// A livery or outfit picture by its texture name.
 pub fn paint(name: &str) -> Option<crate::hires::Image> {
     if let Some((w, h, rgba)) = crate::mm1_rides::paint(name) {
+        // Sharpened on this computer, when the switch is on.
+        let (w, h, rgba) = crate::ai_bikes::mm1(name).unwrap_or((w, h, rgba));
         return Some(image(w, h, &rgba));
     }
     let stem = stem_of(name);

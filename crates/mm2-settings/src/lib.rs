@@ -120,6 +120,12 @@ pub fn user_dir() -> PathBuf {
     PathBuf::from("mm2-user")
 }
 
+/// Where the bikes' and riders' paints sharpened on this computer are
+/// kept, at twice the game's size.
+pub fn ai_bikes_dir() -> PathBuf {
+    user_dir().join("ai-bikes").join("2x")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
     Low,
@@ -386,6 +392,9 @@ pub struct Settings {
     pub menus_pack: Option<PathBuf>,
     pub hires: Option<PathBuf>,
     pub use_hires: bool,
+    /// The bikes' and riders' paints sharpened by an AI upscaler on this
+    /// computer (with Enhanced): made once into [`ai_bikes_dir`].
+    pub ai_bikes: bool,
     pub enhanced: bool,
     /// `auto_quality`: the game picks Low, Medium or High each time it
     /// starts, for the graphics card and the screen (`quality=auto`), in
@@ -837,6 +846,7 @@ impl Default for Settings {
             menus_pack: None,
             hires: None,
             use_hires: true,
+            ai_bikes: false,
             enhanced: false,
             auto: true,
             quality: Quality::High,
@@ -962,6 +972,7 @@ impl Settings {
                 "menus_pack" if !v.is_empty() => s.menus_pack = Some(v.into()),
                 "hires" if !v.is_empty() => s.hires = Some(v.into()),
                 "use_hires" => s.use_hires = yes(v),
+                "ai_bikes" => s.ai_bikes = yes(v),
                 "enhanced" => s.enhanced = yes(v),
                 "auto_quality" => s.auto = yes(v),
                 "quality" => {
@@ -1118,6 +1129,7 @@ impl Settings {
                 None => "",
             }
         );
+        t += &format!("ai_bikes={}\n", b(self.ai_bikes));
         t += &self.more.text();
         t += &format!("look={}\n", self.look);
         for (u, on) in UPGRADES.iter().zip(&self.upgrades) {
@@ -1186,6 +1198,12 @@ impl Settings {
                 a.push(self.freepack.as_ref().unwrap().display().to_string());
             }
             _ => {}
+        }
+        // The sharpened bikes and riders, once made (Enhanced only: the
+        // original look stays the game's own).
+        if self.enhanced && self.ai_bikes && ai_bikes_dir().join("made.txt").is_file() {
+            a.push("--ai-bikes".into());
+            a.push(ai_bikes_dir().display().to_string());
         }
         if let (true, Some(h)) = (self.use_hires && !self.free_graphics, &self.hires) {
             a.push("--hires".into());
