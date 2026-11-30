@@ -72,6 +72,15 @@ impl SharedTracks {
         self.mine.as_mut().unwrap()
     }
 
+    /// Writes what this player did, keeping the skins and mods the
+    /// Tracks page's other card noted in the same file since.
+    fn save_mine(&mut self) {
+        let disk = Mine::read_from(&user_dir());
+        self.mine().keep_library_from(&disk);
+        let text = self.mine().text();
+        let _ = std::fs::write(mine_path(), text);
+    }
+
     fn fetch(&mut self, server: &str) {
         let mode = self.kind.map_or("", |k| KINDS[k].0);
         let url = shared::list_url(server, mode, self.sort, &self.search, self.page);
@@ -183,8 +192,7 @@ pub fn card(ui: &mut egui::Ui, t: &mut SharedTracks, server: &str, homes: &[Path
             t.rating = None;
             if let Ok((id, stars, avg, votes)) = r {
                 t.mine().votes.insert(id.clone(), stars);
-                let text = t.mine().text();
-                let _ = std::fs::write(mine_path(), text);
+                t.save_mine();
                 if let Some(row) = t.rows.iter_mut().flatten().find(|x| x.id == id) {
                     row.stars = avg;
                     row.votes = votes;
@@ -197,8 +205,7 @@ pub fn card(ui: &mut egui::Ui, t: &mut SharedTracks, server: &str, homes: &[Path
             match r {
                 Ok(stem) => {
                     t.mine().got.insert(id.clone(), stem.clone());
-                    let text = t.mine().text();
-                    let _ = std::fs::write(mine_path(), text);
+                    t.save_mine();
                     t.done.insert(id, stem);
                 }
                 Err(e) => {

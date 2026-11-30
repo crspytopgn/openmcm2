@@ -172,7 +172,7 @@ pub fn free_name(name: &str, taken: &[String]) -> Option<String> {
     .find(|n| !has(n))
 }
 
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
@@ -194,6 +194,8 @@ pub struct Mine {
     pub got: BTreeMap<String, String>,
     /// The stars given, by id.
     pub votes: BTreeMap<String, u8>,
+    /// The name this player shares skins and mods under (empty: none).
+    pub name: String,
 }
 
 impl Mine {
@@ -203,6 +205,7 @@ impl Mine {
             let f: Vec<&str> = l.trim_end_matches('\r').split('\t').collect();
             match f.as_slice() {
                 ["voter", v] => m.voter = v.to_string(),
+                ["name", n] => m.name = n.to_string(),
                 ["shared", stem, id, key] => {
                     m.shared.insert(stem.to_string(), (id.to_string(), key.to_string()));
                 }
@@ -222,6 +225,9 @@ impl Mine {
 
     pub fn text(&self) -> String {
         let mut out = format!("voter\t{}\n", self.voter);
+        if !self.name.trim().is_empty() {
+            out += &format!("name\t{}\n", self.name.replace(['\t', '\n', '\r'], " ").trim());
+        }
         for (stem, (id, key)) in &self.shared {
             out += &format!("shared\t{stem}\t{id}\t{key}\n");
         }
@@ -256,6 +262,24 @@ impl Mine {
     /// The id of the shared track this player downloaded as `stem`.
     pub fn got_as(&self, stem: &str) -> Option<&str> {
         self.got.iter().find(|(_, s)| s.eq_ignore_ascii_case(stem)).map(|(id, _)| id.as_str())
+    }
+
+    /// Takes the skins and mods (`crate::library`) and the name from
+    /// `disk`, the file as it is now: the launcher may have changed them
+    /// since this copy was read, and the tracks' side keeps only its own.
+    pub fn keep_library_from(&mut self, disk: &Mine) {
+        let skin_or_mod = |k: &String| k.starts_with("skin:") || k.starts_with("mod:");
+        self.shared.retain(|k, _| !skin_or_mod(k));
+        self.shared.extend(disk.shared.iter().filter(|(k, _)| skin_or_mod(k)).map(|(k, v)| (k.clone(), v.clone())));
+        self.got.retain(|_, v| !v.contains('/'));
+        self.got.extend(disk.got.iter().filter(|(_, v)| v.contains('/')).map(|(k, v)| (k.clone(), v.clone())));
+        let ids: Vec<&String> = disk.shared.values().map(|(id, _)| id).chain(disk.got.keys()).collect();
+        for (id, s) in &disk.votes {
+            if ids.contains(&id) || !self.votes.contains_key(id) {
+                self.votes.insert(id.clone(), *s);
+            }
+        }
+        self.name = disk.name.clone();
     }
 
     pub fn read_from(dir: &Path) -> Mine {
@@ -295,8 +319,21 @@ mod tests {
         m.shared.insert("MYNAT1".into(), ("abc".into(), "k1".into()));
         m.got.insert("xyz".into(), "HILL".into());
         m.votes.insert("xyz".into(), 4);
+        m.name = "Mike".into();
         assert_eq!(Mine::parse(&m.text()), m);
         assert_eq!(m.got_as("hill"), Some("xyz"));
+        // The tracks' copy keeps the skins the launcher added since.
+        let mut disk = m.clone();
+        disk.shared.insert("skin:BIKES/RED.TGA".into(), ("s1".into(), "k".into()));
+        disk.got.insert("s2".into(), "RIDERS/BLUE.TGA".into());
+        disk.name = "Mo".into();
+        let mut old = m.clone();
+        old.got.insert("t9".into(), "NEWTRACK".into());
+        old.keep_library_from(&disk);
+        assert_eq!(old.shared.get("skin:BIKES/RED.TGA").unwrap().0, "s1");
+        assert_eq!(old.got.get("s2").unwrap(), "RIDERS/BLUE.TGA");
+        assert_eq!(old.got.get("t9").unwrap(), "NEWTRACK");
+        assert_eq!(old.name, "Mo");
     }
 
     #[test]

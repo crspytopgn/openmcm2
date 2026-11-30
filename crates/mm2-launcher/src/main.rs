@@ -12,6 +12,7 @@ mod demo;
 mod freepack;
 mod game;
 mod iso;
+mod library;
 mod look;
 mod mm1_import;
 mod pad;
@@ -340,6 +341,8 @@ struct Tracks {
     pictures: std::collections::HashMap<String, Picture>,
     /// Players' shared Course Builder tracks.
     shared: shared::SharedTracks,
+    /// Players' shared skins and mods.
+    library: library::Library,
     /// The classic tracks (2000 to 2005), read the first time the page
     /// shows, and the year (0 is 2000), event and search picked.
     classics: Option<Vec<tracks::Classic>>,
@@ -2841,11 +2844,13 @@ impl Launcher {
         look::page_title(ui, "Tracks", "");
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            ui.label(look::weak("Player-made tracks from "));
+            ui.label(look::weak("Player-made tracks and skins from "));
             ui.hyperlink_to(site.name, site.home);
+            ui.label(look::weak(", mods on "));
+            ui.hyperlink_to("ModDB", MODDB).on_hover_text("Motocross Madness 2's page on ModDB: mods, tools and files players made.");
             ui.label(look::weak("."));
             ui.add_space(4.0);
-            look::info(ui, "Thousands of tracks made by players, added to the game's own. Each one is downloaded only when you pick it (the popular ones from our own copy), and belongs to the player who made it. Added tracks show up in the game's track list for their event, with either graphics.");
+            look::info(ui, "Thousands of tracks and skins made by players, added to the game's own. Each one is downloaded only when you pick it (the popular ones from our own copy), and belongs to the player who made it. Added tracks show up in the game's track list for their event, with either graphics; skins on the (User Map) bike and the rider page.");
         });
         ui.add_space(8.0);
         self.mm1_card(ui, busy);
@@ -2879,6 +2884,9 @@ impl Launcher {
         popular_card(ui, t, &game, &mut remove);
         classics_card(ui, t, &game, &mut add, &mut remove);
         shared::card(ui, &mut t.shared, &server, &homes, viewer, args);
+        // Skins are for the game's own bikes and riders.
+        let mm2 = self.settings.game.clone().filter(|g| game::find_ci(g, "RES/BIKE.RES").is_some());
+        library::card(ui, &mut t.library, &server, mm2.as_deref());
         look::card(ui, look::icon::ICON_SEARCH, &format!("Browse {}", site.name), |ui| {
             let kinds: Vec<_> = site.kinds.iter().enumerate().map(|(i, k)| look::Choice::new(Some(i), k.label)).collect();
             if let Some(k) = look::segmented(ui, t.kind, &kinds) {
@@ -2984,6 +2992,9 @@ impl Launcher {
         }
     }
 }
+
+/// Motocross Madness 2's page on ModDB, for mods.
+const MODDB: &str = "https://www.moddb.com/games/motocross-madness-2";
 
 /// Who made the Harmonic Cycle tracks, as the classics list names him.
 const HARMONIC: &str = "Mike McCue (Harmonic Cycle)";
@@ -3608,6 +3619,43 @@ mod shots {
         let image = h.render().expect("render");
         let image = image::imageops::crop_imm(&image, 8, 8, width as u32, height as u32).to_image();
         image.save(format!("{dir}/tracks_hover.png")).expect("save");
+    }
+
+    /// The Tracks page's shared skins and mods card, its Share yours
+    /// open, from a test server (`MM2_SHARED_SERVER`, such as a local
+    /// `wrangler dev`) and a copy of a game folder (`MM2_TEST_GAME`),
+    /// drawn into `MM2_SHOTS`.
+    #[test]
+    #[ignore]
+    fn library_shot() {
+        use egui_kittest::kittest::Queryable;
+        let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
+        let dir = var("MM2_SHOTS");
+        let mut s = Settings::default();
+        s.game = Some(var("MM2_TEST_GAME").into());
+        s.more.leaderboard_url = var("MM2_SHARED_SERVER");
+        let mut l = Launcher::with(s, Err("built from source".into()));
+        l.page = Page::Tracks;
+        l.tracks.error = Some("(not fetched in this picture)".into());
+        l.tracks.popular_error = Some("(not fetched in this picture)".into());
+        let (width, height) = (1200.0, 3400.0);
+        let mut h = egui_kittest::Harness::builder()
+            .with_size([width + 16.0, height + 16.0])
+            .with_theme(egui::Theme::Light)
+            .with_context_setup(|ctx| look::apply(ctx))
+            .build_ui_state(|ui, l: &mut Launcher| l.draw(ui), l);
+        for _ in 0..40 {
+            h.step();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        h.get_by_label_contains("Share yours").click();
+        for _ in 0..40 {
+            h.step();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let image = h.render().expect("render");
+        let image = image::imageops::crop_imm(&image, 8, 8, width as u32, height as u32).to_image();
+        image.save(format!("{dir}/tracks_library.png")).expect("save");
     }
 
     /// The Tracks page's classic tracks card, on 2000's Nationals, drawn

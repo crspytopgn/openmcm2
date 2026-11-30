@@ -2513,6 +2513,7 @@ dependencies = [
  "image",
  "mm2-formats",
  "mm2-settings",
+ "png",
  "rfd",
  "serde_json",
  "sha2 0.11.1",

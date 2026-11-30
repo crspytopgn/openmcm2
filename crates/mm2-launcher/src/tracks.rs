@@ -46,6 +46,9 @@ pub const SITES: &[Site] = &[Site {
         Kind { label: "Baja", category: "BAJA_Maps", folder: "BAJA" },
         Kind { label: "Enduro", category: "ENDURO", folder: "ENDURO" },
         Kind { label: "Stunt", category: "Stunt_Maps", folder: "QUARRIES" },
+        // Skins: their .tga goes in the game's own BIKES or RIDERS folder.
+        Kind { label: "Bike skins", category: "Bike_Skins", folder: "BIKES" },
+        Kind { label: "Rider skins", category: "RiderSkins", folder: "RIDERS" },
     ],
     // The site lists nothing for `page=1` on a one-page category, so the
     // first page goes without it.
@@ -296,6 +299,8 @@ fn parse_mdx(site: &Site, html: &str) -> Listing {
             .rfind("<b>")
             .and_then(|b| before[b + 3..].find("</b>").map(|e| unescape(&before[b + 3..b + 3 + e])))
             .unwrap_or_default();
+        // Some titles (the skins') are broken over lines.
+        let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
         let (name, author) = match title.to_ascii_lowercase().rfind(" track by") {
             Some(k) => (title[..k].trim().to_string(), title[k + " track by".len()..].trim().to_string()),
             None => (title.trim().to_string(), String::new()),
@@ -304,12 +309,14 @@ fn parse_mdx(site: &Site, html: &str) -> Listing {
         let end = rest.find("</a>").unwrap_or(rest.len());
         let picture = rest[..end].find("src='../").and_then(|s| {
             let p = &rest[s + "src='../".len()..end];
-            p.find('\'').map(|e| format!("{base}{}", encode(&p[..e], true)))
+            // Skins' listings leave the picture blank.
+            p.find('\'').map(|e| p[..e].trim()).filter(|p| [".jpg", ".jpeg", ".png", ".gif"].iter().any(|x| p.to_ascii_lowercase().ends_with(x))).map(|p| format!("{base}{}", encode(&unescape(p), true)))
         });
         tracks.push(Track {
             name: if name.is_empty() { stem } else { name },
             author,
-            url: format!("{base}{}", encode(rel, true)),
+            // Skins' links write & as &amp;.
+            url: format!("{base}{}", encode(&unescape(rel), true)),
             picture,
             folder: kind.folder,
             mirror: None,
@@ -424,6 +431,9 @@ pub fn add(track: Track, homes: Vec<PathBuf>) -> Arc<Job> {
                     }
                 }
             }
+            if files.is_empty() {
+                return Err("skins need your own MM2 files (Play page)".into());
+            }
             Ok(files)
         });
         if let Ok(files) = &r {
@@ -491,10 +501,23 @@ fn download(url: &str, j: &Job) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Puts each `.env` in the zip `bytes` into `game/TERAFORM/<folder>`.
-/// A track never replaces a file it didn't add itself, so the game's own
-/// tracks are safe from one with the same name.
+/// Whether `folder` is a skins folder (`BIKES`, `RIDERS`) rather than one
+/// of `TERAFORM`'s.
+pub fn is_skins(folder: &str) -> bool {
+    matches!(folder, "BIKES" | "RIDERS")
+}
+
+/// Puts each `.env` in the zip `bytes` into `game/TERAFORM/<folder>`
+/// (each `.tga` into `game/<folder>` for skins). A track never replaces a
+/// file it didn't add itself, so the game's own tracks are safe from one
+/// with the same name.
 fn install(bytes: &[u8], track: &Track, game: &Path) -> Result<Vec<String>, String> {
+    let skins = is_skins(track.folder);
+    if skins && find_ci(game, "RES/BIKE.RES").is_none() {
+        // Skins are for the game's own bikes and riders: the Free Pack's
+        // folder has none.
+        return Ok(Vec::new());
+    }
     if !bytes.starts_with(b"PK") {
         return Err(if bytes.starts_with(b"Rar!") {
             "it's a .rar archive, which can't be unpacked here".into()
@@ -504,8 +527,9 @@ fn install(bytes: &[u8], track: &Track, game: &Path) -> Result<Vec<String>, Stri
     }
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("the track's zip is broken: {e}"))?;
     // The Free Pack's folder has no TERAFORM until a track goes in.
-    let teraform = find_ci(game, "TERAFORM").unwrap_or_else(|| game.join("TERAFORM"));
+    let teraform = if skins { game.to_path_buf() } else { find_ci(game, "TERAFORM").unwrap_or_else(|| game.join("TERAFORM")) };
     let dir = find_ci(&teraform, track.folder).unwrap_or_else(|| teraform.join(track.folder));
+    let want = if skins { "tga" } else { "env" };
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let ours = Added::load();
     let ours: Vec<&String> = ours.0.values().flatten().collect();
@@ -517,7 +541,7 @@ fn install(bytes: &[u8], track: &Track, game: &Path) -> Result<Vec<String>, Stri
         if f.is_dir() || f.size() > MAX_DOWNLOAD {
             continue;
         }
-        if name.to_ascii_lowercase().ends_with(".res") {
+        if !skins && name.to_ascii_lowercase().ends_with(".res") {
             // The track's own resource archives (its GLOBAL.RES, ECO.RES)
             // go in as add-ons, which only add what the game's lack.
             let mut data = Vec::new();
@@ -525,7 +549,7 @@ fn install(bytes: &[u8], track: &Track, game: &Path) -> Result<Vec<String>, Stri
             addons.push((name, data));
             continue;
         }
-        if !name.to_ascii_lowercase().ends_with(".env") {
+        if !name.to_ascii_lowercase().ends_with(&format!(".{want}")) {
             continue;
         }
         let out = dir.join(&name);
@@ -535,17 +559,17 @@ fn install(bytes: &[u8], track: &Track, game: &Path) -> Result<Vec<String>, Stri
             .flatten()
             .any(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(&name));
         if clash && !ours.contains(&&rel) {
-            return Err(format!("you already have a track file called {name}, so it was left alone"));
+            return Err(format!("you already have a file called {name}, so it was left alone"));
         }
         let mut data = Vec::new();
         f.read_to_end(&mut data).map_err(|e| format!("couldn't unpack {name}: {e}"))?;
-        let tmp = out.with_extension("env.part");
+        let tmp = out.with_extension(format!("{want}.part"));
         std::fs::write(&tmp, &data).map_err(|e| format!("{}: {e}", tmp.display()))?;
         std::fs::rename(&tmp, &out).map_err(|e| format!("{}: {e}", out.display()))?;
         files.push(rel);
     }
     if files.is_empty() {
-        return Err("there's no track (.env) in the download".into());
+        return Err(if skins { "there's no skin (.tga) in the download".into() } else { "there's no track (.env) in the download".into() });
     }
     if !addons.is_empty() {
         let res = find_ci(game, "RES").unwrap_or_else(|| game.join("RES"));
@@ -580,8 +604,8 @@ mod tests {
     const PAGE: &str = "<font color=#00FF00 size=2><br><b>Rat&#039;s Hole Mx Park Track By Mikemach</b><br></a></font>
         <a href='../mcm2/Tracks/National_Tracks/Rats Hole Mx Park.zip' download data-id='1929'>
         <img class='item-pic' src='../mcm2/Tracks/National_Tracks/Rats Hole Mx Park.jpg' /><font>  </a></font></a>
-        <b>Skin Track By Someone</b><a href='../mcm2/Tracks/Bike_Skins/Bike_Skin_A/x.zip' download>
-        <img src='../mcm2/Tracks/Bike_Skins/x.jpg' /></a>
+        <b>Skin\r\n\r\nTrack By Someone</b><a href='../mcm2/Tracks/Bike_Skins/Bike_Skin_A/&amp;01 x.zip' download>
+        <img src='../mcm2/Tracks/ ' /></a>
         <font><b>Stunt Park Track By </b></font><a href='../mcm2/Tracks/Stunt_Maps/Stunt Park.rar' download></a>
         <a href='index3.php?page=1&c=&sc=&q=National_Tracks'>1</a><a href='index3.php?page=58&c=&sc=&q=National_Tracks'>58</a>";
 
@@ -589,7 +613,12 @@ mod tests {
     fn reads_an_mdx_page() {
         let l = parse_mdx(&SITES[0], PAGE);
         assert_eq!(l.pages, 58);
-        assert_eq!(l.tracks.len(), 2);
+        // Skins are listed too, for the game's BIKES folder.
+        assert_eq!(l.tracks.len(), 3);
+        assert_eq!((l.tracks[1].name.as_str(), l.tracks[1].folder), ("Skin", "BIKES"));
+        assert_eq!(l.tracks[1].url, "https://mdxracing.com/mcm2/Tracks/Bike_Skins/Bike_Skin_A/%2601%20x.zip");
+        assert_eq!(l.tracks[1].picture, None);
+        let l = Listing { tracks: l.tracks.into_iter().filter(|t| !is_skins(t.folder)).collect(), ..l };
         let t = &l.tracks[0];
         assert_eq!(t.name, "Rat's Hole Mx Park");
         assert_eq!(t.author, "Mikemach");
@@ -673,6 +702,15 @@ mod tests {
         assert_eq!(std::fs::read(game.join("RES/ADDONS/x-ECO.RES")).unwrap(), b"RS2\0");
         assert!(install(b"<html>404</html>", &track("SX"), &game).unwrap_err().contains("taken down"));
         assert!(install(&zip_of(&[("a.txt", b"")]), &track("SX"), &game).unwrap_err().contains("no track"));
+        // Skins go in the game's own BIKES folder, and only a game with
+        // its own bikes (not the Free Pack's folder) takes them.
+        assert!(install(&zip_of(&[("Red KTM.tga", b"tga")]), &track("BIKES"), &game).unwrap().is_empty());
+        std::fs::create_dir_all(game.join("RES")).unwrap();
+        std::fs::write(game.join("RES/BIKE.RES"), b"x").unwrap();
+        std::fs::create_dir_all(game.join("Bikes")).unwrap();
+        let files = install(&zip_of(&[("Red KTM.tga", b"tga"), ("x.env", b"no")]), &track("BIKES"), &game).unwrap();
+        assert_eq!(files, ["Bikes/Red KTM.tga"]);
+        assert!(install(&zip_of(&[("a.txt", b"")]), &track("RIDERS"), &game).unwrap_err().contains("no skin"));
         let _ = std::fs::remove_dir_all(&game);
     }
 
@@ -728,6 +766,14 @@ mod tests {
         let files = install(&bytes, &track, &game).unwrap();
         println!("{} -> {files:?}", track.name);
         assert!(game.join(&files[0]).metadata().unwrap().len() > 1000);
+        // A bike skin's .tga lands in the game's own BIKES folder.
+        std::fs::create_dir_all(game.join("RES")).unwrap();
+        std::fs::write(game.join("RES/BIKE.RES"), b"x").unwrap();
+        let skin = list(&SITES[0], "Bike_Skins", 1).unwrap().tracks.into_iter().find(Track::can_add).unwrap();
+        let bytes = retry(|| download(&skin.url, &job), &job.cancel).unwrap();
+        let files = install(&bytes, &skin, &game).unwrap();
+        println!("{} -> {files:?}", skin.name);
+        assert!(files[0].starts_with("BIKES/") && crate::game::find_ci(&game, &files[0]).is_some());
         std::fs::remove_dir_all(&game).unwrap();
     }
 }

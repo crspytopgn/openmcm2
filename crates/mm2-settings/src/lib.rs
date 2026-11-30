@@ -1325,6 +1325,7 @@ impl Settings {
 
 pub mod clean;
 pub mod laps;
+pub mod library;
 pub mod playtime;
 pub mod races;
 pub mod release;
