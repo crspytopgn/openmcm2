@@ -9,6 +9,10 @@ use glam::Mat4;
 
 /// The occlusion (r) and the contact shadows (g).
 const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg8Unorm;
+/// The occlusion blurred (r, g as AO_FORMAT), and when settled over the
+/// frames (fs_settle) how far off each pixel's surface is (a), to know it
+/// again the next frame.
+const AO_BLURRED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The moving models' motion on screen (objects.rs fs_motion): pixels
 /// back to where each was a frame ago, how far it is, and 1 where drawn.
 pub const MOTION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -390,7 +394,7 @@ impl Post {
                 ..Default::default()
             }),
             ao: pipeline(device, &single, "fs_ao", AO_FORMAT, None),
-            ao_blur: pipeline(device, &shader, "fs_ao_blur", AO_FORMAT, None),
+            ao_blur: pipeline(device, &shader, "fs_ao_blur", AO_BLURRED_FORMAT, None),
             ssr: pipeline(device, &single, "fs_ssr", HDR_FORMAT, None),
             depth_copy,
             bloom_first: pipeline(device, &shader, "fs_bloom_first", HDR_FORMAT, None),
@@ -412,7 +416,7 @@ impl Post {
             fsr_wanted: false,
             smaa: None,
             format,
-            ao_settle: pipeline(device, &single, "fs_settle", AO_FORMAT, None),
+            ao_settle: pipeline(device, &single, "fs_settle", AO_BLURRED_FORMAT, None),
             bounce_settle: pipeline(device, &single, "fs_settle", HDR_FORMAT, None),
             settle_last: std::cell::Cell::new(None),
             frame: std::cell::Cell::new(0),
@@ -499,10 +503,10 @@ impl Post {
         let half = (size.0.div_ceil(2), size.1.div_ceil(2));
         let ao = view(Self::texture(device, "ao", half, AO_FORMAT, 1, draw));
         let copied = draw | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
-        let blurred_texture = keep(Self::texture(device, "ao blurred", half, AO_FORMAT, 1, copied));
+        let blurred_texture = keep(Self::texture(device, "ao blurred", half, AO_BLURRED_FORMAT, 1, copied));
         let blurred = blurred_texture.create_view(&Default::default());
-        let ao_fresh = view(Self::texture(device, "ao this frame", half, AO_FORMAT, 1, draw));
-        let ao_kept_texture = keep(Self::texture(device, "ao settled before", half, AO_FORMAT, 1, copied));
+        let ao_fresh = view(Self::texture(device, "ao this frame", half, AO_BLURRED_FORMAT, 1, draw));
+        let ao_kept_texture = keep(Self::texture(device, "ao settled before", half, AO_BLURRED_FORMAT, 1, copied));
         let ao_kept = ao_kept_texture.create_view(&Default::default());
         let ssr = view(Self::texture(device, "reflections", half, HDR_FORMAT, 1, draw));
         let mut bloom = Vec::new();
@@ -704,7 +708,11 @@ impl Post {
         // The occlusion and the bounce settled over the frames, a part
         // worked out each (fs_settle); the last frame's view to find
         // where each surface was, when it was settled too.
-        let settle = showing.is_some_and(|e| e.settle) && (ao || contact > 0.0 || bounce);
+        // Only with the temporal anti-aliasing: its motion finds where a
+        // moving rider was (by the camera's move alone it would not be
+        // found, and its shading would flicker from part to part), and it
+        // evens out what little of the parts still shows.
+        let settle = showing.is_some_and(|e| e.settle) && taa.is_some() && (ao || contact > 0.0 || bounce);
         let frame = self.frame.get().wrapping_add(1);
         self.frame.set(frame);
         let before = if settle { self.settle_last.get() } else { None };
@@ -784,7 +792,7 @@ impl Post {
             modern: [
                 showing.is_some_and(|e| e.deband) as u32 as f32,
                 taa.is_some() as u32 as f32,
-                (frame % 64) as f32,
+                (frame % 60) as f32,
                 match (settle, before) {
                     (false, _) => 0.0,
                     (true, None) => 1.0,
