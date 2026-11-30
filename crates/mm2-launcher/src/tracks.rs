@@ -709,7 +709,9 @@ mod tests {
         std::fs::write(game.join("RES/BIKE.RES"), b"x").unwrap();
         std::fs::create_dir_all(game.join("Bikes")).unwrap();
         let files = install(&zip_of(&[("Red KTM.tga", b"tga"), ("x.env", b"no")]), &track("BIKES"), &game).unwrap();
-        assert_eq!(files, ["Bikes/Red KTM.tga"]);
+        // (BIKES on a disk that doesn't mind case, as macOS and Windows.)
+        assert_eq!(files.len(), 1);
+        assert!(files[0].eq_ignore_ascii_case("Bikes/Red KTM.tga"), "{files:?}");
         assert!(install(&zip_of(&[("a.txt", b"")]), &track("RIDERS"), &game).unwrap_err().contains("no skin"));
         let _ = std::fs::remove_dir_all(&game);
     }
