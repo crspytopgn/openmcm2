@@ -480,7 +480,11 @@ fn main() -> Result<(), BoxError> {
         let (n, seed) = v.split_once(':').unwrap_or((v, "0"));
         Some(gates::RandomGates { count: n.parse().ok()?, seed: seed.parse().ok()? })
     });
-    let mut track = load_track(path, course, riders, Vec::new(), PLAYER, ghost, random)?;
+    let mut rides = Vec::new();
+    if tape.is_none() && ghost.is_none() {
+        mm1_grid(path, riders, &mut rides);
+    }
+    let mut track = load_track(path, course, riders, rides, PLAYER, ghost, random)?;
     if let Some(out) = flag("--screenshot") {
         let (w, h) = flag("--size")
             .and_then(|s| s.split_once('x'))
@@ -3455,6 +3459,21 @@ fn plate_number(rider: usize) -> u32 {
 
 /// Which of them the player rides.
 const PLAYER: usize = 0;
+/// On a first-game track the computer's riders (the empty `rides` past
+/// the player's) ride the first game's bikes and riders, when its files
+/// are there; else they keep the second game's grid.
+fn mm1_grid(track: &Path, riders: usize, rides: &mut Vec<Option<roster::Ride>>) {
+    if !mm1_tracks::is_track(track) || !mm1_rides::on() {
+        return;
+    }
+    rides.resize(rides.len().max(riders), None);
+    for (i, ride) in rides.iter_mut().enumerate().skip(1) {
+        if ride.is_none() {
+            *ride = roster::Roster::mm1_ride(i, plate_number(i));
+        }
+    }
+}
+
 /// Each racer's place on the next start grid, from 0, when not their
 /// own (a series' grid by points); taken by `start_grid`.
 static GRID_ORDER: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
@@ -5737,7 +5756,14 @@ impl App {
     }
 
     /// Starts loading the chosen race's track.
-    fn load(&mut self, setup: frontend::Setup) {
+    fn load(&mut self, mut setup: frontend::Setup) {
+        // On a first-game track the computer's riders ride the first
+        // game's bikes and riders, when its files are there (else the
+        // second game's grid). Not in network races (the other players
+        // may not have them) or ghost races (the ghost is the player's).
+        if setup.net.is_none() && setup.mode != frontend::GHOST {
+            mm1_grid(&setup.track, setup.opponents as usize + 1, &mut setup.rides);
+        }
         let (path, course, riders) = (
             setup.track.clone(),
             setup.course,
