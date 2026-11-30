@@ -149,6 +149,7 @@ mod rumble;
 #[cfg(all(feature = "gyro", not(target_arch = "wasm32")))]
 mod gyro;
 mod lapgap;
+mod studio;
 mod tweaks;
 mod water;
 mod display;
@@ -5847,7 +5848,11 @@ impl App {
                 self.net = setup.net;
                 self.event = Some(setup.event);
                 // A race on random gates goes in no records (0x49d180).
-                let counts = !practice && setup.net.is_none() && self.tape.is_none() && setup.random_gates.is_none() && self.trailer.is_none();
+                // The Physics Studio's setup only off the network, and
+                // not in a replay or the trailer.
+                studio::allow(setup.net.is_none() && self.tape.is_none() && self.trailer.is_none());
+                let physics_modified = studio::modified();
+                let counts = !practice && setup.net.is_none() && self.tape.is_none() && setup.random_gates.is_none() && self.trailer.is_none() && !physics_modified;
                 self.records = counts.then(|| screens::records::Entry {
                     event: setup.event as u32,
                     track: setup.track.clone(),
@@ -5866,7 +5871,7 @@ impl App {
                     && setup.random_gates.is_none()
                     && setup.net.is_none_or(|n| !n.tag_ball && !n.tag_stunts);
                 let t = tweaks::get();
-                let fair = t.air_steer == 0 && t.air_brake == 0 && !t.quick_get_up && !t.forgiving_landings;
+                let fair = t.air_steer == 0 && t.air_brake == 0 && !t.quick_get_up && !t.forgiving_landings && !physics_modified;
                 let lap_event = matches!(setup.event, frontend::EventKind::Baja | frontend::EventKind::Nationals | frontend::EventKind::Supercross | frontend::EventKind::Enduro);
                 playclock::race_began((self.tape.is_none() && self.trailer.is_none()).then(|| {
                     let cc = setup.ride.as_ref().map_or(250, |r| r.bike.cc);

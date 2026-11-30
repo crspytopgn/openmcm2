@@ -134,7 +134,7 @@ export const EXTRAS = [
     { key: "free_tracks", flag: "free-tracks", label: "Our own free tracks", about: "The tracks we made for the Free Pack, in the single race and multiplayer track lists. Off, they only show for an event that has no other track, so add player-made tracks (the starter set under Your own tracks) to ride those instead. The Pro Circuit with the Free Pack and races hosted on one of them work either way." },
     { key: "demo_tracks", flag: "demo-tracks", label: "More demo tracks", about: "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included." },
     { key: "riders", flag: "gate-riders", label: "Riders on the gate", about: "Up to 30 riders in a single race. 0 is the original game's count.", range: [0, 30, 1, ""], off: 0 },
-    { key: "no_leaderboards", flag: "no-leaderboards", label: "Keep my laps off the leaderboards", keep: true, about: "The lap leaderboards are on unless you tick this: after a race, your best laps go to the OpenMCM2 leaderboard under your rider name (High Scores, Online shows everyone's), each with its ghost (where the bike was, a few times a second) so the fastest lap on each track can be raced." },
+    { key: "no_leaderboards", flag: "no-leaderboards", label: "Keep my laps off the leaderboards", keep: true, about: "The lap leaderboards are on unless you tick this: after a race, your best laps go to the OpenMCM2 leaderboard under your rider name (High Scores, Online shows everyone's), each with its ghost (where the bike was, a few times a second) so the fastest lap on each track can be raced. The server checks the ghost fits the lap before the lap counts." },
     { key: "online_ghosts", flag: "online-ghosts", label: "Race the leaderboard ghosts", about: "Off unless you turn it on. The server keeps the ghost of the fastest leaderboard lap on each track and course. In the game, Replays, Saved Ghost Race Files lists the online ghosts for your tracks under your own: pick one and Start to race it as a ghost race." },
     { key: "no_builder_menu", flag: "no-builder-menu", label: "No Course Builder on the main menu", keep: true, about: "The main menu has a shovel link on its chain, above Help, that opens the Course Builder, unless you tick this. Ticked, the main menu is exactly the original's, and the builder is still under Options, Tweaks." },
     { key: "no_share_playtime", flag: "no-share-playtime", label: "Don't add my time to everyone's", keep: true, about: "Unless you tick this, how long you play each event, track and bike class is added to everyone's on the OpenMCM2 server, with no name or anything else that says who you are." },
@@ -225,6 +225,90 @@ export const LOOK_ABOUT = {
   nextgen: ABOUT_NEXTGEN,
 };
 
+// ---- The Physics Studio (mm2_settings::physics) ----
+
+/// Its knobs, in the order of a code's bytes: key, label, about, min, max (%).
+export const PHYSICS_KNOBS = [
+  ["gravity", "Gravity", "How hard bike and rider are pulled down. Lower flies further and lands softer.", 20, 200],
+  ["power", "Engine power", "How hard the engine pulls.", 25, 300],
+  ["weight", "Weight", "How heavy bike and rider are. Heavier is slower to speed up, turn and stop.", 50, 200],
+  ["grip", "Grip", "How well the tyres hold on every surface, for turning and braking.", 25, 300],
+  ["brakes", "Brakes", "How hard the brakes stop you.", 25, 300],
+  ["drag", "Air drag", "How much the air slows you. Lower goes faster at the top end.", 0, 300],
+  ["springs", "Springs", "How stiff the suspension is. Softer soaks up landings; stiffer bounces.", 25, 300],
+  ["damping", "Damping", "How fast the suspension settles. Low keeps it bouncing.", 25, 300],
+  ["flip", "Air flip", "How fast leaning forward and back turns the bike over in the air.", 0, 300],
+  ["twist", "Air turn", "How fast steering turns the bike in the air.", 0, 300],
+  ["toughness", "Toughness", "How big a hit you take before you crash.", 50, 500],
+];
+const PHYSICS_STEP = 5;
+const physicsWith = (changes) => PHYSICS_KNOBS.map(([k]) => changes[k] ?? 100);
+/// The ready-made setups: name, about, knobs.
+export const PHYSICS_PRESETS = [
+  ["Original", "The original game's physics.", physicsWith({})],
+  ["Arcade", "More power and grip, quicker in the air, harder to crash.", physicsWith({ power: 130, grip: 150, brakes: 130, flip: 150, twist: 150, toughness: 200 })],
+  ["Moon", "A fifth of the gravity and thin air. Huge, slow jumps.", physicsWith({ gravity: 20, drag: 50, toughness: 300 })],
+  ["Floaty", "Gravity at 60%: longer, softer jumps.", physicsWith({ gravity: 60, toughness: 150 })],
+  ["Stunt", "Lighter gravity and fast air flips and turns for tricks.", physicsWith({ gravity: 75, flip: 200, twist: 200, toughness: 250 })],
+  ["Monster", "A huge engine on a heavier bike.", physicsWith({ power: 250, weight: 120, grip: 150 })],
+  ["Ice", "Hardly any grip. Slide everywhere.", physicsWith({ grip: 30, brakes: 50 })],
+  ["Pogo", "Stiff springs and little damping: bouncy.", physicsWith({ springs: 250, damping: 40 })],
+  ["Plush", "Soft, well-damped suspension.", physicsWith({ springs: 70, damping: 130 })],
+  ["Unbreakable", "The original's riding, but it takes a huge hit to crash.", physicsWith({ toughness: 500 })],
+];
+const ABOUT_PHYSICS = "Change your bike's physics: gravity, power, grip and more. Only your bike, and never in online races. While anything is changed, laps and records don't count and the race shows \"Physics modified\". Off, or every knob at 100%, is the original game.";
+
+const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/// A share code (mm2_settings::code): KIND, then Crockford base32 of a
+/// version byte, the bytes and a check byte, in groups of four.
+export function shareCode(kind, data) {
+  const bytes = [1, ...data];
+  bytes.push((bytes.reduce((a, b) => (a + b) & 255, 0) ^ 0x5a) & 255);
+  let acc = 0, bits = 0, chars = "";
+  for (const b of bytes) {
+    acc = (acc << 8) | b;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      chars += B32[(acc >> bits) & 31];
+    }
+    acc &= (1 << bits) - 1;
+  }
+  if (bits > 0) chars += B32[(acc << (5 - bits)) & 31];
+  return kind.toUpperCase() + chars.replace(/(.{1,4})/g, "-$1");
+}
+/// A code's bytes if it is of `kind` and its check matches, else null.
+export function readShareCode(text, kind) {
+  const m = String(text).trim().match(/^([A-Za-z0-9]+)[- ](.*)$/s);
+  if (!m || m[1].toUpperCase() !== kind) return null;
+  let acc = 0, bits = 0;
+  const bytes = [];
+  for (let c of m[2].replace(/[-\s]/g, "").toUpperCase()) {
+    if (c === "I" || c === "L") c = "1";
+    if (c === "O") c = "0";
+    const v = B32.indexOf(c);
+    if (v < 0) return null;
+    acc = (acc << 5) | v;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((acc >> bits) & 255);
+      acc &= (1 << bits) - 1;
+    }
+  }
+  if (bytes.length < 2 || bytes[0] !== 1) return null;
+  const check = bytes.pop();
+  if (((bytes.reduce((a, b) => (a + b) & 255, 0) ^ 0x5a) & 255) !== check) return null;
+  return bytes.slice(1);
+}
+const physicsClamp = (v) => v.map((x, i) => Math.min(PHYSICS_KNOBS[i][4], Math.max(PHYSICS_KNOBS[i][3], Math.round(x / PHYSICS_STEP) * PHYSICS_STEP)));
+export const physicsCode = (v) => shareCode("PHYS", physicsClamp(v).map((x) => x / PHYSICS_STEP));
+export function physicsFromCode(text) {
+  const b = readShareCode(text, "PHYS");
+  return b && b.length === PHYSICS_KNOBS.length ? physicsClamp(b.map((x) => x * PHYSICS_STEP)) : null;
+}
+const physicsOriginal = (v) => v.every((x) => x === 100);
+
 export function defaults() {
   const s = {
     enhanced: false,
@@ -235,6 +319,8 @@ export function defaults() {
     detail: 0.5,
     upgrades: Object.fromEntries(UPGRADES.map(([n]) => [n, presetHas("medium", n)])),
     show_fps: false,
+    physics_studio: false,
+    physics: physicsWith({}),
   };
   for (const [, list] of EXTRAS) for (const e of list) s[e.key] = e.range ? e.off : false;
   return s;
@@ -283,11 +369,13 @@ export function save(s) {
 /// Whether every extra is off, as the original game played.
 export function isOriginal(s) {
   // The sharing and network choices aren't extras: "Back to the original" keeps them.
-  return EXTRAS.every(([, list]) => list.every((e) => e.keep || s[e.key] === (e.range ? e.off : false)));
+  return !s.physics_studio && EXTRAS.every(([, list]) => list.every((e) => e.keep || s[e.key] === (e.range ? e.off : false)));
 }
 
 export function original(s) {
   for (const [, list] of EXTRAS) for (const e of list) if (!e.keep) s[e.key] = e.range ? e.off : false;
+  // The Physics Studio goes off; its setup is kept for next time.
+  s.physics_studio = false;
 }
 
 /// The game's options for `s`, each as the game takes it less its "--"
@@ -317,6 +405,9 @@ export function args(s) {
     a.push(`enhanced=${list.join(",")}`);
   }
   if (s.show_fps) a.push("show-fps");
+  if (s.physics_studio && Array.isArray(s.physics) && s.physics.length === PHYSICS_KNOBS.length && !physicsOriginal(s.physics)) {
+    a.push(`physics=${physicsCode(s.physics)}`);
+  }
   for (const [, list] of EXTRAS) {
     for (const e of list) {
       if (e.range) {
@@ -490,10 +581,56 @@ export function render(lookBox, box, s, changed) {
       }
     }
   }
+  extras.append(physicsBox(s, set, () => (back.disabled = isOriginal(s))));
   extras.append(el("h3", { textContent: "Screen" }));
   extras.append(checkbox("Show frame rate", "The frames a second at the bottom left (F2 too).", s.show_fps, (on) => set("show_fps", on)));
   extras.append(el("p", { className: "hint", textContent: "Many of these thanks to Daniel (dwolp).", title: "Thanks to Daniel (github.com/dwolp) for many of these, and for the fixes that came with them." }));
   box.append(extras);
+}
+
+/// The Physics Studio: its switch, a preset, the knobs and the share code.
+function physicsBox(s, set, touched) {
+  if (!Array.isArray(s.physics) || s.physics.length !== PHYSICS_KNOBS.length) s.physics = physicsWith({});
+  const box = el("div", {}, el("h3", { textContent: "Physics Studio", title: ABOUT_PHYSICS }));
+  box.append(checkbox("Physics Studio", ABOUT_PHYSICS, !!s.physics_studio, (on) => set("physics_studio", on, true)));
+  if (!s.physics_studio) return box;
+  const keep = (v) => {
+    s.physics = v;
+    set("physics", v, true);
+  };
+  const now = PHYSICS_PRESETS.find(([, , v]) => v.every((x, i) => x === s.physics[i]));
+  const choices = [...(now ? [] : [["custom", "Custom"]]), ...PHYSICS_PRESETS.map(([n]) => [n, n])];
+  box.append(el("label", { className: "check", title: "Ready-made setups. Change any knob below after picking one." }, "Preset ",
+    select(choices, now ? now[0] : "custom", (n) => {
+      const p = PHYSICS_PRESETS.find(([m]) => m === n);
+      if (p) keep([...p[2]]);
+    }, "Ready-made setups. Change any knob below after picking one.")));
+  PHYSICS_KNOBS.forEach(([, label, about, min, max], i) => {
+    const hover = `${about} 100% is the original game.`;
+    const [r, out] = slider(min, max, PHYSICS_STEP, "%", s.physics[i], (v) => {
+      s.physics[i] = Number(v);
+      save(s);
+      touched();
+    }, hover);
+    r.addEventListener("change", () => keep([...s.physics]));
+    box.append(el("label", { className: "range", title: hover }, label + " ", r, out));
+  });
+  const code = el("input", { type: "text", readOnly: true, value: physicsCode(s.physics), size: 30, title: "This setup's share code, to paste in a chat." });
+  const copy = el("button", { className: "small", textContent: "Copy", title: "Copies this setup's code." });
+  copy.addEventListener("click", () => navigator.clipboard?.writeText(code.value).catch(() => {}));
+  box.append(el("div", { className: "check" }, "Share code ", code, " ", copy));
+  const paste = el("input", { type: "text", placeholder: "Paste a PHYS- code", size: 30 });
+  const use = el("button", { className: "small", textContent: "Use", disabled: true, title: "Sets the knobs from a code someone shared." });
+  paste.addEventListener("input", () => (use.disabled = !physicsFromCode(paste.value)));
+  use.addEventListener("click", () => {
+    const v = physicsFromCode(paste.value);
+    if (v) keep(v);
+  });
+  box.append(el("div", { className: "check" }, paste, " ", use));
+  const reset = el("button", { className: "small", textContent: "Original physics", disabled: physicsOriginal(s.physics), title: "Every knob back to 100%." });
+  reset.addEventListener("click", () => keep(physicsWith({})));
+  box.append(reset);
+  return box;
 }
 
 /// A file of the player's own (the intro video): its name, Choose and

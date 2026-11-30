@@ -575,6 +575,11 @@ pub struct More {
     /// for an event that has no other track. The Pro Circuit, replays and
     /// a host's race on one still use them either way.
     pub free_tracks: bool,
+    /// The Physics Studio: the player's bike with the setup's changes to
+    /// the original's physics (`--physics=PHYS-...`, given only while it
+    /// is on and changes something). Laps and records don't count then.
+    pub physics_studio: bool,
+    pub physics: physics::Setup,
     /// The player's own intro video, played in place of the game's intro
     /// movie: a video file on their computer, none (empty) for the game's
     /// own (`--intro-video=PATH`). In a browser the page keeps the file
@@ -627,6 +632,8 @@ impl Default for More {
             cut_content: false,
             demo_tracks: false,
             free_tracks: false,
+            physics_studio: false,
+            physics: physics::Setup::ORIGINAL,
             intro_video: String::new(),
             mm1_folder: String::new(),
         }
@@ -680,6 +687,8 @@ impl More {
             "cut_content" => self.cut_content = yes,
             "demo_tracks" => self.demo_tracks = yes,
             "free_tracks" => self.free_tracks = yes,
+            "physics_studio" => self.physics_studio = yes,
+            "physics" => self.physics = physics::Setup::from_text(v.trim()),
             "intro_video" => self.intro_video = v.trim().to_string(),
             "mm1_folder" => self.mm1_folder = v.trim().to_string(),
             _ => return false,
@@ -690,7 +699,7 @@ impl More {
     fn text(&self) -> String {
         let b = |v: bool| if v { "1" } else { "0" };
         format!(
-            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nintro_video={}\nmm1_folder={}\n",
+            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nphysics_studio={}\nphysics={}\nintro_video={}\nmm1_folder={}\n",
             b(self.own_skins),
             b(self.all_gear),
             b(self.track_filter),
@@ -720,6 +729,8 @@ impl More {
             b(self.cut_content),
             b(self.demo_tracks),
             b(self.free_tracks),
+            b(self.physics_studio),
+            self.physics.text(),
             self.intro_video,
             self.mm1_folder,
         )
@@ -770,6 +781,9 @@ impl More {
                 a.push(format!("{flag}={v}"));
             }
         }
+        if let Some(code) = self.physics_code() {
+            a.push(format!("--physics={code}"));
+        }
         if !self.intro_video.is_empty() {
             a.push(format!("--intro-video={}", self.intro_video));
         }
@@ -781,6 +795,18 @@ impl More {
             a.push(format!("--leaderboard-url={}", if self.leaderboard_url.is_empty() { "none" } else { &self.leaderboard_url }));
         }
         a
+    }
+
+    /// The Physics Studio's share code, when it is on and changes
+    /// something.
+    pub fn physics_code(&self) -> Option<String> {
+        (self.physics_studio && !self.physics.is_original()).then(|| self.physics.code())
+    }
+
+    /// The physics setup the bike rides with: the original unless the
+    /// Physics Studio is on.
+    pub fn physics_setup(&self) -> physics::Setup {
+        if self.physics_studio { self.physics } else { physics::Setup::ORIGINAL }
     }
 
     /// Reads them back from the viewer's arguments.
@@ -809,6 +835,8 @@ impl More {
             cut_content: has("--cut-content"),
             demo_tracks: has("--demo-tracks"),
             free_tracks: has("--free-tracks"),
+            physics_studio: value("--physics").is_some_and(|v| !physics::Setup::from_text(v).is_original()),
+            physics: value("--physics").map_or(physics::Setup::ORIGINAL, physics::Setup::from_text),
             ..d.clone()
         };
         for (flag, key) in [
@@ -937,6 +965,8 @@ impl Settings {
             original_lan: m.original_lan,
             builder_menu: m.builder_menu,
             whistle: m.whistle,
+            // The Physics Studio goes off; its setup is kept for next time.
+            physics: m.physics,
             ..More::default()
         };
     }
@@ -1324,8 +1354,10 @@ impl Settings {
 }
 
 pub mod clean;
+pub mod code;
 pub mod laps;
 pub mod library;
+pub mod physics;
 pub mod playtime;
 pub mod races;
 pub mod release;
@@ -1547,6 +1579,8 @@ mod tests {
             cut_content: true,
             demo_tracks: true,
             free_tracks: true,
+            physics_studio: true,
+            physics: physics::PRESETS[2].setup,
             intro_video: "/videos/My intro (4K).mp4".into(),
             mm1_folder: "/games/Motocross Madness".into(),
         };
@@ -1554,6 +1588,14 @@ mod tests {
         s.freepack = Some("/packs/free".into());
         assert_eq!(Settings::parse(&s.text()), s);
         assert_eq!(s.args()[..2], ["--freepack".to_string(), "/packs/free".to_string()]);
+        assert_eq!(More::from_args(&s.more.args()), s.more);
+        {
+            // The Physics Studio off sends no setup, and off reads back.
+            let mut m = s.more.clone();
+            m.physics_studio = false;
+            assert!(!m.args().iter().any(|a| a.starts_with("--physics")));
+            assert!(More::from_args(&m.args()).physics_setup().is_original());
+        }
         assert!(s.args().contains(&"--new-menus".to_string()));
         {
             // The original's menus over the free graphics, then the new

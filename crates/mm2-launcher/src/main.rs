@@ -151,6 +151,8 @@ struct Launcher {
     bridge: Option<(Child, String)>,
     /// The race code or address typed for it.
     bridge_to: String,
+    /// The Physics Studio's share code box.
+    physics_paste: String,
     /// The Free Pack being unpacked.
     pack_import: Option<Arc<game::Progress>>,
     /// The Free Pack being downloaded or updated.
@@ -629,6 +631,7 @@ impl Launcher {
             running: None,
             bridge: None,
             bridge_to: String::new(),
+            physics_paste: String::new(),
             export_pick: None,
             export_job: None,
             ai_job: None,
@@ -2165,6 +2168,8 @@ impl Launcher {
             tile(ui, &mut s.one_lap, "One-lap races", "National and Supercross races can be 1 lap long (the original starts at 2). A 1-lap race sends no leaderboard lap, as laps count from lap 2.");
             look::note(ui, "Difficulty: in the game's Tweaks.", "The difficulty table is in the game: Options, Tweaks..., Difficulty... Most extras here are also in the game: Options, then Tweaks... at the bottom.");
         });
+        self.physics_card(ui);
+        let s = &mut self.settings;
         look::card(ui, icon::ICON_SPEED, "Race display and camera", |ui| {
             tile(ui, &mut s.sharp_display, "Modernised HUD", "Crisp see-through race panel, radar and speedometer at your screen's resolution.");
             tile(ui, &mut s.kmh, "Speedometer in km/h", "The speed in kilometres an hour instead of miles an hour.");
@@ -2211,6 +2216,64 @@ impl Launcher {
         self.leaderboard_card(ui);
         self.network_card(ui);
         look::note(ui, "Many of these thanks to Daniel (dwolp).", "Thanks to Daniel (github.com/dwolp) for many of these, the new launcher, the ray tracing and night races, and the fixes that came with them.");
+    }
+
+    /// The Physics Studio: the player's bike with changed physics, set by
+    /// knobs or a preset and passed round as a share code.
+    fn physics_card(&mut self, ui: &mut egui::Ui) {
+        use look::icon;
+        use mm2_settings::physics::{Setup, KNOBS, PRESETS};
+        let m = &mut self.settings.more;
+        look::card(ui, icon::ICON_TUNE, "Physics Studio", |ui| {
+            let w = ui.available_width();
+            look::switch_tile(ui, &mut m.physics_studio, "Physics Studio", "Change your bike's physics: gravity, power, grip and more. Only your bike, and never in online races. While anything is changed, laps and records don't count and the race shows \"Physics modified\". Off, or every knob at 100%, is the original game.", w);
+            ui.add_enabled_ui(m.physics_studio, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("Preset").family(look::bold_family()));
+                    let now = m.physics.preset().map_or("Custom", |p| p.name);
+                    egui::ComboBox::from_id_salt("physics_preset").selected_text(now).show_ui(ui, |ui| {
+                        for p in &PRESETS {
+                            if ui.selectable_label(m.physics == p.setup, p.name).on_hover_text(p.about).clicked() {
+                                m.physics = p.setup;
+                            }
+                        }
+                    });
+                    look::info(ui, "Ready-made setups. Change any knob below after picking one.");
+                });
+                for (k, v) in KNOBS.iter().zip(m.physics.0.iter_mut()) {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(k.label).family(look::bold_family()));
+                        let about = format!("{} 100% is the original game.", k.about);
+                        ui.add(egui::Slider::new(v, k.min..=k.max).step_by(mm2_settings::physics::STEP as f64).suffix("%")).on_hover_text(&about);
+                        look::info(ui, &about);
+                    });
+                }
+                ui.horizontal(|ui| {
+                    let code = m.physics.code();
+                    ui.label(egui::RichText::new("Share code").family(look::bold_family()));
+                    ui.monospace(&code);
+                    if ui.button(look::with(icon::ICON_CONTENT_COPY, "Copy")).on_hover_text("Copies this setup's code, to paste in a chat.").clicked() {
+                        ui.ctx().copy_text(code);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.physics_paste).hint_text("Paste a PHYS- code").desired_width(220.0));
+                    let read = Setup::from_code(&self.physics_paste);
+                    if ui.add_enabled(read.is_some(), egui::Button::new("Use")).on_hover_text("Sets the knobs from a code someone shared.").clicked() {
+                        if let Some(setup) = read {
+                            m.physics = setup;
+                            self.physics_paste.clear();
+                        }
+                    }
+                    if !self.physics_paste.trim().is_empty() && read.is_none() {
+                        ui.label(look::weak("Not a physics code"));
+                    }
+                });
+                if ui.add_enabled(!m.physics.is_original(), egui::Button::new(look::with(icon::ICON_HISTORY, "Original physics"))).on_hover_text("Every knob back to 100%.").clicked() {
+                    m.physics = Setup::ORIGINAL;
+                }
+            });
+        });
     }
 
     /// The Course Builder, which opens in the game.
@@ -2487,7 +2550,7 @@ impl Launcher {
                 ui,
                 &mut m.leaderboards,
                 "Lap leaderboards",
-                "On unless you turn it off. Sends your best lap in each race (Practice, Ghost, multiplayer races and free roam too) from lap 2 on, with the riding extras off, under your rider name, and its ghost (where the bike was, a few times a second) so the fastest lap on each track can be raced. In Nationals and Supercross, a lap with more than 6 seconds riding off the course doesn't count (time down in a crash is fine). In the game: High Scores, Online.",
+                "On unless you turn it off. Sends your best lap in each race (Practice, Ghost, multiplayer races and free roam too) from lap 2 on, with the riding extras off, under your rider name, and its ghost (where the bike was, a few times a second) so the fastest lap on each track can be raced. The server checks the ghost fits the lap before the lap counts. In Nationals and Supercross, a lap with more than 6 seconds riding off the course doesn't count (time down in a crash is fine). In the game: High Scores, Online.",
                 ui.available_width(),
             );
             if !m.leaderboards {

@@ -307,9 +307,14 @@ fn step(
     if director.shot.cam == trailer::Cam::Race {
         r.watched = Some(rider);
     }
-    let riders: Vec<Vec3> = r.racers.iter().enumerate().filter(|&(i, _)| i != rider && !r.away(i)).map(|(_, x)| x.bike.position()).collect();
+    // Where the bikes are drawn, between the computer riders' frames (36
+    // a second) and the bike's steps (50 a second), not where their last
+    // one left them: a camera on the last frame's place jumped with each,
+    // a stutter every few pictures in slow motion.
+    let drawn = |b: &crate::race::Bike| b.place().w_axis.truncate();
+    let riders: Vec<Vec3> = r.racers.iter().enumerate().filter(|&(i, _)| i != rider && !r.away(i)).map(|(_, x)| drawn(&x.bike)).collect();
     let b = &r.racers[rider].bike;
-    let view = trailer::View { at: b.position(), velocity: b.velocity(), forward: b.forward(), riders: &riders };
+    let view = trailer::View { at: drawn(b), velocity: b.velocity(), forward: b.forward(), riders: &riders };
     let (height, solid) = looks(track);
     let (eye, target, fov) = director.camera(&view, game, r.fov(), into, dt, &trailer::Scene { height: &height, solid: &solid });
     let mut splashes = Vec::new();
