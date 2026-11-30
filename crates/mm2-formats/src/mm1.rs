@@ -384,8 +384,38 @@ pub fn parse_dat(bytes: &[u8]) -> Result<Vec<Point>> {
 /// Each straight cell gives its middle, each turn the middle of its
 /// curve (a quarter circle round the corner the course turns about).
 pub fn parse_pieces(bytes: &[u8]) -> Result<Vec<Point>> {
-    const N: usize = 16;
-    const CELL: f32 = 16.0;
+    let (cells, kind) = piece_walk(bytes)?;
+    let pad = EDITOR_PAD as f32;
+    let middle = |i: usize| [((i / N) as f32 + 0.5) * CELL + pad, ((N - 1 - i % N) as f32 + 0.5) * CELL + pad];
+    let n = cells.len();
+    Ok((0..n)
+        .map(|k| {
+            let (p, c, q) = (middle(cells[(k + n - 1) % n]), middle(cells[k]), middle(cells[(k + 1) % n]));
+            let (din, dout) = ([c[0] - p[0], c[1] - p[1]], [q[0] - c[0], q[1] - c[1]]);
+            let at = if din == dout {
+                c
+            } else {
+                // The edges in and out, the corner between them, and the
+                // curve's middle half a cell from that corner.
+                let e = [(c[0] + p[0]) / 2.0, (c[1] + p[1]) / 2.0];
+                let x = [(c[0] + q[0]) / 2.0, (c[1] + q[1]) / 2.0];
+                let corner = [e[0] + x[0] - c[0], e[1] + x[1] - c[1]];
+                let m = [(e[0] + x[0]) / 2.0 - corner[0], (e[1] + x[1]) / 2.0 - corner[1]];
+                let l = (m[0] * m[0] + m[1] * m[1]).sqrt().max(1e-3);
+                [corner[0] + m[0] / l * CELL / 2.0, corner[1] + m[1] / l * CELL / 2.0]
+            };
+            Point { x: at[0] * GRID_FT, z: at[1] * GRID_FT, width: 0.0, kind: kind[cells[k]] }
+        })
+        .collect())
+}
+
+/// The piece grid's side, in cells, and a cell's, in terrain units.
+const N: usize = 16;
+const CELL: f32 = 16.0;
+
+/// Walks a piece grid from its start cell round to it again: the cells
+/// in order and every cell's piece kind.
+fn piece_walk(bytes: &[u8]) -> Result<(Vec<usize>, Vec<u32>)> {
     if bytes.len() != 8 + N * N * 24 {
         return Err(Error::Corrupt("MM1 piece grid has an odd size"));
     }
@@ -423,28 +453,60 @@ pub fn parse_pieces(bytes: &[u8]) -> Result<Vec<Point>> {
     if cells.len() < 4 {
         return Err(Error::Corrupt("MM1 piece grid course is too short"));
     }
-    let pad = EDITOR_PAD as f32;
-    let middle = |i: usize| [((i / N) as f32 + 0.5) * CELL + pad, ((N - 1 - i % N) as f32 + 0.5) * CELL + pad];
-    let n = cells.len();
-    Ok((0..n)
-        .map(|k| {
-            let (p, c, q) = (middle(cells[(k + n - 1) % n]), middle(cells[k]), middle(cells[(k + 1) % n]));
-            let (din, dout) = ([c[0] - p[0], c[1] - p[1]], [q[0] - c[0], q[1] - c[1]]);
-            let at = if din == dout {
-                c
+    Ok((cells, kind))
+}
+
+/// How the first game sets its computer riders' speed round a lap
+/// course (0x46ce20, run once as the race is set up): from how far the
+/// course turns over the next two legs from each point. A National
+/// (`supercross` false) is taken at 160 ft/s, or 88 past a quarter turn;
+/// a Supercross (the season and the canyon tracks) at 160 easing to 85 at
+/// an eighth of a turn, and 85 past it. Never under 40. A rider takes a
+/// leg no faster than the speed of the point it rides toward (0x46dd79).
+///
+/// For a Supercross the game first draws its line in through the turns
+/// (100 rounds of each point stepping a foot toward the middle of its
+/// neighbours and the one before it a foot away, within three tenths of
+/// the course's width, jumps left on the middle). Ridden by the second
+/// game's riders that line crashed them more than the curves the port
+/// lays through the turn pieces (`parse_pieces`), so the port keeps its
+/// line and takes only the speeds.
+pub fn ai_speeds(points: &[Point], supercross: bool) -> Vec<f32> {
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
+    let n = points.len();
+    if n < 3 {
+        return vec![160.0; n];
+    }
+    let at = |i: usize| [points[i % n].x, points[i % n].z];
+    let heading = |a: [f32; 2], b: [f32; 2]| (b[0] - a[0]).atan2(b[1] - a[1]);
+    let wrap = |t: f32| {
+        if t > PI {
+            t - TAU
+        } else if t < -PI {
+            t + TAU
+        } else {
+            t
+        }
+    };
+    (0..n)
+        .map(|i| {
+            let (b, c, a, a2) = (at(i + n - 1), at(i), at(i + 1), at(i + 2));
+            let (h0, h1, h2) = (heading(b, c), heading(c, a), heading(a, a2));
+            let turn = wrap(h1 - h0).abs() + wrap(h2 - h1).abs();
+            let speed = if !supercross {
+                if turn <= FRAC_PI_2 {
+                    160.0
+                } else {
+                    88.0
+                }
+            } else if turn < FRAC_PI_4 {
+                160.0 - 75.0 * turn * (4.0 / PI)
             } else {
-                // The edges in and out, the corner between them, and the
-                // curve's middle half a cell from that corner.
-                let e = [(c[0] + p[0]) / 2.0, (c[1] + p[1]) / 2.0];
-                let x = [(c[0] + q[0]) / 2.0, (c[1] + q[1]) / 2.0];
-                let corner = [e[0] + x[0] - c[0], e[1] + x[1] - c[1]];
-                let m = [(e[0] + x[0]) / 2.0 - corner[0], (e[1] + x[1]) / 2.0 - corner[1]];
-                let l = (m[0] * m[0] + m[1] * m[1]).sqrt().max(1e-3);
-                [corner[0] + m[0] / l * CELL / 2.0, corner[1] + m[1] / l * CELL / 2.0]
+                85.0
             };
-            Point { x: at[0] * GRID_FT, z: at[1] * GRID_FT, width: 0.0, kind: kind[cells[k]] }
+            speed.max(40.0)
         })
-        .collect())
+        .collect()
 }
 
 /// A lap course from either kind of `.dat`.
@@ -545,7 +607,10 @@ pub fn env(
             // grid's start cell 7.4 units on towards the next cell.
             let points_file = parse_dat(file).is_ok();
             let ahead = if points_file { 0.0 } else { PIECE_START * GRID_FT };
-            extra.push((format!("{stem}.tdf"), course(&points, ahead)));
+            // The first game's computer riders' speeds round it: a piece
+            // grid's by its Supercross rule.
+            let speeds = ai_speeds(&points, !points_file);
+            extra.push((format!("{stem}.tdf"), course(&points, &speeds, ahead)));
             if let Some(p) = preview {
                 extra.push((format!("{stem}.tga"), p.to_vec()));
             }
@@ -780,7 +845,9 @@ const PIECE_START: f32 = 7.4;
 /// A lap course through the points, in the second game's `.tdf` tags:
 /// one node of cross-sections round the loop and back to the first, the
 /// start `ahead` ft on from the first point and the finish 7 ft behind it.
-fn course(points: &[Point], ahead: f32) -> Vec<u8> {
+/// Each cross-section carries its point's computer rider speed from
+/// `speeds` (tag 96).
+fn course(points: &[Point], speeds: &[f32], ahead: f32) -> Vec<u8> {
     let mut out = Vec::new();
     let tag = |out: &mut Vec<u8>, t: u8| out.push(t);
     let f = |out: &mut Vec<u8>, v: f32| out.extend_from_slice(&v.to_le_bytes());
@@ -825,6 +892,10 @@ fn course(points: &[Point], ahead: f32) -> Vec<u8> {
             for v in [c[0] + side[0] * k, 0.0, c[1] + side[1] * k] {
                 f(&mut out, v);
             }
+        }
+        if let Some(&speed) = speeds.get(i % n) {
+            tag(&mut out, 96);
+            f(&mut out, speed);
         }
     }
     tag(&mut out, 13);
@@ -885,15 +956,34 @@ mod tests {
         ];
         let pts = parse_dat(&dat(&square)).unwrap();
         assert_eq!(pts.len(), 4);
-        let def = crate::tdf::parse(&course(&pts, 0.0)).unwrap();
+        let def = crate::tdf::parse(&course(&pts, &ai_speeds(&pts, false), 0.0)).unwrap();
         assert_eq!(def.nodes.len(), 1);
         assert_eq!(def.nodes[0].sections.len(), 5);
         let s = &def.nodes[0].sections[1];
         assert_eq!(s.center, [2000.0, 0.0, 1800.0]);
+        // A square's corners: a quarter turn and another over the next
+        // two legs, so the National's slower speed.
+        assert_eq!(s.speed, Some(88.0));
         let start = def.start.unwrap();
         assert_eq!(start.position, [1800.0, 0.0, 1800.0]);
         assert_eq!(start.direction, [1.0, 0.0, 0.0]);
         assert!(def.finish.unwrap().position[0] < 1800.0);
+    }
+
+    #[test]
+    fn supercross_speeds_ease_off_into_turns() {
+        // A straight into a quarter turn of 45° steps.
+        let p = |x: f32, z: f32| Point { x, z, width: 0.0, kind: 1 };
+        let pts = [p(0.0, 0.0), p(48.0, 0.0), p(96.0, 0.0), p(144.0, 0.0), p(178.0, 14.0), p(192.0, 48.0), p(192.0, 96.0), p(96.0, 96.0)];
+        let sx = ai_speeds(&pts, true);
+        assert_eq!(sx[1], 160.0);
+        // One leg off an eighth of a turn: 85.
+        assert_eq!(sx[3], 85.0);
+        assert!(sx.iter().all(|s| (85.0..=160.0).contains(s)));
+        // A National only slows past a quarter turn over the two legs.
+        let nat = ai_speeds(&pts, false);
+        assert_eq!(nat[3], 160.0);
+        assert_eq!(nat[5], 88.0);
     }
 
     #[test]

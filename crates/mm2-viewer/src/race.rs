@@ -68,6 +68,12 @@ const EDGE_ROOM: f32 = 4.0;
 /// matched to it there. Run each screen frame at 120 fps they crash a
 /// third more often (whole races, 38 → 49 crashes; the tape has 31).
 pub const AI_FRAME: f32 = 0.028;
+/// How much less a hard knock throws a computer rider off on a first-game
+/// track (its crash rule's tolerance, times this). The first game's
+/// kickers rise at up to 70° (its own tracks' slopes say so), far steeper
+/// than any of the second game's, and its riders rode up them; at the
+/// second game's tolerance its riders came off them again and again.
+const FIRST_GAME_TOLERANCE: f32 = 0.7;
 /// The computer riders' crashes so far, for the headless checks.
 pub static AI_CRASHES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub const DEFAULT_LAPS: u32 = 3;
@@ -82,6 +88,9 @@ pub struct Course {
     widths: Vec<f32>,
     /// Each point's cross-section ends.
     edges: Vec<[Vec3; 2]>,
+    /// The most the computer riders take each point at, ft/s, where the
+    /// course says (the first game's tracks, `mm2_formats::mm1::ai_line`).
+    speeds: Vec<Option<f32>>,
     /// The point after each one; the last of a node leads to the node it
     /// links to.
     next: Vec<usize>,
@@ -107,8 +116,10 @@ impl Course {
         let mut points = Vec::new();
         let mut widths = Vec::new();
         let mut edges = Vec::new();
+        let mut speeds = Vec::new();
         for node in &def.nodes {
             first.push(points.len());
+            speeds.extend(node.sections.iter().map(|s| s.speed));
             edges.extend(node.sections.iter().map(|s| s.edges.map(Vec3::from)));
             points.extend(node.sections.iter().map(|s| Vec3::from(s.center)));
             widths.extend(
@@ -160,6 +171,7 @@ impl Course {
             points,
             widths,
             edges,
+            speeds,
             next,
             lap,
             finish,
@@ -195,6 +207,12 @@ impl Course {
         let on = a + leg * t;
         let half = self.widths[from] + (self.widths[to] - self.widths[from]) * t;
         ((flat(at) - on).length() <= half).then_some((on, dir))
+    }
+
+    /// Whether the course is a first-game track's (it gives its computer
+    /// riders' speeds, `mm2_formats::mm1::ai_line`).
+    fn first_game(&self) -> bool {
+        self.speeds.iter().any(Option::is_some)
     }
 
     /// The point before `i` along the course.
@@ -301,6 +319,12 @@ impl Course {
     /// The point at `p` (0x51d700).
     fn point(&self, p: Place) -> Vec3 {
         self.points[p.leg].lerp(self.points[self.next[p.leg]], p.t.clamp(0.0, 1.0))
+    }
+
+    /// The most a computer rider takes the leg at `p` at, ft/s: its end
+    /// point's, the one it rides toward (the first game's 0x46dd79).
+    fn speed(&self, p: Place) -> Option<f32> {
+        self.speeds.get(self.next[p.leg]).copied().flatten()
     }
 
     /// Half the course's width at `p`, ft.
@@ -1873,6 +1897,10 @@ impl Racer {
                         // Finished and off the course: it stops.
                         limit = 0.0;
                     }
+                    // A first-game track's corners are taken slower.
+                    if let Some(most) = course.speed(place) {
+                        limit = limit.min(most);
+                    }
                     if self.on_course {
                         (0..100)
                             .map(|i| raise(course.point(course.walk(place, i as f32 * 0.1 * speed))))
@@ -1975,6 +2003,9 @@ impl Racer {
         }
         let path = self.line.as_mut().expect("planned");
         c.rider.tolerance = computer_tolerance(level, supercross);
+        if course.is_some_and(Course::first_game) {
+            c.rider.tolerance *= FIRST_GAME_TOLERANCE;
+        }
         if c.rider.hull.is_none() {
             c.rider.hull = HULL.get().cloned();
             c.rider.weight = spec.weight + mm2_physics::bike::RIDER;
@@ -3074,6 +3105,7 @@ mod tests {
         let s = |x: f32, z: f32| CrossSection {
             center: [x, 0.0, z],
             edges: [[x + 10.0, 0.0, z], [x - 10.0, 0.0, z]],
+            speed: None,
         };
         let line = Line {
             position: [0.0, 0.0, 10.0],
