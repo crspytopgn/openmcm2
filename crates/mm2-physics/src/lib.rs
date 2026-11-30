@@ -18,10 +18,12 @@ pub mod race;
 pub mod spec;
 pub mod stunt;
 mod thrust;
+pub mod tune;
 pub mod wreck;
 
 pub use bike::{Bike, Controls, Crash};
 pub use spec::Spec;
+pub use tune::Tune;
 
 use glam::Vec3;
 
