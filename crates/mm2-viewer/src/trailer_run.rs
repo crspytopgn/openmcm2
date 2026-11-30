@@ -1,0 +1,381 @@
+//! Trailer mode's part of the game window (see `crate::trailer`): loading
+//! each shot's track, running its race ahead unseen to find where the
+//! shot starts, and then racing it in front of the film camera.
+
+use super::*;
+use crate::trailer::{self, Phase, Sample, Shot, Trailer};
+
+/// Laps for a trailer race: more than any shot reaches, so none ends.
+const LAPS: u32 = 30;
+/// The longest a jump or crash is looked for, seconds after the gate.
+const LOOK_AHEAD: f32 = 300.0;
+/// The single race (the event page's first mode after Practice).
+const SINGLE_RACE: u32 = 1;
+
+impl App {
+    /// Reads the shot list and starts on its first shot.
+    pub(crate) fn start_trailer(&mut self, list: &Path) -> Result<(), BoxError> {
+        let (settings, shots) = trailer::read_list(list)?;
+        eprintln!("trailer: {} shots from {}", shots.len(), list.display());
+        self.trailer = Some(Trailer::new(settings, shots));
+        self.trailer_load(None);
+        Ok(())
+    }
+
+    /// The race for `shot` on the track loaded: the computer rides every
+    /// bike, with nothing over the picture.
+    fn trailer_race(track: &Track, shot: &Shot) -> Option<Race> {
+        let mut r = make_race_as(track, LAPS, PLAYER)?;
+        r.autopilot = true;
+        r.level = shot.level;
+        r.player_indicator = false;
+        r.visual_cues = false;
+        let stunt = shot.event == frontend::EventKind::Stunt;
+        r.stunt_event = stunt;
+        r.minutes = stunt.then_some(99.0);
+        r.purse = (!stunt).then(|| mm2_physics::career::Tables::shipped().stunt_purse(shot.event as usize));
+        Some(r)
+    }
+
+    /// What the menus would start for `shot`, from the game's own tracks.
+    fn trailer_setup(&self, shot: &Shot) -> Option<frontend::Setup> {
+        let game = self.front.as_ref().and_then(|f| f.game())?.to_path_buf();
+        let entries = frontend::list_tracks(&game.join(shot.event.folder()), shot.event);
+        let entry = entries
+            .iter()
+            .filter(|e| e.path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(&shot.track)))
+            .find(|e| e.course == shot.course || !shot.event.courses())?
+            .clone();
+        Some(frontend::Setup {
+            event: shot.event,
+            track: entry.path,
+            course: entry.course,
+            laps: LAPS,
+            opponents: shot.riders.saturating_sub(1) as u32,
+            mode: SINGLE_RACE,
+            name: entry.name,
+            ride: None,
+            level: shot.level,
+            names: Vec::new(),
+            rides: Vec::new(),
+            ghost: None,
+            net: None,
+            random_gates: None,
+            mascot: false,
+        })
+    }
+
+    /// Loads the current shot's track, unless `loaded` (the shot before)
+    /// raced on the same one, when its race starts straight away.
+    fn trailer_load(&mut self, loaded: Option<Shot>) {
+        let Some(t) = &mut self.trailer else { return };
+        let shot = t.shot().clone();
+        eprintln!("trailer: shot {} of {}: {} (line {})", t.index + 1, t.shots.len(), shot.name, shot.line);
+        t.phase = Phase::Loading;
+        t.director = None;
+        if self.track.is_some() && loaded.is_some_and(|l| l.same_track(&shot)) {
+            self.trailer_begin();
+            return;
+        }
+        self.trailer_unload();
+        match self.trailer_setup(&shot) {
+            Some(setup) => self.load(setup),
+            None => {
+                eprintln!("trailer: line {}: no track {} ({:?}) in the game's files; skipped", shot.line, shot.track, shot.event);
+                self.trailer_next();
+            }
+        }
+    }
+
+    /// Puts the track away.
+    fn trailer_unload(&mut self) {
+        self.race = None;
+        self.track = None;
+        if let Some(s) = &mut self.sounds {
+            s.stop(&self.audio);
+        }
+        self.sounds = None;
+        self.hud = None;
+        self.audio.stop_all();
+        if let Some(state) = &mut self.state {
+            state.renderer = None;
+        }
+    }
+
+    /// On to the next shot, round to the first again or out of the game
+    /// at the end.
+    fn trailer_next(&mut self) {
+        let Some(t) = &mut self.trailer else { return };
+        let before = t.shot().clone();
+        t.index += 1;
+        if t.index >= t.shots.len() {
+            if !t.settings.repeat {
+                eprintln!("trailer: all shots played");
+                self.quit = true;
+                return;
+            }
+            t.index = 0;
+        }
+        self.trailer_load(Some(before));
+    }
+
+    /// The track is in: runs the race ahead unseen to find where the shot
+    /// starts, then races again up to a little before it.
+    fn trailer_begin(&mut self) {
+        let (Some(t), Some(track)) = (&mut self.trailer, &self.track) else { return };
+        let shot = t.shot().clone();
+        let Some((r, director, start)) = plan(track, &shot, t.settings.preroll) else {
+            t.phase = Phase::Gap { left: 0.0 };
+            return;
+        };
+        t.director = Some(director);
+        t.start = start;
+        t.phase = Phase::Preroll { left: (start - r.time).max(0.0) };
+        self.race = Some(r);
+        self.recording = None;
+        self.lap_board = None;
+        self.lap_tapes = None;
+        self.records = None;
+        self.ghost = None;
+        self.replay = None;
+        self.follow = true;
+        if let Some(state) = &self.state {
+            state.window.set_cursor_visible(false);
+        }
+    }
+
+    /// Each frame in trailer mode, `dt` seconds after the last.
+    pub(crate) fn trailer_update(&mut self, dt: f32) {
+        // A track still loading.
+        if self.loading.is_some() {
+            self.finish_loading();
+            if self.loading.is_none() && self.track.is_some() {
+                self.trailer_begin();
+            } else if self.loading.is_none() {
+                // It failed: back_to_menu left the menus up.
+                self.trailer_next();
+            }
+            return;
+        }
+        if self.state.is_none() {
+            return;
+        }
+        let Some(t) = &mut self.trailer else { return };
+        let steps = t.steps(dt);
+        // Only the shot itself is heard.
+        self.audio.set_muted(!matches!(t.phase, Phase::Showing { .. }));
+        for _ in 0..steps {
+            let Some(t) = &mut self.trailer else { return };
+            let tick = 1.0 / trailer::STEP_RATE;
+            match t.phase {
+                Phase::Loading => return,
+                Phase::Gap { left } => {
+                    if left > tick * 0.5 {
+                        t.phase = Phase::Gap { left: left - tick };
+                    } else {
+                        self.trailer_next();
+                        return;
+                    }
+                }
+                Phase::Preroll { left } => {
+                    let dt = left.min(tick);
+                    self.trailer_step(dt, 0.0);
+                    let Some(t) = &mut self.trailer else { return };
+                    if left - dt <= 1e-4 {
+                        t.phase = Phase::Showing { t: 0.0 };
+                    } else {
+                        t.phase = Phase::Preroll { left: left - dt };
+                    }
+                }
+                Phase::Showing { t: into } => {
+                    let shot = t.shot();
+                    if into >= shot.length {
+                        t.phase = Phase::Gap { left: t.settings.gap };
+                        continue;
+                    }
+                    let dt = tick * shot.speed(into);
+                    self.trailer_step(dt, into);
+                    if let Some(t) = &mut self.trailer {
+                        t.phase = Phase::Showing { t: into + tick };
+                    }
+                }
+            }
+        }
+    }
+
+    /// The race on by `dt` seconds, `into` seconds into the shot, with the
+    /// film camera.
+    fn trailer_step(&mut self, dt: f32, into: f32) {
+        let (Some(t), Some(track), Some(r), Some(state)) = (&mut self.trailer, &mut self.track, &mut self.race, &mut self.state) else {
+            return;
+        };
+        let Some(director) = &mut t.director else { return };
+        let (eye, target, fov) = step(track, r, director, state.renderer.as_mut(), self.sounds.as_mut().map(|s| (s, &self.audio)), dt, into);
+        state.camera = Camera::looking_at(renderer::from_game(eye), renderer::from_game(target));
+        state.camera.fov = fov;
+    }
+}
+
+/// Works a shot out on `track`: runs its race ahead unseen to find where
+/// it starts, then races again from the gate up to `preroll` seconds
+/// before. The race there, the shot's camera and its starting race time.
+fn plan(track: &Track, shot: &Shot, preroll: f32) -> Option<(Race, trailer::Director, f32)> {
+    let Some(mut r) = App::trailer_race(track, shot) else {
+        eprintln!("trailer: {}: this track has no bike to ride; skipped", shot.name);
+        return None;
+    };
+    let ground = track.ground();
+    let step = 1.0 / trailer::STEP_RATE;
+    let began = web_time::Instant::now();
+    // Ahead, unseen: the watched rider each step until the shot's start
+    // is known and its length has run.
+    let rider = shot.rider.min(r.racers.len() - 1);
+    let mut path: Vec<Sample> = Vec::new();
+    let mut start = None;
+    let limit = r.lead + LOOK_AHEAD;
+    while r.time < limit {
+        r.update(&ground, Controls::default(), step);
+        let b = &r.racers[rider].bike;
+        path.push(Sample { time: r.time, at: b.position(), velocity: b.velocity(), airborne: b.airborne(), crashed: b.crashed() });
+        if start.is_none() {
+            start = trailer::start_time(shot.at, &path, r.lead);
+        }
+        if start.is_some_and(|s| r.time > s + shot.race_seconds() + 1.0) {
+            break;
+        }
+    }
+    let Some(start) = start else {
+        eprintln!("trailer: {}: the rider never got to {:?} in {LOOK_AHEAD:.0} s; skipped (try another rider or at=)", shot.name, shot.at);
+        return None;
+    };
+    // Again from the gate, the same way, to a little before.
+    let mut r = App::trailer_race(track, shot)?;
+    let from = (start - preroll).max(0.0);
+    while r.time + step * 0.5 < from {
+        r.update(&ground, Controls::default(), step);
+    }
+    eprintln!(
+        "trailer: {}: starts {:.1} s after the gate ({:.1} s to work out)",
+        shot.name,
+        start - r.lead,
+        began.elapsed().as_secs_f32()
+    );
+    let (height, solid) = looks(track);
+    let director = trailer::Director::new(shot.clone(), &path, start, &trailer::Scene { height: &height, solid: &solid });
+    Some((r, director, start))
+}
+
+/// One step of a shot's race: on by `dt` seconds, `into` seconds into
+/// the shot, the dust, sounds and models with it. The film camera's eye,
+/// target (game coordinates) and field of view.
+fn step(
+    track: &mut Track,
+    r: &mut Race,
+    director: &mut trailer::Director,
+    renderer: Option<&mut TerrainRenderer>,
+    sounds: Option<(&mut sound::RaceSounds, &audio::Audio)>,
+    dt: f32,
+    into: f32,
+) -> (Vec3, Vec3, f32) {
+    track.run_traffic(dt);
+    let track = &*track;
+    let ground = track.ground();
+    let game = r.update(&ground, Controls::default(), dt);
+    let rider = director.shot.rider.min(r.racers.len() - 1);
+    if director.shot.cam == trailer::Cam::Race {
+        r.watched = Some(rider);
+    }
+    let riders: Vec<Vec3> = r.racers.iter().enumerate().filter(|&(i, _)| i != rider && !r.away(i)).map(|(_, x)| x.bike.position()).collect();
+    let b = &r.racers[rider].bike;
+    let view = trailer::View { at: b.position(), velocity: b.velocity(), forward: b.forward(), riders: &riders };
+    let (height, solid) = looks(track);
+    let (eye, target, fov) = director.camera(&view, game, r.fov(), into, dt, &trailer::Scene { height: &height, solid: &solid });
+    let mut splashes = Vec::new();
+    let mut renderer = renderer;
+    if let Some(renderer) = renderer.as_deref_mut() {
+        throw_dirt(r, &ground, track.sun, &mut renderer.particles, dt);
+        splashes = splash_water(r, &track.water, &mut renderer.particles, dt);
+        renderer.tyres(&tyre_places(r, &ground), dt);
+    }
+    if let Some((sounds, audio)) = sounds {
+        let l = listener(r, eye, target);
+        sounds.update(audio, r, &l, dt);
+        sounds.ambient(audio, &l, |site| track.site(site, r.time), dt);
+        for (at, amount) in &splashes {
+            sounds.splash(audio, &l, *at, *amount, dt);
+        }
+    }
+    if let Some(renderer) = renderer {
+        // The watched rider has the close shadow the player has.
+        let me = std::mem::replace(&mut r.player, rider);
+        show(r, track, renderer, eye, None);
+        r.player = me;
+        feel_wrecks(r, renderer);
+        feel_riders(r, renderer);
+    }
+    (eye, target, fov)
+}
+
+/// Trailer mode with no window (`--trailer-stills DIR [--trailer FILE]
+/// [--size WxH]`): each shot worked out and a few pictures of it saved
+/// (DIR/NN-name-K.png), to check the shots without watching them.
+pub(crate) fn stills(game: &Path, list: &Path, dir: &Path, size: (u32, u32), per_shot: usize) -> Result<(), BoxError> {
+    let (settings, shots) = trailer::read_list(list)?;
+    crate::fs::create_dir_all(dir)?;
+    let (_, device, queue) = pollster::block_on(gpu(None))?;
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let mut loaded: Option<(Shot, Track, TerrainRenderer)> = None;
+    for (n, shot) in shots.iter().enumerate() {
+        if !loaded.as_ref().is_some_and(|(s, _, _)| s.same_track(shot)) {
+            loaded = None;
+            let folder = game.join(shot.event.folder());
+            let entry = frontend::list_tracks(&folder, shot.event)
+                .into_iter()
+                .filter(|e| e.path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(&shot.track)))
+                .find(|e| e.course == shot.course || !shot.event.courses());
+            let Some(entry) = entry else {
+                eprintln!("trailer: line {}: no track {}", shot.line, shot.track);
+                continue;
+            };
+            let track = load_track(&entry.path, entry.course, shot.riders, Vec::new(), PLAYER, None, None)?;
+            let renderer = track_renderer(&track, &device, &queue, format);
+            loaded = Some((shot.clone(), track, renderer));
+        }
+        let Some((_, track, renderer)) = &mut loaded else { continue };
+        let Some((mut r, mut director, start)) = plan(track, shot, settings.preroll) else { continue };
+        let tick = 1.0 / trailer::STEP_RATE;
+        while r.time + 1e-4 < start {
+            let dt = (start - r.time).min(tick);
+            step(track, &mut r, &mut director, Some(renderer), None, dt, 0.0);
+        }
+        let frames = (shot.length * trailer::STEP_RATE).round() as usize;
+        let mut wanted: Vec<usize> = (0..per_shot).map(|k| (frames - 1) * k / per_shot.saturating_sub(1).max(1)).collect();
+        wanted.dedup();
+        let name: String = shot.name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+        for f in 0..frames {
+            let into = f as f32 * tick;
+            let (eye, target, fov) = step(track, &mut r, &mut director, Some(renderer), None, tick * shot.speed(into), into);
+            if let Some(k) = wanted.iter().position(|&w| w == f) {
+                let target_tex = offscreen(&device, format, size.0, size.1);
+                let view = target_tex.create_view(&Default::default());
+                let mut camera = Camera::looking_at(renderer::from_game(eye), renderer::from_game(target));
+                camera.fov = fov;
+                let draw = renderer.render(&device, &queue, &view, size, &camera, r.time);
+                let encoder = device.create_command_encoder(&Default::default());
+                queue.submit([draw]);
+                let out = dir.join(format!("{:02}-{name}-{k}.png", n + 1));
+                save_png(&device, &queue, encoder.finish(), &target_tex, &out)?;
+            }
+        }
+        eprintln!("trailer: {} done", shot.name);
+    }
+    Ok(())
+}
+
+/// The ground's height and whether a track object is in the way, for the
+/// film cameras.
+fn looks(track: &Track) -> (impl Fn(f32, f32) -> f32 + '_, impl Fn(Vec3, Vec3) -> bool + '_) {
+    let terrain = &track.terrain;
+    let world = &track.world;
+    (move |x, z| ride::ground(terrain, x, z), move |a, b| world.crossing_among(a, b, |_| true, false).is_some())
+}
