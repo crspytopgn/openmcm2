@@ -26,3 +26,6 @@ License), turned into outlines.
 
 The Steam pictures in `assets/steam/` are made from these by
 `tools/make-steam-art.py`.
+The plainer set in `assets/steam/brand/` (logo and wheel only, no
+screenshots) is what the launcher's Add to Steam button puts in place; it
+is made by `tools/make-steam-brand-art.py`.
