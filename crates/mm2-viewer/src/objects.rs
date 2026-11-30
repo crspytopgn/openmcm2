@@ -825,17 +825,68 @@ impl ObjectMesh {
                     motions = own;
                 }
             }
+            // A rider on the other game's bike, and that bike
+            // (crate::ride_fit): the bike plays the rider's game's
+            // motions, so the two lean and steer together.
+            let mixed = crate::ride_fit::mixed(animations, i);
             // The first game's bike and rider ride its own motions where it
             // has them, the second game's (or the pack's) fitted to its
             // model for the rest (crate::mm1_rides::fit).
             if let Some((template, shape)) = crate::freepack::animated(&a.model) {
                 if crate::mm1_rides::is_shape(&shape) {
-                    motions = crate::mm1_rides::fit(motions, template, &model);
+                    // Its bike under another game's rider plays that game's.
+                    let own = !mixed || crate::ride_fit::is_rider(&a.model);
+                    motions = crate::mm1_rides::fit(motions, template, &model, own, true);
                 }
+            }
+            if mixed && !crate::ride_fit::is_rider(&a.model) && !crate::ride_fit::is_mm1(&a.model) {
+                // The second game's (or the pack's) bike under the first
+                // game's rider plays the first game's bike motions.
+                let template = if crate::ride_fit::in_menus(&a.model) { "UIHonda.mcf" } else { "Bike.mcf" };
+                motions = crate::mm1_rides::fit(motions, template, &model, true, false);
             }
             if motions.is_empty() {
                 if let Some(rider) = crate::freepack::ridden(&a.model) {
                     motions = crate::freepack::own_motions(rider);
+                }
+            }
+            if mixed && crate::ride_fit::is_rider(&a.model) {
+                // Where this rider's game puts the seat, grips and pegs,
+                // and where the bike's game does.
+                let original = |load: &mut dyn FnMut(&str) -> Option<Arc<slb::Model>>| {
+                    let mcf = find("Rider.mcf").and_then(|b| Mcf::parse(b).ok())?;
+                    let rider = load(&mcf.model)?;
+                    let seated = mcf.motions.iter().find(|m| m.name.eq_ignore_ascii_case("Turn2D"))?;
+                    let motion = Motion::parse(find(&seated.file)?).ok()?;
+                    crate::ride_fit::contacts(&rider, &[(seated.name.clone(), motion, seated.fps, seated.looping)])
+                };
+                let free = |load: &mut dyn FnMut(&str) -> Option<Arc<slb::Model>>| {
+                    let shape = crate::freepack::outfits().iter().find_map(|o| crate::freepack::outfit_model(&o.outfit))?;
+                    let rider = load(shape.trim_end_matches(".mcf"))?;
+                    crate::ride_fit::contacts(&rider, &crate::freepack::own_motions(true))
+                };
+                let (from, to) = if crate::ride_fit::is_mm1(&a.model) {
+                    // The first game's rider on the second game's bike, or
+                    // the pack's.
+                    let bike = &animations[i - 1].model;
+                    let to = if crate::freepack::animated(bike).is_some() { free(&mut load) } else { original(&mut load) };
+                    (crate::mm1_rides::contacts(), to)
+                } else {
+                    // The second game's rider (or the pack's) on the first
+                    // game's bike: its own motions' seated pose, or (in the
+                    // menus, which have none) its game's riding one.
+                    let own = crate::ride_fit::contacts(&model, &motions);
+                    let own = own.or_else(|| {
+                        if crate::freepack::animated(&a.model).is_some() {
+                            crate::ride_fit::contacts(&model, &crate::freepack::own_motions(true))
+                        } else {
+                            original(&mut load)
+                        }
+                    });
+                    (own, crate::mm1_rides::contacts())
+                };
+                if let (Some(from), Some(to)) = (from, to) {
+                    motions = crate::ride_fit::refit(motions, &model, from, to);
                 }
             }
             let named = |name: &String| motions.iter().position(|m| m.0.eq_ignore_ascii_case(name));
