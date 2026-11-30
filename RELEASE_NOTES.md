@@ -1,3 +1,34 @@
+# OpenMCM2 0.9.3
+
+**Smoother Enhanced+, a tidier launcher, and more MM1.**
+
+* **Enhanced+ runs smoothly.** Enhanced+ now uses shadow maps instead
+  of ray tracing, so it no longer drops to a crawl on big screens. If
+  you liked the ray traced look, you can still tick Ray tracing back on
+  in Graphics. When the frame rate does dip, the game also recovers in
+  a few seconds now, not fifteen.
+* **Crowds off by default.** The trackside crowd and props are now off
+  with every look. You can still switch them on under Bikes and
+  scenery.
+* **AI sharpen for bikes and riders** (Enhanced, off by default). A new
+  switch on the Graphics page sharpens your own bike and rider paints
+  to twice the detail, using the free Real-ESRGAN upscaler on your own
+  computer. Nothing is uploaded. Desktop only, needs a Vulkan graphics
+  card.
+* **A tidier launcher.** Every card and switch has a short label now,
+  with the full explanation when you hover over the (i). The play page
+  in the browser got the same tidy-up. The Motocross Madness 1 card is
+  always on the Play page, so it's easy to find.
+* **MM1 from a zip or CD.** The MM1 card now takes a zip of your MM1
+  folder, a CD image (.iso, .bin/.cue and more) or add-on track zips,
+  in the launcher and in the browser.
+* **MM1's engine over jumps.** MM1 bikes now drop to the
+  off-throttle sound in the air and pick the engine back up when you
+  land, just like MM1.
+* **Mix and match riders and bikes.** An MM2 rider on an MM1 bike (or
+  the other way round) now holds the bars, sits on the seat and leans
+  with the bike properly.
+
 # OpenMCM2 0.9.2
 
 **No more flicker, smarter AI on MM1 tracks, and riders in the Course Builder.**
