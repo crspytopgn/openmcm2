@@ -1055,6 +1055,16 @@ pub fn showing() -> Option<Enhanced> {
     enhanced().filter(|_| SHOWING.load(Ordering::Relaxed))
 }
 
+/// Shows the enhanced look (true) or the original one.
+pub fn set_showing(on: bool) {
+    SHOWING.store(on, Ordering::Relaxed);
+}
+
+/// Puts back the launcher's time of day and weather from the next race on.
+pub fn clear_sky() {
+    *SKY.write().unwrap() = None;
+}
+
 /// F3: between the enhanced look and the original one. Returns whether
 /// the enhanced look now shows.
 pub fn toggle() -> bool {

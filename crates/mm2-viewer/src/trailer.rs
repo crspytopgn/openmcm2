@@ -91,6 +91,10 @@ pub enum At {
     Jump { n: usize, after: f32 },
     /// A little before the watched rider's `n`th crash.
     Crash { n: usize, after: f32 },
+    /// A little before the watched rider next comes past the camera's
+    /// kept place (`stand=`) after `after` seconds: the same spot later
+    /// in the race, with the ruts worn in.
+    Pass { after: f32 },
 }
 
 /// How the camera films a shot.
@@ -154,6 +158,17 @@ pub struct Shot {
     pub spin: f32,
     /// The race camera's view (`cam=race`): presses of the camera button.
     pub view: usize,
+    /// The sky: the weather and the hour (with the enhanced graphics).
+    pub weather: Option<crate::graphics::Weather>,
+    pub hour: Option<f32>,
+    /// The enhanced look (true) or the original (false); else as set.
+    pub look: Option<bool>,
+    /// Everyone on the first game's bikes and riders.
+    pub mm1_bikes: bool,
+    /// Keep the standing camera's place under this name, or stand where
+    /// a shot before kept one.
+    pub keep: Option<String>,
+    pub stand: Option<String>,
 }
 
 impl Shot {
@@ -179,6 +194,12 @@ impl Shot {
             slow_for: None,
             spin: 25.0,
             view: 0,
+            weather: None,
+            hour: None,
+            look: None,
+            mm1_bikes: false,
+            keep: None,
+            stand: None,
         }
     }
 
@@ -206,15 +227,6 @@ impl Shot {
     pub fn race_seconds(&self) -> f32 {
         let n = (self.length * STEP_RATE).ceil() as usize;
         (0..n).map(|i| self.speed(i as f32 / STEP_RATE) / STEP_RATE).sum()
-    }
-
-    /// Whether this shot races on the same track, grid and riders as
-    /// `other`, so the track loaded for one serves the other.
-    pub fn same_track(&self, other: &Shot) -> bool {
-        self.track.eq_ignore_ascii_case(&other.track)
-            && self.event == other.event
-            && self.course == other.course
-            && self.riders == other.riders
     }
 }
 
@@ -255,6 +267,9 @@ fn parse_at(v: &str) -> Option<At> {
         Some((w, a)) => (w.to_string(), a.parse().ok()?),
         None => (v.clone(), 0.0),
     };
+    if word == "pass" {
+        return Some(At::Pass { after });
+    }
     for (key, make) in [("jump", true), ("crash", false)] {
         if let Some(n) = word.strip_prefix(key) {
             let n = if n.is_empty() { 1 } else { n.parse().ok()? };
@@ -338,7 +353,9 @@ pub fn parse(text: &str) -> Result<(Settings, Vec<Shot>), String> {
                 "repeat" | "loop" => settings.repeat = matches!(value.to_ascii_lowercase().as_str(), "yes" | "on" | "1" | "true"),
                 "name" => shot.name = value,
                 "track" => {
-                    shot.track = value.trim_end_matches(".ENV").trim_end_matches(".env").to_string();
+                    // A file's path stays whole; a name loses its `.ENV`.
+                    let path = value.contains(['/', '\\']);
+                    shot.track = if path { value.clone() } else { value.trim_end_matches(".ENV").trim_end_matches(".env").to_string() };
                     if !event_given {
                         shot.event = event_of(&shot.track);
                     }
@@ -372,6 +389,27 @@ pub fn parse(text: &str) -> Result<(Settings, Vec<Shot>), String> {
                 "slowfor" | "slow_for" => shot.slow_for = Some(num()?.max(0.0)),
                 "spin" => shot.spin = num()?,
                 "view" => shot.view = value.parse().map_err(|_| bad())?,
+                "weather" => shot.weather = Some(crate::graphics::weather(&value.to_ascii_lowercase()).ok_or_else(bad)?),
+                "time" => {
+                    let v = value.to_ascii_lowercase();
+                    shot.hour = Some(crate::graphics::hour(&v).or_else(|| v.parse().ok().filter(|h| (0.0..=24.0).contains(h))).ok_or_else(bad)?);
+                }
+                "look" => {
+                    shot.look = Some(match value.to_ascii_lowercase().as_str() {
+                        "enhanced" | "new" => true,
+                        "original" | "old" => false,
+                        _ => return Err(bad()),
+                    })
+                }
+                "bikes" => {
+                    shot.mm1_bikes = match value.to_ascii_lowercase().as_str() {
+                        "mm1" => true,
+                        "mm2" => false,
+                        _ => return Err(bad()),
+                    }
+                }
+                "keep" => shot.keep = Some(value.to_ascii_lowercase()),
+                "stand" => shot.stand = Some(value.to_ascii_lowercase()),
                 _ => return Err(format!("line {line}: no such setting \"{key}\"")),
             }
         }
@@ -440,12 +478,15 @@ pub fn crashes(path: &[Sample]) -> Vec<f32> {
     out
 }
 
+/// How long before the rider is nearest a `pass` shot begins, s.
+const PASS_LEAD: f32 = 2.5;
+
 /// How far ahead of the shot's start a jump or crash shot begins, s.
 const LEAD_IN: f32 = 1.3;
 
 /// The race time the shot starts at, once `path` (from the gate, `lead`
 /// being the gate's time) reaches far enough; `None` while it doesn't.
-pub fn start_time(at: At, path: &[Sample], lead: f32) -> Option<f32> {
+pub fn start_time(at: At, path: &[Sample], lead: f32, stand: Option<Vec3>) -> Option<f32> {
     match at {
         At::Start => Some((lead - 1.5).max(0.0)),
         At::Clock(c) => Some(lead + c.max(0.0)),
@@ -454,6 +495,25 @@ pub fn start_time(at: At, path: &[Sample], lead: f32) -> Option<f32> {
             .filter(|&(t, _)| t >= lead + after + LEAD_IN)
             .nth(n - 1)
             .map(|(t, _)| t - LEAD_IN),
+        At::Pass { after } => {
+            // Nearest the place, on the first pass within 45 ft after
+            // `after`: once the rider is past their nearest.
+            let stand = stand?;
+            let near = |s: &Sample| Vec3::new(s.at.x - stand.x, 0.0, s.at.z - stand.z).length();
+            let from = path.partition_point(|s| s.time < lead + after + PASS_LEAD);
+            let mut best: Option<(f32, f32)> = None;
+            for s in &path[from.min(path.len())..] {
+                let d = near(s);
+                if d < 45.0 && best.is_none_or(|(bd, _)| d < bd) {
+                    best = Some((d, s.time));
+                } else if best.is_some() && d > 90.0 {
+                    break;
+                }
+            }
+            // Not known until the rider has gone on past.
+            let (_, t) = best?;
+            (path.last()?.time > t + 2.0).then_some(t - PASS_LEAD)
+        }
         At::Crash { n, after } => crashes(path)
             .into_iter()
             .filter(|&t| t >= lead + after + LEAD_IN + 0.7)
@@ -503,6 +563,9 @@ pub struct Director {
     pub shot: Shot,
     /// Where the camera stands for the cameras that stand still.
     stand: Option<Vec3>,
+    /// Where a standing camera looks while the rider is far from it: the
+    /// spot it was set beside.
+    look: Option<Vec3>,
     eye: Vec3,
     target: Vec3,
     /// The rider's way, smoothed, so a wobble doesn't swing the camera.
@@ -525,8 +588,10 @@ pub struct View<'a> {
 impl Director {
     /// `start` is the shot's starting race time and `path` the rider's
     /// run ahead, for the cameras that stand still.
-    pub fn new(shot: Shot, path: &[Sample], start: f32, scene: &Scene) -> Director {
+    pub fn new(shot: Shot, path: &[Sample], start: f32, scene: &Scene, kept: Option<(Vec3, Option<Vec3>)>) -> Director {
+        let mut look = kept.and_then(|k| k.1);
         let stand = match shot.cam {
+            _ if kept.is_some() => kept.map(|k| k.0),
             Cam::Low => {
                 // Beside where the rider will be a little past halfway
                 // through, a jump's top for a jump shot; of the places
@@ -543,6 +608,7 @@ impl Director {
                     .map(|s| s.at + Vec3::Y * 1.5)
                     .collect();
                 sample_at(path, mid).map(|s| {
+                    look = Some(s.at + Vec3::Y * 2.0);
                     let way = flat(s.velocity);
                     let side = way.cross(Vec3::Y).normalize_or(Vec3::X);
                     let (d, h, ahead) = (shot.side.unwrap_or(22.0), shot.height.unwrap_or(3.0), shot.dist.unwrap_or(4.0));
@@ -576,7 +642,12 @@ impl Director {
             Cam::Fixed(p) => Some(p),
             _ => None,
         };
-        Director { shot, stand, eye: Vec3::ZERO, target: Vec3::ZERO, way: Vec3::Z, started: false, base: Vec3::ZERO }
+        Director { shot, stand, look, eye: Vec3::ZERO, target: Vec3::ZERO, way: Vec3::Z, started: false, base: Vec3::ZERO }
+    }
+
+    /// Where the camera stands, for the cameras that stand still.
+    pub fn stand(&self) -> Option<(Vec3, Option<Vec3>)> {
+        self.stand.map(|p| (p, self.look))
     }
 
     /// The camera's eye and target (game coordinates) and field of view
@@ -649,10 +720,15 @@ impl Director {
             }
             Cam::Low | Cam::Fixed(_) => {
                 let p = self.stand.unwrap_or(at - way * 20.0 + Vec3::Y * 3.0);
+                // The spot it was set beside while the rider is far off.
+                let at = match self.look {
+                    Some(l) if l.distance(at) > 110.0 => l,
+                    _ => at,
+                };
                 // Zoomed in a little on a rider far off.
                 let far = p.distance(at);
                 let fov = (55.0 * (40.0 / far.max(1.0)).powf(0.35)).clamp(30.0, 65.0);
-                (p, at, 0.0, 0.08, fov)
+                (p, at, 0.0, if self.look.is_some() { 0.3 } else { 0.08 }, fov)
             }
         };
         let fov = s.fov.unwrap_or(fov);
@@ -712,11 +788,13 @@ pub struct Trailer {
     owed: f32,
     /// The race time the shot shows from.
     pub start: f32,
+    /// Standing cameras' places kept by name (`keep=`).
+    pub stands: std::collections::HashMap<String, (Vec3, Option<Vec3>)>,
 }
 
 impl Trailer {
     pub fn new(settings: Settings, shots: Vec<Shot>) -> Trailer {
-        Trailer { settings, shots, index: 0, phase: Phase::Loading, director: None, owed: 0.0, start: 0.0 }
+        Trailer { settings, shots, index: 0, phase: Phase::Loading, director: None, owed: 0.0, start: 0.0, stands: Default::default() }
     }
 
     pub fn shot(&self) -> &Shot {
@@ -793,6 +871,32 @@ mod tests {
     }
 
     #[test]
+    fn the_new_keys_read() {
+        let text = "track=NAT05 at=16 cam=low keep=Ruts look=original weather=rain time=dusk bikes=mm1\nat=pass@180 cam=low stand=ruts\ntrack=C:/Tracks/MY.ENV at=start\n";
+        let (_, shots) = parse(text).unwrap();
+        assert_eq!(shots[0].keep.as_deref(), Some("ruts"));
+        assert_eq!(shots[0].look, Some(false));
+        assert_eq!(shots[0].weather, Some(crate::graphics::Weather::Rain));
+        assert_eq!(shots[0].hour, Some(18.0));
+        assert!(shots[0].mm1_bikes);
+        assert_eq!(shots[1].at, At::Pass { after: 180.0 });
+        assert_eq!(shots[1].stand.as_deref(), Some("ruts"));
+        assert_eq!(shots[2].track, "C:/Tracks/MY.ENV");
+    }
+
+    #[test]
+    fn a_pass_starts_before_the_rider_is_nearest() {
+        let path: Vec<Sample> = (0..3000)
+            .map(|i| {
+                let t = i as f32 / 60.0;
+                Sample { time: t, at: Vec3::new(t * 40.0, 0.0, 0.0), ..Default::default() }
+            })
+            .collect();
+        let s = start_time(At::Pass { after: 0.0 }, &path, 0.0, Some(Vec3::new(1000.0, 0.0, 10.0))).unwrap();
+        assert!((s - (25.0 - PASS_LEAD)).abs() < 0.05, "{s}");
+    }
+
+    #[test]
     fn mistakes_name_the_line() {
         let e = parse("track=NAT03 at=start\ntrack=NAT03 cam=sideways\n").unwrap_err();
         assert!(e.contains("line 2"), "{e}");
@@ -808,10 +912,10 @@ mod tests {
             })
             .collect();
         assert_eq!(jumps(&path).len(), 1);
-        let s = start_time(At::Jump { n: 1, after: 0.0 }, &path, 3.0).unwrap();
+        let s = start_time(At::Jump { n: 1, after: 0.0 }, &path, 3.0, None).unwrap();
         assert!((s - (5.0 - LEAD_IN)).abs() < 0.02);
-        assert_eq!(start_time(At::Jump { n: 2, after: 0.0 }, &path, 3.0), None);
-        assert_eq!(start_time(At::Clock(4.0), &path, 3.0), Some(7.0));
+        assert_eq!(start_time(At::Jump { n: 2, after: 0.0 }, &path, 3.0, None), None);
+        assert_eq!(start_time(At::Clock(4.0), &path, 3.0, None), Some(7.0));
     }
 
     #[test]

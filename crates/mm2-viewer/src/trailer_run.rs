@@ -8,7 +8,7 @@ use crate::trailer::{self, Phase, Sample, Shot, Trailer};
 /// Laps for a trailer race: more than any shot reaches, so none ends.
 const LAPS: u32 = 30;
 /// The longest a jump or crash is looked for, seconds after the gate.
-const LOOK_AHEAD: f32 = 300.0;
+const LOOK_AHEAD: f32 = 600.0;
 /// The single race (the event page's first mode after Practice).
 const SINGLE_RACE: u32 = 1;
 
@@ -18,7 +18,7 @@ impl App {
         let (settings, shots) = trailer::read_list(list)?;
         eprintln!("trailer: {} shots from {}", shots.len(), list.display());
         self.trailer = Some(Trailer::new(settings, shots));
-        self.trailer_load(None);
+        self.trailer_load();
         Ok(())
     }
 
@@ -37,49 +37,63 @@ impl App {
         Some(r)
     }
 
-    /// What the menus would start for `shot`, from the game's own tracks.
-    fn trailer_setup(&self, shot: &Shot) -> Option<frontend::Setup> {
+    /// What the menus would start for `shot`, from the game's own tracks,
+    /// and the event the track was found under.
+    fn trailer_setup(&self, shot: &Shot) -> Option<(frontend::Setup, frontend::EventKind)> {
         let game = self.front.as_ref().and_then(|f| f.game())?.to_path_buf();
-        let entries = frontend::list_tracks(&game.join(shot.event.folder()), shot.event);
-        let entry = entries
-            .iter()
-            .filter(|e| e.path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(&shot.track)))
-            .find(|e| e.course == shot.course || !shot.event.courses())?
-            .clone();
-        Some(frontend::Setup {
-            event: shot.event,
-            track: entry.path,
-            course: entry.course,
-            laps: LAPS,
-            opponents: shot.riders.saturating_sub(1) as u32,
-            mode: SINGLE_RACE,
-            name: entry.name,
-            ride: None,
-            level: shot.level,
-            names: Vec::new(),
-            rides: Vec::new(),
-            ghost: None,
-            net: None,
-            random_gates: None,
-            mascot: false,
-        })
+        let (event, entry) = find_track(&game, shot)?;
+        // The first game's bikes and riders for everyone, when asked
+        // (its riders are on the first game's tracks anyway).
+        let rides: Vec<Option<roster::Ride>> = match shot.mm1_bikes {
+            true => (0..shot.riders).map(|i| roster::Roster::mm1_ride(i, plate_number(i))).collect(),
+            false => Vec::new(),
+        };
+        Some((
+            frontend::Setup {
+                event,
+                track: entry.path,
+                course: entry.course,
+                laps: LAPS,
+                opponents: shot.riders.saturating_sub(1) as u32,
+                mode: SINGLE_RACE,
+                name: entry.name,
+                ride: rides.first().cloned().flatten(),
+                level: shot.level,
+                names: Vec::new(),
+                rides,
+                ghost: None,
+                net: None,
+                random_gates: None,
+                mascot: false,
+            },
+            event,
+        ))
     }
 
-    /// Loads the current shot's track, unless `loaded` (the shot before)
-    /// raced on the same one, when its race starts straight away.
-    fn trailer_load(&mut self, loaded: Option<Shot>) {
+    /// Loads the current shot's track.
+    fn trailer_load(&mut self) {
         let Some(t) = &mut self.trailer else { return };
         let shot = t.shot().clone();
         eprintln!("trailer: shot {} of {}: {} (line {})", t.index + 1, t.shots.len(), shot.name, shot.line);
         t.phase = Phase::Loading;
         t.director = None;
-        if self.track.is_some() && loaded.is_some_and(|l| l.same_track(&shot)) {
-            self.trailer_begin();
-            return;
-        }
+        // Each shot loads its track afresh, so no ruts or traffic are left
+        // over from the shot before.
         self.trailer_unload();
+        // The sky is set as a race loads; the look shows at once.
+        match (shot.weather, shot.hour) {
+            (None, None) => graphics::clear_sky(),
+            (w, h) => graphics::set_sky(h, w.unwrap_or(graphics::Weather::Clear)),
+        }
+        graphics::set_showing(shot.look.unwrap_or(true));
         match self.trailer_setup(&shot) {
-            Some(setup) => self.load(setup),
+            Some((setup, event)) => {
+                if let Some(t) = &mut self.trailer {
+                    let i = t.index;
+                    t.shots[i].event = event;
+                }
+                self.load(setup)
+            }
             None => {
                 eprintln!("trailer: line {}: no track {} ({:?}) in the game's files; skipped", shot.line, shot.track, shot.event);
                 self.trailer_next();
@@ -106,7 +120,6 @@ impl App {
     /// at the end.
     fn trailer_next(&mut self) {
         let Some(t) = &mut self.trailer else { return };
-        let before = t.shot().clone();
         t.index += 1;
         if t.index >= t.shots.len() {
             if !t.settings.repeat {
@@ -116,7 +129,7 @@ impl App {
             }
             t.index = 0;
         }
-        self.trailer_load(Some(before));
+        self.trailer_load();
     }
 
     /// The track is in: runs the race ahead unseen to find where the shot
@@ -124,10 +137,15 @@ impl App {
     fn trailer_begin(&mut self) {
         let (Some(t), Some(track)) = (&mut self.trailer, &self.track) else { return };
         let shot = t.shot().clone();
-        let Some((r, director, start)) = plan(track, &shot, t.settings.preroll) else {
+        let kept = shot.stand.as_ref().and_then(|k| t.stands.get(k).copied());
+        let renderer = self.state.as_mut().and_then(|s| s.renderer.as_mut());
+        let Some((r, director, start)) = plan(track, &shot, t.settings.preroll, kept, renderer) else {
             t.phase = Phase::Gap { left: 0.0 };
             return;
         };
+        if let (Some(k), Some(p)) = (&shot.keep, director.stand()) {
+            t.stands.insert(k.clone(), p);
+        }
         t.director = Some(director);
         t.start = start;
         t.phase = Phase::Preroll { left: (start - r.time).max(0.0) };
@@ -219,7 +237,7 @@ impl App {
 /// Works a shot out on `track`: runs its race ahead unseen to find where
 /// it starts, then races again from the gate up to `preroll` seconds
 /// before. The race there, the shot's camera and its starting race time.
-fn plan(track: &Track, shot: &Shot, preroll: f32) -> Option<(Race, trailer::Director, f32)> {
+fn plan(track: &Track, shot: &Shot, preroll: f32, kept: Option<(Vec3, Option<Vec3>)>, mut renderer: Option<&mut TerrainRenderer>) -> Option<(Race, trailer::Director, f32)> {
     let Some(mut r) = App::trailer_race(track, shot) else {
         eprintln!("trailer: {}: this track has no bike to ride; skipped", shot.name);
         return None;
@@ -238,7 +256,7 @@ fn plan(track: &Track, shot: &Shot, preroll: f32) -> Option<(Race, trailer::Dire
         let b = &r.racers[rider].bike;
         path.push(Sample { time: r.time, at: b.position(), velocity: b.velocity(), airborne: b.airborne(), crashed: b.crashed() });
         if start.is_none() {
-            start = trailer::start_time(shot.at, &path, r.lead);
+            start = trailer::start_time(shot.at, &path, r.lead, kept.map(|k| k.1.unwrap_or(k.0)));
         }
         if start.is_some_and(|s| r.time > s + shot.race_seconds() + 1.0) {
             break;
@@ -253,6 +271,10 @@ fn plan(track: &Track, shot: &Shot, preroll: f32) -> Option<(Race, trailer::Dire
     let from = (start - preroll).max(0.0);
     while r.time + step * 0.5 < from {
         r.update(&ground, Controls::default(), step);
+        // The tyres wear their ruts in as they would have been seen.
+        if let Some(renderer) = renderer.as_deref_mut() {
+            renderer.tyres(&tyre_places(&r, &ground), step);
+        }
     }
     eprintln!(
         "trailer: {}: starts {:.1} s after the gate ({:.1} s to work out)",
@@ -261,7 +283,7 @@ fn plan(track: &Track, shot: &Shot, preroll: f32) -> Option<(Race, trailer::Dire
         began.elapsed().as_secs_f32()
     );
     let (height, solid) = looks(track);
-    let director = trailer::Director::new(shot.clone(), &path, start, &trailer::Scene { height: &height, solid: &solid });
+    let director = trailer::Director::new(shot.clone(), &path, start, &trailer::Scene { height: &height, solid: &solid }, kept);
     Some((r, director, start))
 }
 
@@ -324,25 +346,30 @@ pub(crate) fn stills(game: &Path, list: &Path, dir: &Path, size: (u32, u32), per
     crate::fs::create_dir_all(dir)?;
     let (_, device, queue) = pollster::block_on(gpu(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let mut loaded: Option<(Shot, Track, TerrainRenderer)> = None;
+    let mut stands = std::collections::HashMap::new();
     for (n, shot) in shots.iter().enumerate() {
-        if !loaded.as_ref().is_some_and(|(s, _, _)| s.same_track(shot)) {
-            loaded = None;
-            let folder = game.join(shot.event.folder());
-            let entry = frontend::list_tracks(&folder, shot.event)
-                .into_iter()
-                .filter(|e| e.path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(&shot.track)))
-                .find(|e| e.course == shot.course || !shot.event.courses());
-            let Some(entry) = entry else {
-                eprintln!("trailer: line {}: no track {}", shot.line, shot.track);
-                continue;
-            };
-            let track = load_track(&entry.path, entry.course, shot.riders, Vec::new(), PLAYER, None, None)?;
-            let renderer = track_renderer(&track, &device, &queue, format);
-            loaded = Some((shot.clone(), track, renderer));
+        let Some((event, entry)) = find_track(game, shot) else {
+            eprintln!("trailer: line {}: no track {}", shot.line, shot.track);
+            continue;
+        };
+        let shot = &Shot { event, ..shot.clone() };
+        match (shot.weather, shot.hour) {
+            (None, None) => graphics::clear_sky(),
+            (w, h) => graphics::set_sky(h, w.unwrap_or(graphics::Weather::Clear)),
         }
-        let Some((_, track, renderer)) = &mut loaded else { continue };
-        let Some((mut r, mut director, start)) = plan(track, shot, settings.preroll) else { continue };
+        graphics::set_showing(shot.look.unwrap_or(true));
+        let mut rides: Vec<Option<roster::Ride>> = Vec::new();
+        if shot.mm1_bikes {
+            rides = (0..shot.riders).map(|i| roster::Roster::mm1_ride(i, plate_number(i))).collect();
+        }
+        let mut track = load_track(&entry.path, entry.course, shot.riders, rides, PLAYER, None, None)?;
+        let mut renderer = track_renderer(&track, &device, &queue, format);
+        let (track, renderer) = (&mut track, &mut renderer);
+        let kept = shot.stand.as_ref().and_then(|k| stands.get(k).copied());
+        let Some((mut r, mut director, start)) = plan(track, shot, settings.preroll, kept, Some(renderer)) else { continue };
+        if let (Some(k), Some(p)) = (&shot.keep, director.stand()) {
+            stands.insert(k.clone(), p);
+        }
         let tick = 1.0 / trailer::STEP_RATE;
         while r.time + 1e-4 < start {
             let dt = (start - r.time).min(tick);
@@ -378,4 +405,39 @@ fn looks(track: &Track) -> (impl Fn(f32, f32) -> f32 + '_, impl Fn(Vec3, Vec3) -
     let terrain = &track.terrain;
     let world = &track.world;
     (move |x, z| ride::ground(terrain, x, z), move |a, b| world.crossing_among(a, b, |_| true, false).is_some())
+}
+
+/// The track a shot names, and the event it was found under: a track of
+/// the game's (or the first game's, `MM1_...`, or the Course Builder's,
+/// baked into the game's folders) by its file's name, looked for under
+/// the shot's event first; a `.ENV` file's path; or `last-built`, the
+/// Course Builder's last track.
+fn find_track(game: &Path, shot: &Shot) -> Option<(frontend::EventKind, frontend::TrackEntry)> {
+    use frontend::EventKind as E;
+    let mut stem = shot.track.clone();
+    if stem.eq_ignore_ascii_case("last-built") {
+        let last = crate::fs::read_to_string(crate::profile::user_dir().join("Courses").join("last.txt")).ok()?;
+        stem = Path::new(last.trim()).file_stem()?.to_string_lossy().into_owned();
+    }
+    // A file of its own.
+    let file = PathBuf::from(&shot.track);
+    if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("env")) && crate::fs::is_file(&file) {
+        let name = file.file_stem()?.to_string_lossy().into_owned();
+        return Some((shot.event, frontend::TrackEntry { path: file, course: shot.course, name, preview: String::new() }));
+    }
+    let builder = crate::profile::user_dir().join("Courses").join("TERAFORM");
+    let events = std::iter::once(shot.event).chain([E::Nationals, E::Supercross, E::Baja, E::Enduro, E::Stunt]);
+    for event in events {
+        for teraform in [game.join("TERAFORM"), builder.clone()] {
+            let folder = teraform.join(event.folder().trim_start_matches("TERAFORM/"));
+            let found = frontend::list_tracks(&folder, event)
+                .into_iter()
+                .filter(|e| e.path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(&stem)))
+                .find(|e| e.course == shot.course || !event.courses());
+            if let Some(entry) = found {
+                return Some((event, entry));
+            }
+        }
+    }
+    None
 }

@@ -24,6 +24,7 @@
 #   riders   how many ride, 1 to 8
 #   level    the computer riders' level, 1 to 3
 #   at       where in the race it starts:
+#              pass@240  see stand= below
 #              start     just before the gate drops
 #              25        25 seconds after the gate drops
 #              jump      just before the watched rider's first big jump
@@ -47,38 +48,56 @@
 #   slow     slow motion speed, 0.05 to 1 (0.3 is about a third)
 #   slowat   ... starting this many seconds into the shot
 #   slowfor  ... for this many seconds, then back to full speed
+#   weather  clear, overcast or rain (needs the enhanced graphics)
+#   time     dawn, morning, noon, afternoon, dusk, night, or an hour 0-24
+#   look     original or enhanced: the same shot in the 2000 look or today's
+#   bikes    mm1 puts everyone on the first game's bikes and riders
+#   keep     keep this standing camera's place under a name ...
+#   stand    ... and stand there again in a later shot
+#
+# More tracks:
+#   track=MM1_NATION01   the first game's tracks, when its folder is found
+#   track=last-built     the Course Builder's last track (bake it first)
+#   track=MYTRACK        a Course Builder track by its name
+#   at=pass@240          with stand=: when the rider next comes past that
+#                        spot after 240 seconds (ruts worn in by then)
+#
+# Online play can't be staged here: record a few seconds of a real online
+# race or free roam yourself.
 
 gap=1.5 fade=0.25 preroll=1.0
 
-# Supercross: the gate, the pack, the big triple
-name="SX gate drop"     track=SX08 riders=8 at=start for=7 cam=pack height=14 dist=34
-name="SX first turn"    at=4 for=5 cam=heli rider=3
-name="SX triple"        at=jump@6 for=5 cam=low side=26 slow=0.35 slowat=1.0 slowfor=1.8
-name="SX whoops side"   at=18 for=5 cam=side rider=2
+# Then and now: the same moment in the 2000 look, then today's
+name="Then: 2000 look"      track=NAT03 riders=8 at=jump@5 for=4 cam=low side=30 height=2 look=original
+name="Now: today's look"    at=jump@5 for=6 cam=low side=30 height=2 look=enhanced slow=0.35 slowat=1.1 slowfor=2.2
 
-# Outdoor nationals: hills, berms and big air
-name="Nationals start"  track=NAT03 riders=8 at=start for=6 cam=heli height=40 dist=45
-name="Nationals hero"   at=jump@5 for=6 cam=low side=30 height=2 slow=0.3 slowat=1.1 slowfor=2.2
-name="Nationals berm"   at=14 for=5 cam=pack
-name="Nationals chase"  at=22 for=5 cam=chase rider=2
-name="Nationals orbit"  at=jump2@20 for=5 cam=orbit slow=0.3 slowat=1.1 spin=40
+# Dust and dirt: roost off the gate, wheel-level dirt, a slow landing
+name="Gate drop roost"      track=SX08 riders=8 at=start for=7 cam=pack height=14 dist=34
+name="Triple, slow"         at=jump@6 for=5 cam=low side=26 slow=0.35 slowat=1.0 slowfor=1.8
+name="Baja dirt, wheel cam" track=BAJA01 riders=6 at=30 for=5 cam=wheel
+name="Baja landing, slow"   at=jump@20 for=5 cam=front slow=0.3 slowat=1.0 slowfor=2.0
 
-# Baja: open country
-name="Baja run"         track=BAJA01 riders=6 at=12 for=6 cam=heli
-name="Baja wheel"       at=30 for=5 cam=wheel
-name="Baja jump"        at=jump@20 for=5 cam=front slow=0.4 slowat=1.0 slowfor=1.6
+# Ruts building up: one corner on lap one, then again later and later
+name="Ruts: lap one"        track=NAT05 riders=8 at=16 for=4 cam=low side=20 height=5 keep=ruts
+name="Ruts: later"          at=pass@180 for=4 cam=low stand=ruts
+name="Ruts: much later"     at=pass@420 for=5 cam=low stand=ruts
 
-# Stunt quarry: tricks
-name="Quarry trick"     track=QUARRY01 riders=4 at=jump@4 for=5 cam=side side=-14 slow=0.3 slowat=0.9
-name="Quarry big air"   at=jump2@10 for=5 cam=front slow=0.4 slowat=1.0
+# Weather and time of day: the same jump, five skies
+name="Dawn"                 track=NAT07 riders=8 at=jump@5 for=3 cam=side rider=1 time=dawn
+name="Overcast"             at=jump@5 for=3 cam=side weather=overcast
+name="Rain"                 at=jump@5 for=4 cam=side weather=rain
+name="Dusk"                 at=jump@5 for=3 cam=side time=dusk
+name="Night"                at=jump@5 for=4 cam=side time=night
 
-# Night Supercross
-name="Night SX pack"    track=SX11 riders=8 at=start for=6 cam=pack
-name="Night SX jump"    at=jump@8 for=5 cam=front slow=0.35 slowat=1.0 slowfor=1.6
+# Course Builder: the last track you built and baked
+name="Built: overview"      track=last-built riders=8 at=start for=5 cam=heli height=45 dist=50
+name="Built: jump"          at=jump@5 for=5 cam=side slow=0.4 slowat=1.0 slowfor=1.6
 
-# Enduro and a crash
-name="Enduro side"      track=FARM riders=6 at=18 for=5 cam=side side=-14
-name="Crash"            track=NAT07 riders=8 at=crash@5 for=5 cam=side slow=0.45 slowat=1.2
+# The first game: its tracks and bikes (needs your MM1 folder)
+name="MM1 track"            track=MM1_NATION01 riders=8 at=start for=5 cam=pack
+name="MM1 jump"             at=jump@5 for=5 cam=low slow=0.4 slowat=1.0
+name="MM1 bikes, MM2 dome"  track=SX11 riders=8 bikes=mm1 at=start for=5 cam=pack
 
-# The last word: one more big one
-name="Finale"           track=NAT03 riders=8 at=jump3@30 for=7 cam=low side=34 height=1.5 fov=45 slow=0.25 slowat=1.0
+# Night Supercross and the last word
+name="Night SX jump"        track=SX11 riders=8 at=jump@8 for=5 cam=front slow=0.35 slowat=1.0 slowfor=1.6
+name="Finale"               track=NAT03 riders=8 at=jump3@30 for=7 cam=low side=34 height=1.5 fov=45 slow=0.25 slowat=1.0
