@@ -57,6 +57,8 @@ mod curves;
 #[cfg(not(target_arch = "wasm32"))]
 mod clip;
 mod replay_edit;
+mod trailer;
+mod trailer_run;
 mod gpu_free;
 mod dev;
 mod free_text;
@@ -413,6 +415,16 @@ fn main() -> Result<(), BoxError> {
         };
         demo::note(&game);
         freepack::set_game(&game);
+        // Trailer mode's shots checked with no window: a few pictures each.
+        if let Some(dir) = flag("--trailer-stills") {
+            let list = trailer::wanted(&args).unwrap_or_else(trailer::shots_path);
+            let size = flag("--size")
+                .and_then(|s| s.split_once('x'))
+                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                .unwrap_or((640, 360));
+            let per = flag("--per-shot").and_then(|n| n.parse().ok()).unwrap_or(3);
+            return trailer_run::stills(&game, &list, Path::new(dir), size, per);
+        }
         if let Some(out) = flag("--screenshot") {
             let clicks = flag("--clicks").map(String::as_str).unwrap_or("");
             return pollster::block_on(menu_screenshot(&game, clicks, Path::new(out), None));
@@ -421,6 +433,14 @@ fn main() -> Result<(), BoxError> {
             frontend::Frontend::new(&game).ok_or("the game's UI/MAINMENU.DAT cannot be read")?;
         update_note::check();
         let builder_at = args.iter().position(|a| a == "--course-builder");
+        // Trailer mode (`--trailer [FILE]`, or OPENMCM2_TRAILER=1): the
+        // shot list plays by itself, with no intro or menus.
+        if let Some(list) = trailer::wanted(&args) {
+            front.main_menu();
+            let mut app = App::new(None, None, Some(front));
+            app.start_trailer(&list)?;
+            return run(app);
+        }
         // `--course-builder [file]`: straight into the Course Builder, with
         // the main menu behind it rather than the intro.
         if builder_at.is_some() {
@@ -460,7 +480,11 @@ fn main() -> Result<(), BoxError> {
         let (n, seed) = v.split_once(':').unwrap_or((v, "0"));
         Some(gates::RandomGates { count: n.parse().ok()?, seed: seed.parse().ok()? })
     });
-    let mut track = load_track(path, course, riders, Vec::new(), PLAYER, ghost, random)?;
+    let mut rides = Vec::new();
+    if tape.is_none() && ghost.is_none() {
+        mm1_grid(path, riders, &mut rides);
+    }
+    let mut track = load_track(path, course, riders, rides, PLAYER, ghost, random)?;
     if let Some(out) = flag("--screenshot") {
         let (w, h) = flag("--size")
             .and_then(|s| s.split_once('x'))
@@ -3435,6 +3459,21 @@ fn plate_number(rider: usize) -> u32 {
 
 /// Which of them the player rides.
 const PLAYER: usize = 0;
+/// On a first-game track the computer's riders (the empty `rides` past
+/// the player's) ride the first game's bikes and riders, when its files
+/// are there; else they keep the second game's grid.
+fn mm1_grid(track: &Path, riders: usize, rides: &mut Vec<Option<roster::Ride>>) {
+    if !mm1_tracks::is_track(track) || !mm1_rides::on() {
+        return;
+    }
+    rides.resize(rides.len().max(riders), None);
+    for (i, ride) in rides.iter_mut().enumerate().skip(1) {
+        if ride.is_none() {
+            *ride = roster::Roster::mm1_ride(i, plate_number(i));
+        }
+    }
+}
+
 /// Each racer's place on the next start grid, from 0, when not their
 /// own (a series' grid by points); taken by `start_grid`.
 static GRID_ORDER: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
@@ -5267,6 +5306,8 @@ struct App {
     /// Leave the game at the end of this frame (the builder on its own
     /// was closed).
     quit: bool,
+    /// Trailer mode (`--trailer`): the game plays its shot list by itself.
+    trailer: Option<trailer::Trailer>,
 }
 
 /// The menu button the D-pad jumps to from `at`, in direction `dir`:
@@ -5534,6 +5575,7 @@ impl App {
             checking: None,
             builder_waiting: None,
             quit: false,
+            trailer: None,
         }
     }
 
@@ -5717,7 +5759,14 @@ impl App {
     }
 
     /// Starts loading the chosen race's track.
-    fn load(&mut self, setup: frontend::Setup) {
+    fn load(&mut self, mut setup: frontend::Setup) {
+        // On a first-game track the computer's riders ride the first
+        // game's bikes and riders, when its files are there (else the
+        // second game's grid). Not in network races (the other players
+        // may not have them) or ghost races (the ghost is the player's).
+        if setup.net.is_none() && setup.mode != frontend::GHOST {
+            mm1_grid(&setup.track, setup.opponents as usize + 1, &mut setup.rides);
+        }
         let (path, course, riders) = (
             setup.track.clone(),
             setup.course,
@@ -5780,7 +5829,7 @@ impl App {
                 self.net = setup.net;
                 self.event = Some(setup.event);
                 // A race on random gates goes in no records (0x49d180).
-                let counts = !practice && setup.net.is_none() && self.tape.is_none() && setup.random_gates.is_none();
+                let counts = !practice && setup.net.is_none() && self.tape.is_none() && setup.random_gates.is_none() && self.trailer.is_none();
                 self.records = counts.then(|| screens::records::Entry {
                     event: setup.event as u32,
                     track: setup.track.clone(),
@@ -5795,12 +5844,13 @@ impl App {
                 // where most laps are ridden: the lap rules (from lap 2,
                 // kept on the course) keep them fair.
                 let on_board = self.tape.is_none()
+                    && self.trailer.is_none()
                     && setup.random_gates.is_none()
                     && setup.net.is_none_or(|n| !n.tag_ball && !n.tag_stunts);
                 let t = tweaks::get();
                 let fair = t.air_steer == 0 && t.air_brake == 0 && !t.quick_get_up && !t.forgiving_landings;
                 let lap_event = matches!(setup.event, frontend::EventKind::Baja | frontend::EventKind::Nationals | frontend::EventKind::Supercross | frontend::EventKind::Enduro);
-                playclock::race_began(self.tape.is_none().then(|| {
+                playclock::race_began((self.tape.is_none() && self.trailer.is_none()).then(|| {
                     let cc = setup.ride.as_ref().map_or(250, |r| r.bike.cc);
                     mm2_settings::playtime::race_keys(setup.event as u32, &setup.track, cc)
                 }));
@@ -5838,7 +5888,7 @@ impl App {
                 }
                 let ghost = setup.mode == frontend::GHOST;
                 self.recording = match (&self.race, &self.replay) {
-                    (Some(r), None) if !ghost => Some(replay::Recording::new(heading(&setup, r))),
+                    (Some(r), None) if !ghost && self.trailer.is_none() => Some(replay::Recording::new(heading(&setup, r))),
                     _ => None,
                 };
                 self.ghost = None;
@@ -7434,6 +7484,10 @@ impl App {
 
     /// Rides the bike, or flies the camera when not following it.
     fn update(&mut self, dt: f32) {
+        if self.trailer.is_some() {
+            self.trailer_update(dt);
+            return;
+        }
         self.finish_loading();
         self.shake = [0.0; 2];
         if self.track.is_none() {
@@ -7857,6 +7911,13 @@ impl App {
                         }
                     }
                     None if race.podium.is_some() => {}
+                    // Trailer mode: the picture alone, faded at each end.
+                    None if self.trailer.is_some() => {
+                        let black = self.trailer.as_ref().map_or(0.0, |t| t.black());
+                        if black > 0.0 {
+                            ui.fill(&mut gfx, [-2000.0, -500.0, 4640.0, 1480.0], [0.0, 0.0, 0.0, black]);
+                        }
+                    }
                     None => {
                         hud.builder_keys = self.builder_watch && self.builder.is_some() && !self.photo;
                         hud.draw(ui, &mut gfx, race, self.frame)
@@ -7870,7 +7931,7 @@ impl App {
                     let rows = self.dev.rows(screen, &s.gpu, bike.position(), f.x.atan2(f.z).to_degrees());
                     ui.dev_rows(&mut gfx, &rows);
                 }
-                if let (Some(fps), false) = (self.fps_shown, self.photo || clean) {
+                if let (Some(fps), false) = (self.fps_shown, self.photo || clean || self.trailer.is_some()) {
                     ui.frame_rate(&mut gfx, fps);
                 }
                 if self.replay.is_some() && !self.photo && !clean && ui::draws_pointer() {
@@ -7890,6 +7951,11 @@ impl App {
                 s.bars.finish(&mut encoder, &frame.texture);
                 commands.push(encoder.finish());
             }
+        } else if self.trailer.is_some() {
+            // Trailer mode between shots: black.
+            let mut encoder = s.device.create_command_encoder(&Default::default());
+            s.sprites.render(&s.device, &mut encoder, view, size, true);
+            commands.push(encoder.finish());
         } else if let (Some(b), true) = (
             &mut self.builder,
             self.track.is_none() && self.loading.is_none(),
@@ -8216,6 +8282,15 @@ impl ApplicationHandler for App {
                         return;
                     }
                 }
+                // Trailer mode: Escape stops it, the right arrow skips a shot.
+                if let (Some(t), ElementState::Pressed, PhysicalKey::Code(code)) = (&mut self.trailer, event.state, event.physical_key) {
+                    match code {
+                        KeyCode::Escape => event_loop.exit(),
+                        KeyCode::ArrowRight if !event.repeat => t.skip(),
+                        _ => {}
+                    }
+                    return;
+                }
                 // Typing into the menus' boxes.
                 if self.in_menus() && event.state == ElementState::Pressed {
                     if let Some(f) = &mut self.front {
@@ -8538,7 +8613,7 @@ impl ApplicationHandler for App {
                 let free = if cap > 0 { 1.0 / cap as f32 } else { 1.0 / 60.0 };
                 let wanted = if tweaks::get().vsync { self.beat.1.unwrap_or(0.0).max(1.0 / 60.0) } else { free };
                 let racing = self.track.is_some() && self.loading.is_none();
-                let governing = racing && graphics::showing().is_some_and(|e| e.dynamic);
+                let governing = racing && self.trailer.is_none() && graphics::showing().is_some_and(|e| e.dynamic);
                 // In a browser, the whole picture too, in either look.
                 #[cfg(target_arch = "wasm32")]
                 if let Some(s) = &self.state {

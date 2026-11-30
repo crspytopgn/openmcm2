@@ -476,8 +476,10 @@ pub fn paints(tex: &[u8], cmp: &[u8]) -> Result<Vec<Paint>> {
 /// keys[frame_count][key_count]: f32 look[3], f32 up[3], f32 position[3]
 /// ```
 ///
-/// One key a frame, in the order of the model's `[Object Hierarchy]`
-/// (`hierarchy`), each in the model's own space rather than its
+/// One key a frame for each of the first `key_count` objects of the
+/// model's `[Object Hierarchy]` (`hierarchy`), in its order: all of the
+/// rider's, but only the bike's first two (`Bike`, `HandleBars`, as its
+/// `bike.vut` lists them; the rest of the bike keeps its place). Each in the model's own space rather than its
 /// parent's as the second game's `.mot` has them: they are made
 /// relative to their parents here. The first game's `Torso` moves the
 /// second game's `LwrTorso` (which sits where the torso does), with
@@ -490,7 +492,8 @@ pub fn parse_motion(
     let mut r = Reader::new(bytes, 0);
     let frame_count = r.u32("vub frame count")? as usize;
     let key_count = r.u32("vub key count")? as usize;
-    if key_count != tree.len()
+    if key_count == 0
+        || key_count > tree.len()
         || frame_count.saturating_mul(key_count).saturating_mul(36) > bytes.len()
     {
         return Err(Error::Corrupt("vub keys don't match the model"));
@@ -516,7 +519,7 @@ pub fn parse_motion(
             ));
         }
         let mut keys = Vec::with_capacity(key_count + 1);
-        for (k, (name, _)) in tree.iter().enumerate() {
+        for (k, (name, _)) in tree.iter().enumerate().take(key_count) {
             let torso = name.eq_ignore_ascii_case("Torso");
             let Some(frame) = index(if torso { "LwrTorso" } else { name }) else {
                 continue;
@@ -539,7 +542,7 @@ pub fn parse_motion(
         }
         if let (Some(frame), true) = (
             upper,
-            tree.iter().any(|(n, _)| n.eq_ignore_ascii_case("Torso")),
+            tree[..key_count].iter().any(|(n, _)| n.eq_ignore_ascii_case("Torso")),
         ) {
             keys.push(crate::anim::Key {
                 frame,
@@ -697,6 +700,17 @@ mod tests {
         assert_eq!(key(4).position, [0.0; 3]);
         assert!((key(5).position[1] - 1.8).abs() < 1e-5);
         assert!(parse_motion(&bytes, &tree[..2], &RIDER_FRAMES).is_err());
+        // The bike's motions key only its first two objects (bike.vut).
+        let bike = hierarchy(b"[Object Hierarchy]\nBike,NONE,1,0,0,0,1,0,0,0,1,0,0,0\nHandleBars,Bike,1,0,0,0,1,0,0,0,1,0,3.6,1.1\nSwingArm,Bike,1,0,0,0,1,0,0,0,1,0,1.5,-0.5\n");
+        let mut two = vec![1, 0, 0, 0, 2, 0, 0, 0];
+        for at in [[0.0f32, 0.0, 0.0], [0.0, 3.6, 1.1]] {
+            for f in [0.0f32, 0.0, 1.0, 0.0, 1.0, 0.0].into_iter().chain(at) {
+                two.extend(f.to_le_bytes());
+            }
+        }
+        let m = parse_motion(&two, &bike, &BIKE_FRAMES).unwrap();
+        assert_eq!(m.frames[0].iter().map(|k| k.frame).collect::<Vec<_>>(), vec![0, 1]);
+        assert!((m.frames[0][1].position[1] - 3.6).abs() < 1e-5);
         let list = motion_list("[GENERAL INFO]\nNumber_of_motions=1\n[MOTION 1]\nNAME=LeanR02\nVUE=LEANR02.vub\nFPS = 15\nFrameCount = 30\nLooping = no\n");
         assert_eq!(
             list,

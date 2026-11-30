@@ -14,7 +14,7 @@ use mm2_formats::mm1::{self, Kind};
 use std::path::{Path, PathBuf};
 
 /// The making of the tracks: a newer one remakes those made before it.
-const MADE: &str = "mm1-5";
+const MADE: &str = "mm1-6";
 /// How deep under the folder tracks are looked for.
 const DEPTH: usize = 5;
 
@@ -267,6 +267,15 @@ pub fn listed(folder: &Path) -> Vec<(PathBuf, String)> {
 /// Whether `path` is one of these (made by this extra).
 pub fn is_made(path: &Path) -> bool {
     crate::fs::is_file(marker(path))
+}
+
+/// Whether `path` is a first-game track: made by this extra, or named as
+/// one (`MM1_<STEM>.ENV`, made only once ridden in the browser).
+pub fn is_track(path: &Path) -> bool {
+    is_made(path)
+        || path
+            .file_stem()
+            .is_some_and(|s| s.to_string_lossy().to_ascii_uppercase().starts_with("MM1_"))
 }
 
 /// Makes the track `path` names if it isn't there (removed since it was

@@ -285,6 +285,27 @@ impl Roster {
         }
     }
 
+    /// A computer rider's ride on a first-game track: the first game's
+    /// bikes and riders (when the player's MM1 files or its demo are
+    /// there), bike and outfit of the same number so their colours go
+    /// together, spread so no two side by side ride alike. `None` without
+    /// them: the grid stays the second game's.
+    pub fn mm1_ride(rider: usize, plate: u32) -> Option<Ride> {
+        if !crate::mm1_rides::on() {
+            return None;
+        }
+        let mut mm1 = Roster::default();
+        mm1.add_mm1();
+        let n = mm1.bikes.len().min(mm1.outfits.len());
+        if n == 0 {
+            return None;
+        }
+        // Rider 1 on the first, then every fifth: across the colour sets
+        // (three of each) before any repeats.
+        let k = (rider.saturating_sub(1) * 5) % n;
+        Some(Ride { bike: mm1.bikes[k].clone(), outfit: mm1.outfits[k].file.clone(), plate })
+    }
+
     /// Whether bike `i` is one of the Free Pack's.
     pub fn free_bike(&self, i: usize) -> bool {
         i >= self.free_from.0 && i < self.bikes.len()

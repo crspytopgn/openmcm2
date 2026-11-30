@@ -1,0 +1,84 @@
+# OpenMCM2 trailer shots
+#
+# Trailer mode plays these shots one after another, by itself, for
+# filming with a screen recorder. Change anything here and start trailer
+# mode again to see it. Every shot plays the same each time.
+#
+# Start it with --trailer, or set OPENMCM2_TRAILER=1 (on Steam: Properties,
+# Launch Options: OPENMCM2_TRAILER=1 %command%). Escape stops it, the
+# right arrow skips to the next shot.
+#
+# The list's settings (one line):
+#   gap      seconds of black between shots
+#   fade     seconds of fade at each end of a shot
+#   preroll  seconds the race runs unseen before a shot, to settle
+#   repeat   yes plays the list again from the top
+#
+# A shot is one line of key=value. Left out, the track, event and riders
+# are the shot before's.
+#   name     a name for it, shown in the log ("in quotes" for spaces)
+#   track    the track's file: NAT03, SX08, BAJA01, QUARRY02, FARM ...
+#   event    nationals, supercross, baja, enduro or stunt (else from the
+#            track's name)
+#   course   Baja and Enduro tracks' course, from 0
+#   riders   how many ride, 1 to 8
+#   level    the computer riders' level, 1 to 3
+#   at       where in the race it starts:
+#              start     just before the gate drops
+#              25        25 seconds after the gate drops
+#              jump      just before the watched rider's first big jump
+#              jump3@20  ... their third big jump after 20 seconds
+#              crash     just before their first crash (crash2, crash@30)
+#   for      seconds on screen
+#   rider    which rider the camera watches, 0 to 7
+#   cam      the camera:
+#              chase   close behind, smooth
+#              low     standing low by the track, turning as they pass
+#              side    alongside, keeping pace
+#              front   ahead, looking back at them
+#              orbit   going round them (spin= degrees a second)
+#              heli    high behind, looking down
+#              wheel   just off the ground by the back wheel
+#              pack    behind and above the bunch
+#              race    the game's own camera (view=1, 2 ... its views)
+#              x,y,z   standing at that place, turning to follow
+#   dist, height, side   move the camera (feet; side below 0 is the left)
+#   fov      lens width in degrees (smaller is more zoomed in)
+#   slow     slow motion speed, 0.05 to 1 (0.3 is about a third)
+#   slowat   ... starting this many seconds into the shot
+#   slowfor  ... for this many seconds, then back to full speed
+
+gap=1.5 fade=0.25 preroll=1.0
+
+# Supercross: the gate, the pack, the big triple
+name="SX gate drop"     track=SX08 riders=8 at=start for=7 cam=pack height=14 dist=34
+name="SX first turn"    at=4 for=5 cam=heli rider=3
+name="SX triple"        at=jump@6 for=5 cam=low side=26 slow=0.35 slowat=1.0 slowfor=1.8
+name="SX whoops side"   at=18 for=5 cam=side rider=2
+
+# Outdoor nationals: hills, berms and big air
+name="Nationals start"  track=NAT03 riders=8 at=start for=6 cam=heli height=40 dist=45
+name="Nationals hero"   at=jump@5 for=6 cam=low side=30 height=2 slow=0.3 slowat=1.1 slowfor=2.2
+name="Nationals berm"   at=14 for=5 cam=pack
+name="Nationals chase"  at=22 for=5 cam=chase rider=2
+name="Nationals orbit"  at=jump2@20 for=5 cam=orbit slow=0.3 slowat=1.1 spin=40
+
+# Baja: open country
+name="Baja run"         track=BAJA01 riders=6 at=12 for=6 cam=heli
+name="Baja wheel"       at=30 for=5 cam=wheel
+name="Baja jump"        at=jump@20 for=5 cam=front slow=0.4 slowat=1.0 slowfor=1.6
+
+# Stunt quarry: tricks
+name="Quarry trick"     track=QUARRY01 riders=4 at=jump@4 for=5 cam=side side=-14 slow=0.3 slowat=0.9
+name="Quarry big air"   at=jump2@10 for=5 cam=front slow=0.4 slowat=1.0
+
+# Night Supercross
+name="Night SX pack"    track=SX11 riders=8 at=start for=6 cam=pack
+name="Night SX jump"    at=jump@8 for=5 cam=front slow=0.35 slowat=1.0 slowfor=1.6
+
+# Enduro and a crash
+name="Enduro side"      track=FARM riders=6 at=18 for=5 cam=side side=-14
+name="Crash"            track=NAT07 riders=8 at=crash@5 for=5 cam=side slow=0.45 slowat=1.2
+
+# The last word: one more big one
+name="Finale"           track=NAT03 riders=8 at=jump3@30 for=7 cam=low side=34 height=1.5 fov=45 slow=0.25 slowat=1.0
