@@ -157,6 +157,43 @@ models, ground picture and plant maps out when it shares.
 A voter is a random name each game makes for itself
 (`shared-tracks.txt` in the user folder): there are no accounts.
 
+## Shared skins and mods
+
+Beside the tracks, in the same Durable Object (its own `items` table, no
+new migration): bike paints and rider suits players painted (for the
+game's `BIKES` and `RIDERS` folders) and links to mods. The launcher's
+Tracks page and the play page list and get them; the launcher (from the
+game's folders) and the website's skin painter share them.
+
+A skin is kept as its PNG: square, 128, 256 or 512 wide, 8 bit RGB or
+RGBA, at most 512 KB. The worker reads its pixels and turns it away if
+they are one of the game's own paints (`stock.js` holds only SHA-256
+fingerprints of them, made from the top five bits of each colour, so a
+16 bit original and a 24 bit copy match). The launcher and the painter
+also refuse a paint only lightly painted over. A mod is only a link to its
+own page (https, on a site in `MOD_HOSTS`: ModDB, MDX Racing, GitHub,
+Google Drive and the like); its files stay with whoever made it.
+
+- `POST /library?voter=ID&kind=bike|rider|mod&name=&author=&about=&link=`:
+  a skin's PNG as the body (sent as `text/plain`, so a browser needs no
+  preflight), or no body for a mod. The answer is `ok<TAB>id<TAB>key`, as
+  for tracks (`&id=ID&key=KEY` sends a new version). Turned away: `not a
+  skin`, `that's the game's own paint`, `that link can't be shared`. Each
+  address can share 12 a day.
+- `GET /library?kind=bike|rider|mod|skin&sort=new|top|most&q=WORDS&page=0`:
+  60 at a time, `id<TAB>kind<TAB>name<TAB>author<TAB>about<TAB>link<TAB>
+  downloads<TAB>stars times ten<TAB>votes<TAB>shared<TAB>width<TAB>height<TAB>
+  changed` lines.
+- `GET /library/file?id=ID&voter=ID`: a skin's PNG; with a voter it counts
+  as a download (once each), without one (a preview) it doesn't.
+- `POST /library/rate`, `/library/report`, `/library/remove`: as the
+  tracks' (they work on either; ids are never shared between them).
+
+The game keeps what it shared and got in `shared-tracks.txt` with the
+tracks (`skin:BIKES/FILE.TGA` and `mod:NAME` shares, `BIKES/FILE.TGA`
+downloads, and a `name` line); the play page keeps the same in this
+browser's storage (`mm2library`).
+
 OpenMCM2's own server runs at `https://openmcm2-laps.openmcm2-laps.workers.dev`
 (the default `LEADERBOARD_URL`). To update it after changing `worker.js`,
 run `npx wrangler deploy` here again.

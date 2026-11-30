@@ -42,6 +42,16 @@
 //   POST /shared/rate   id<TAB>voter<TAB>stars (1 to 5): ok<TAB>stars x10<TAB>votes
 //   POST /shared/report   id<TAB>voter: hidden once three players report it
 //   POST /shared/remove   id<TAB>key (or the SHARED_ADMIN secret)
+//   POST /library?voter=&kind=bike|rider|mod&name=&author=&about=&link=
+//                a skin (bike paint or rider outfit: the body is its PNG)
+//                or a mod (a link to its own page, no body). Answers
+//                ok<TAB>id<TAB>key. With &id=&key=, a new version of it
+//   GET  /library?kind=&sort=new|top|most&q=&page=   skins and mods:
+//                id<TAB>kind<TAB>name<TAB>author<TAB>about<TAB>link<TAB>
+//                downloads<TAB>stars x10<TAB>votes<TAB>shared (s)<TAB>
+//                width<TAB>height<TAB>updated (s)
+//   GET  /library/file?id=&voter=   a skin's PNG (a download counts once)
+//   POST /library/rate, /library/report, /library/remove   as /shared's
 //
 // Each address (an IPv4 address, or an IPv6 /64) may send only so many
 // laps, ghosts, playtimes, ratings and reports a minute and a day
@@ -54,6 +64,7 @@
 import { connect } from "cloudflare:sockets";
 import { DurableObject } from "cloudflare:workers";
 import { mask } from "./clean.js";
+import { STOCK } from "./stock.js";
 import { checkTape, fromBase64 } from "./tape.js";
 
 const KEEP = 100;
@@ -708,6 +719,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/community") return community(request, env);
     if (request.method === "GET" && url.pathname === "/refused") return refused(env);
     if (url.pathname === "/shared" || url.pathname.startsWith("/shared/")) return shared(request, url, env);
+    if (url.pathname === "/library" || url.pathname.startsWith("/library/")) return library(request, url, env);
     if (request.method === "OPTIONS") return text("", 204);
     return text("OpenMCM2 lap leaderboards\n", url.pathname === "/" ? 200 : 404);
   },
@@ -1137,8 +1149,14 @@ async function shared(request, url, env) {
     if (!r.startsWith("ok")) return text(`${r}\n`, r === "full" ? 507 : 429);
     return text(`${r}\t${newKey}\n`);
   }
+  return voteOn(p.slice("/shared".length), body, request, env, box);
+}
+
+// Rating, reporting and removing, the same for tracks, skins and mods (the
+// Durable Object finds the id in either table).
+async function voteOn(what, body, request, env, box) {
   const f = body.split("\n")[0].replace(/\r$/, "").split("\t");
-  if (p === "/shared/rate") {
+  if (what === "/rate") {
     const stars = Number.parseInt(f[2], 10);
     if (!voterOk(f[1]) || !(stars >= 1 && stars <= 5)) return text("which?\n", 400);
     if (!(await allowed(request, env, "rate"))) return slowDown();
@@ -1146,17 +1164,181 @@ async function shared(request, url, env) {
     const r = await box.rate(f[0], await sender(request, "voter"), stars);
     return r ? text(`ok\t${r.stars}\t${r.votes}\n`) : text("gone\n", 404);
   }
-  if (p === "/shared/report") {
+  if (what === "/report") {
     if (!voterOk(f[1])) return text("who?\n", 400);
     if (!(await allowed(request, env, "report"))) return slowDown();
     // Three reports from three addresses hide a track.
     return text(`${await box.report(f[0], await sender(request, "voter"))}\n`);
   }
-  if (p === "/shared/remove") {
+  if (what === "/remove") {
     const admin = env.SHARED_ADMIN && f[1] === env.SHARED_ADMIN;
     return text(`${await box.remove(f[0], admin ? null : await sha(f[1] ?? ""))}\n`);
   }
   return text("which?\n", 404);
+}
+
+
+// ---------------------------------------------------------------------
+// Skins and mods, shared beside the Course Builder tracks: a bike paint
+// or rider outfit for the game's BIKES and RIDERS folders (kept here as a
+// small PNG), or a mod, which is only a link to the page it's on (its
+// files stay with whoever made it, as on MDX Racing or ModDB). Never
+// the game's own files: a skin whose pixels are one of the game's own
+// paints is turned away (stock.js), and three reports hide anything.
+
+const LIBRARY_KINDS = ["bike", "rider", "mod"];
+const SKIN_MOST = 512 * 1024;
+const SKIN_SIZES = [128, 256, 512];
+// Where a mod's link may point: sites that host files plainly, without
+// pages of ads in front of the download.
+const MOD_HOSTS = ["moddb.com", "mdxracing.com", "github.com", "gitlab.com", "codeberg.org", "drive.google.com", "dropbox.com", "mediafire.com", "mega.nz", "archive.org", "itch.io", "gamebanana.com", "crspytopgn.github.io"];
+
+function modLink(s) {
+  let u;
+  try {
+    u = new URL(String(s ?? "").trim());
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase();
+  if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+  if (!MOD_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return null;
+  const out = u.toString();
+  return out.length <= 200 ? out : null;
+}
+
+// A skin's PNG read far enough to know it's a picture of the right size,
+// and its pixels' fingerprint as stock.js keeps them (only 8 bit RGB or
+// RGBA without interlacing, as the game and the browser write them).
+async function skinPrint(bytes) {
+  const sig = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (bytes.length < 33 || sig.some((b, i) => bytes[i] !== b)) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 8;
+  let w = 0, h = 0, channels = 0;
+  const idat = [];
+  while (at + 8 <= bytes.length) {
+    const len = view.getUint32(at);
+    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+    const data = bytes.subarray(at + 8, at + 8 + len);
+    if (data.length !== len) return null;
+    if (type === "IHDR") {
+      w = view.getUint32(at + 8);
+      h = view.getUint32(at + 12);
+      const depth = data[8], colour = data[9], interlace = data[12];
+      if (depth !== 8 || interlace !== 0 || (colour !== 2 && colour !== 6)) return null;
+      channels = colour === 2 ? 3 : 4;
+    } else if (type === "IDAT") idat.push(data);
+    else if (type === "IEND") break;
+    at += 12 + len;
+  }
+  if (!channels || w !== h || !SKIN_SIZES.includes(w) || !idat.length) return null;
+  let raw;
+  try {
+    const stream = new Blob(idat).stream().pipeThrough(new DecompressionStream("deflate"));
+    raw = new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch {
+    return null;
+  }
+  const stride = w * channels;
+  if (raw.length < h * (stride + 1)) return null;
+  // Undo each row's filter.
+  const px = new Uint8Array(h * stride);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)];
+    const src = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    const row = px.subarray(y * stride, (y + 1) * stride);
+    const up = y ? px.subarray((y - 1) * stride, y * stride) : new Uint8Array(stride);
+    for (let i = 0; i < stride; i++) {
+      const a = i >= channels ? row[i - channels] : 0;
+      const b = up[i];
+      const c = i >= channels ? up[i - channels] : 0;
+      let v = src[i];
+      if (f === 1) v += a;
+      else if (f === 2) v += b;
+      else if (f === 3) v += (a + b) >> 1;
+      else if (f === 4) {
+        const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      } else if (f !== 0) return null;
+      row[i] = v & 255;
+    }
+  }
+  const top = new Uint8Array(w * h * 3);
+  for (let i = 0, o = 0; i < px.length; i += channels) {
+    top[o++] = px[i] >> 3;
+    top[o++] = px[i + 1] >> 3;
+    top[o++] = px[i + 2] >> 3;
+  }
+  const d = await crypto.subtle.digest("SHA-256", top);
+  return { width: w, height: h, print: [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("") };
+}
+
+function toBase64(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+async function library(request, url, env) {
+  const box = env.SHARED.get(env.SHARED.idFromName("all"));
+  const p = url.pathname;
+  const q = url.searchParams;
+  if (request.method === "GET" && p === "/library") {
+    const rows = await box.listItems(
+      q.get("kind") ?? "",
+      q.get("sort") ?? "new",
+      line(q.get("q"), 40),
+      Math.max(0, Number.parseInt(q.get("page") ?? "0", 10) || 0),
+    );
+    const cell = (v) => String(v ?? "").replace(/[\t\n\r]/g, " ");
+    return text(rows.map((r) => `${[r.id, r.kind, mask(r.name), mask(r.author), mask(r.about), r.link, r.downloads, r.stars, r.votes, r.created, r.width, r.height, r.updated].map(cell).join("\t")}\n`).join(""));
+  }
+  if (request.method === "GET" && p === "/library/file") {
+    const voter = q.get("voter") ?? "";
+    const b64 = await box.getItem(q.get("id") ?? "", voterOk(voter) ? await sender(request, "voter") : "");
+    if (b64 === null) return text("gone\n", 404);
+    return new Response(fromBase64(b64), { headers: { "content-type": "image/png", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" } });
+  }
+  if (request.method !== "POST") return text("which?\n", 404);
+  if (p !== "/library") return voteOn(p.slice("/library".length), await request.text(), request, env, box);
+  const voter = q.get("voter") ?? "";
+  if (!voterOk(voter)) return text("who?\n", 400);
+  const kind = q.get("kind") ?? "";
+  if (!LIBRARY_KINDS.includes(kind)) return text("which kind?\n", 400);
+  const meta = {
+    kind,
+    name: mask(line(q.get("name"), 40)) || (kind === "mod" ? "Mod" : "Skin"),
+    author: mask(line(q.get("author"), 24)),
+    about: mask(line(q.get("about"), 120)),
+    link: "",
+    width: 0,
+    height: 0,
+  };
+  let data = "";
+  if (kind === "mod") {
+    meta.link = modLink(q.get("link"));
+    if (!meta.link) return text("that link can't be shared\n", 400);
+  } else {
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length > SKIN_MOST) return text("too big\n", 413);
+    const pic = await skinPrint(bytes);
+    if (!pic) return text("not a skin\n", 400);
+    if (STOCK.has(pic.print)) return text("that's the game's own paint\n", 403);
+    meta.width = pic.width;
+    meta.height = pic.height;
+    data = toBase64(bytes);
+  }
+  const id = q.get("id");
+  const key = q.get("key");
+  if (id) {
+    const r = await box.replaceItem(id, await sha(key ?? ""), data, meta);
+    return text(r === "ok" ? `ok\t${id}\t${key}\n` : `${r}\n`, r === "ok" ? 200 : 403);
+  }
+  const newKey = random(24, "0123456789abcdef");
+  const r = await box.addItem(data, meta, await sender(request, "shared"), voter, await sha(newKey));
+  if (!r.startsWith("ok")) return text(`${r}\n`, r === "full" ? 507 : 429);
+  return text(`${r}\t${newKey}\n`);
 }
 
 export class Shared extends DurableObject {
@@ -1169,6 +1351,13 @@ export class Shared extends DurableObject {
       origin TEXT, voter TEXT, key TEXT, downloads INTEGER DEFAULT 0,
       stars_sum INTEGER DEFAULT 0, votes INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS parts (id TEXT, n INTEGER, data TEXT, PRIMARY KEY (id, n))");
+    // Skins and mods: a skin's PNG (in base64) in parts, as a track's
+    // JSON is; a mod has only its link.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS items (
+      id TEXT PRIMARY KEY, kind TEXT, name TEXT, author TEXT, about TEXT, link TEXT,
+      width INTEGER, height INTEGER, bytes INTEGER, parts INTEGER, created INTEGER, updated INTEGER,
+      origin TEXT, voter TEXT, key TEXT, downloads INTEGER DEFAULT 0,
+      stars_sum INTEGER DEFAULT 0, votes INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS votes (id TEXT, voter TEXT, stars INTEGER, PRIMARY KEY (id, voter))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS got (id TEXT, voter TEXT, PRIMARY KEY (id, voter))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS reports (id TEXT, voter TEXT, PRIMARY KEY (id, voter))");
@@ -1192,9 +1381,7 @@ export class Shared extends DurableObject {
     if (today >= SHARED_PER_DAY) return "slow down";
     const total = this.sql.exec("SELECT COALESCE(SUM(bytes), 0) AS n FROM tracks").one().n;
     if (total + json.length > SHARED_TOTAL) return "full";
-    let id;
-    do id = random(8);
-    while (this.sql.exec("SELECT 1 FROM tracks WHERE id = ?", id).toArray().length);
+    const id = this.newId();
     const parts = this.putParts(id, json);
     this.sql.exec(
       "INSERT INTO tracks (id, name, author, mode, base, bytes, parts, created, updated, origin, voter, key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1251,25 +1438,106 @@ export class Shared extends DurableObject {
     return json;
   }
 
+  // A new id, used by no track, skin or mod.
+  newId() {
+    let id;
+    do id = random(8);
+    while (this.tableOf(id));
+    return id;
+  }
+
+  // Which table an id is in: "tracks", "items", or null.
+  tableOf(id) {
+    for (const t of ["tracks", "items"]) if (this.sql.exec(`SELECT 1 FROM ${t} WHERE id = ?`, id).toArray().length) return t;
+    return null;
+  }
+
+  addItem(data, meta, origin, voter, keyHash) {
+    const now = Math.floor(Date.now() / 1000);
+    const today = this.sql.exec("SELECT COUNT(*) AS n FROM items WHERE origin = ? AND created > ?", origin, now - 86400).one().n;
+    if (today >= SHARED_PER_DAY) return "slow down";
+    const total = this.sql.exec("SELECT COALESCE(SUM(bytes), 0) AS n FROM tracks").one().n + this.sql.exec("SELECT COALESCE(SUM(bytes), 0) AS n FROM items").one().n;
+    if (total + data.length > SHARED_TOTAL) return "full";
+    const id = this.newId();
+    const parts = data ? this.putParts(id, data) : 0;
+    this.sql.exec(
+      "INSERT INTO items (id, kind, name, author, about, link, width, height, bytes, parts, created, updated, origin, voter, key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      id, meta.kind, meta.name, meta.author, meta.about, meta.link, meta.width, meta.height, data.length, parts, now, now, origin, voter, keyHash,
+    );
+    return `ok\t${id}`;
+  }
+
+  // A new version: a skin stays a skin of its kind, a mod a mod.
+  replaceItem(id, keyHash, data, meta) {
+    const r = this.sql.exec("SELECT key, kind FROM items WHERE id = ?", id).toArray()[0];
+    if (!r) return "gone";
+    if (r.key !== keyHash) return "not yours";
+    if (r.kind !== meta.kind) return "not the same kind";
+    const parts = data ? this.putParts(id, data) : 0;
+    this.sql.exec(
+      "UPDATE items SET name = ?, author = ?, about = ?, link = ?, width = ?, height = ?, bytes = ?, parts = ?, updated = ? WHERE id = ?",
+      meta.name, meta.author, meta.about, meta.link, meta.width, meta.height, data.length, parts, Math.floor(Date.now() / 1000), id,
+    );
+    return "ok";
+  }
+
+  listItems(kind, sort, q, page) {
+    const order = {
+      top: "CASE WHEN votes > 0 THEN (stars_sum * 1.0 + 3 * 2) / (votes + 2) ELSE 0 END DESC, votes DESC, created DESC",
+      most: "downloads DESC, created DESC",
+    }[sort] ?? "updated DESC";
+    const where = ["hidden = 0"];
+    const args = [];
+    if (LIBRARY_KINDS.includes(kind)) {
+      where.push("kind = ?");
+      args.push(kind);
+    } else if (kind === "skin") where.push("kind IN ('bike', 'rider')");
+    if (q) {
+      where.push("(name LIKE ? OR author LIKE ? OR about LIKE ?)");
+      args.push(`%${q}%`, `%${q}%`, `%${q}%`);
+    }
+    return this.sql
+      .exec(
+        `SELECT id, kind, name, author, about, link, downloads, CASE WHEN votes > 0 THEN (stars_sum * 10 + votes / 2) / votes ELSE 0 END AS stars, votes, created, width, height, updated
+         FROM items WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?`,
+        ...args, SHARED_PAGE, page * SHARED_PAGE,
+      )
+      .toArray();
+  }
+
+  getItem(id, voter) {
+    const r = this.sql.exec("SELECT parts FROM items WHERE id = ? AND hidden = 0 AND parts > 0", id).toArray()[0];
+    if (!r) return null;
+    const data = this.sql.exec("SELECT data FROM parts WHERE id = ? ORDER BY n", id).toArray().map((p) => p.data).join("");
+    if (voter && !this.sql.exec("SELECT 1 FROM got WHERE id = ? AND voter = ?", id, voter).toArray().length) {
+      this.sql.exec("INSERT INTO got VALUES (?, ?)", id, voter);
+      this.sql.exec("UPDATE items SET downloads = downloads + 1 WHERE id = ?", id);
+    }
+    return data;
+  }
+
   rate(id, voter, stars) {
-    if (!this.sql.exec("SELECT 1 FROM tracks WHERE id = ?", id).toArray().length) return null;
+    const table = this.tableOf(id);
+    if (!table) return null;
     this.sql.exec("INSERT OR REPLACE INTO votes VALUES (?, ?, ?)", id, voter, stars);
     const t = this.sql.exec("SELECT COALESCE(SUM(stars), 0) AS s, COUNT(*) AS n FROM votes WHERE id = ?", id).one();
-    this.sql.exec("UPDATE tracks SET stars_sum = ?, votes = ? WHERE id = ?", t.s, t.n, id);
+    this.sql.exec(`UPDATE ${table} SET stars_sum = ?, votes = ? WHERE id = ?`, t.s, t.n, id);
     return { stars: t.n ? Math.floor((t.s * 10 + Math.floor(t.n / 2)) / t.n) : 0, votes: t.n };
   }
 
   report(id, voter) {
-    if (!this.sql.exec("SELECT 1 FROM tracks WHERE id = ?", id).toArray().length) return "gone";
+    const table = this.tableOf(id);
+    if (!table) return "gone";
     this.sql.exec("INSERT OR IGNORE INTO reports VALUES (?, ?)", id, voter);
     const n = this.sql.exec("SELECT COUNT(*) AS n FROM reports WHERE id = ?", id).one().n;
-    if (n >= SHARED_REPORTS) this.sql.exec("UPDATE tracks SET hidden = 1 WHERE id = ?", id);
+    if (n >= SHARED_REPORTS) this.sql.exec(`UPDATE ${table} SET hidden = 1 WHERE id = ?`, id);
     return "ok";
   }
 
   // With keyHash null (the admin), any track.
   remove(id, keyHash) {
-    const r = this.sql.exec("SELECT key FROM tracks WHERE id = ?", id).toArray()[0];
+    const table = this.tableOf(id);
+    const r = table && this.sql.exec(`SELECT key FROM ${table} WHERE id = ?`, id).toArray()[0];
     if (!r) return "gone";
     if (keyHash !== null && r.key !== keyHash) return "not yours";
     this.drop(id);
@@ -1277,6 +1545,6 @@ export class Shared extends DurableObject {
   }
 
   drop(id) {
-    for (const t of ["tracks", "parts", "votes", "got", "reports"]) this.sql.exec(`DELETE FROM ${t} WHERE id = ?`, id);
+    for (const t of ["tracks", "items", "parts", "votes", "got", "reports"]) this.sql.exec(`DELETE FROM ${t} WHERE id = ?`, id);
   }
 }

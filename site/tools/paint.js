@@ -6,6 +6,7 @@
 import * as mm from "./pkg/mm2_webtools.js";
 import { Viewer, save, pngOf, textureOf, THREE } from "./scene3d.js";
 import { gameRoster, paintTexture, gameAnimated, packRoster, packModel, packTexture } from "./models.js";
+import * as library from "../play/library.js";
 
 const el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -350,6 +351,15 @@ export async function mount(app, panel) {
   const pngBtn = el("button", { textContent: "Save as .png", title: "Saves the flat picture as a .png, to keep working on it in another paint program." });
   const loadBtn = el("button", { textContent: "Open a picture…", title: "Puts a picture of your own (.png, .jpg or .tga, laid out like the skin) on the model to carry on painting." });
   const openInput = el("input", { type: "file", accept: "image/*,.tga", hidden: true });
+  // Sharing with other players (the play page's Skins and mods list).
+  const shareBtn = el("button", { textContent: "Share it", title: `Puts it on the shared list for other players to get, beside the shared tracks. ${library.RULES_MORE}` });
+  const byInput = el("input", { type: "text", value: library.mine().name, maxLength: 24, placeholder: "Your name (optional)", spellcheck: false, title: "Shown as who painted it. Leave it empty to share without a name." });
+  byInput.style.cssText = nameInput.style.cssText;
+  byInput.onchange = () => library.change((m) => (m.name = byInput.value.trim()));
+  const shareRow = el("div", { className: "buttons", title: library.RULES_MORE }, shareBtn, byInput);
+  // Whether the paint started from is one of the game's own (not the
+  // player's, not plain white): then it must be painted well over first.
+  let fromGame = false;
 
   function sets() {
     const list = [];
@@ -388,6 +398,7 @@ export async function mount(app, panel) {
       el("label", { className: "check", title: "Shows where the model's parts sit on the flat picture." }, showUv, "Show the layout"),
       row("Name", "The skin's name, up to 8 letters or numbers.", nameInput),
       el("div", { className: "buttons" }, saveBtn, keepBtn, pngBtn, loadBtn),
+      shareRow,
       note,
       stampInput,
       openInput
@@ -403,6 +414,7 @@ export async function mount(app, panel) {
     startSel.replaceChildren();
     const isGame = value.startsWith("game-");
     keepBtn.hidden = !isGame;
+    shareRow.hidden = !isGame;
     if (isGame) {
       const roster = await gameRoster(lib);
       const bike = value === "game-bike";
@@ -416,6 +428,7 @@ export async function mount(app, panel) {
       }
       const pickStart = async () => {
         const it = items[+startSel.value];
+        fromGame = !!it && !(it.own && !/^bike01\.tga$/i.test(it.paint || ""));
         const tex = it ? await paintTexture(lib, it, [roster.bikeRes]) : null;
         const img = tex?.image;
         const w = img?.width || 256;
@@ -516,6 +529,35 @@ export async function mount(app, panel) {
     }
   };
   pngBtn.onclick = async () => paper && save(await pngOf(paper), name().toLowerCase() + ".png");
+  shareBtn.onclick = async () => {
+    if (!paper || !target?.game) return;
+    note.classList.remove("err");
+    const px = rgba();
+    const was = original.getContext("2d").getImageData(0, 0, original.width, original.height).data;
+    if (fromGame && library.nearly(px, was)) {
+      note.classList.add("err");
+      note.textContent = "That's still mostly the game's own paint. Paint more of it first: only your own work can be shared.";
+      return;
+    }
+    if (paper.width !== paper.height || ![128, 256, 512].includes(paper.width)) {
+      note.classList.add("err");
+      note.textContent = "A skin to share is a square picture, 128, 256 or 512 wide.";
+      return;
+    }
+    const kind = target.kind === "bike" ? "bike" : "rider";
+    shareBtn.disabled = true;
+    note.textContent = "Sharing…";
+    try {
+      library.change((m) => (m.name = byInput.value.trim()));
+      await library.share({ kind, name: name(), png: await pngOf(paper), key: `skin:${library.FOLDER[kind]}/${name()}.TGA` });
+      note.textContent = `Shared as ${name()}. Thanks! Other players get it from Skins and mods on the play page, and the launcher's Tracks page.`;
+    } catch (e) {
+      note.classList.add("err");
+      note.textContent = e.message;
+    } finally {
+      shareBtn.disabled = false;
+    }
+  };
   loadBtn.onclick = () => openInput.click();
   openInput.onchange = async () => {
     const f = openInput.files[0];

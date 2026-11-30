@@ -78,6 +78,9 @@ impl Builder {
     }
 
     fn save_mine(&mut self) {
+        // The launcher keeps shared skins and mods in the same file.
+        let disk = Mine::parse(&crate::fs::read_to_string(mine_path()).unwrap_or_default());
+        self.mine().keep_library_from(&disk);
         let text = self.mine().text();
         let _ = crate::fs::write(mine_path(), text);
     }

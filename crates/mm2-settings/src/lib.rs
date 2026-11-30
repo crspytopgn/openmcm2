@@ -1374,6 +1374,7 @@ impl Settings {
 pub mod clean;
 pub mod code;
 pub mod laps;
+pub mod library;
 pub mod physics;
 pub mod playtime;
 pub mod races;

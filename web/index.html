@@ -84,6 +84,12 @@
   button:disabled { opacity: .4; cursor: default; }
   #tracklist { list-style: none; padding: 0; margin: .4rem 0; }
   #tracklist li { display: flex; justify-content: space-between; gap: .5rem; color: var(--dim); padding: .15rem 0; }
+  #skinlist { list-style: none; padding: 0; margin: .4rem 0; }
+  #skinlist li { display: flex; gap: .7rem; align-items: center; padding: .4rem 0; border-top: 1px solid #2c2a25; color: var(--dim); font-size: .9rem; }
+  #skinlist img { width: 56px; height: 56px; border-radius: 6px; flex: none; background: #2c2a25; image-rendering: auto; }
+  #skinlist .what { flex: 1; min-width: 0; }
+  #skinlist .what b { display: block; color: var(--fg); }
+  #skinlist .acts { display: flex; gap: .4rem; flex-wrap: wrap; justify-content: flex-end; }
   @media (max-width: 30rem) { .grid { grid-template-columns: 1fr; } }
   /* The start page: the MM2 way first, the free version below, then tools. */
   .top { display: flex; align-items: center; gap: 1rem; margin: 0 0 1.1rem; }
@@ -387,6 +393,9 @@
       <button type="button" class="tool" id="opentracks"
         title="Add the most raced tracks players have made, or a track .zip from MDX Racing. They join the game's track lists.">
         <b>Your own tracks</b><span>Add tracks players made</span></button>
+      <button type="button" class="tool" id="openskins"
+        title="Bike paints and rider suits other players painted, and links to their mods. Get a skin and it's in the game: a paint on the (User Map) bike, a suit on the rider page. Share your own from the skin painter on the Tools page.">
+        <b>Skins and mods</b><span>Paints and suits players made</span></button>
       <button type="button" class="tool" id="openmm1"
         title="Got the first Motocross Madness (1998)? Pick its folder and its tracks, bike and riders join this game's lists. No copy? Get Microsoft's free MM1 demo: two tracks, the bike and the riders. Either way the files stay in this browser.">
         <b>Motocross Madness 1</b><span id="mm1tile">Add your MM1 tracks and bikes</span></button>
@@ -458,6 +467,46 @@
       <legend>Make your own</legend>
       <p class="hint" title="The Course Builder lays out a track of your own: draw the line, drop in jumps, shape the land and ride it straight away. Open it from Tools on this page, or in the game from the shovel on the main menu's chain (or Options, Tweaks). Your tracks stay in this browser and join the track lists.">Draw a track and ride it.</p>
       <label title="Play opens the Course Builder instead of the main menu. Esc in a ride comes back to it."><input id="builder" type="checkbox"> Start in the Course Builder</label>
+    </fieldset>
+  </details>
+  <details class="more" id="skinsbox">
+    <summary>Skins and mods</summary>
+    <fieldset>
+      <legend>Shared by players</legend>
+      <p class="hint" title="Bike paints and rider suits other players painted, and links to their mods. A skin goes in the game's own folders in this browser: a paint shows as a (User Map) bike, a suit on the rider page, with your MM2 files or the demo. A mod opens its own page.">Paints, suits and mods players made.</p>
+      <p class="hint" id="skinrules"></p>
+      <div class="row">
+        <select id="skinkind" title="What to show.">
+          <option value="">All</option>
+          <option value="bike">Bike paints</option>
+          <option value="rider">Rider suits</option>
+          <option value="mod">Mods</option>
+        </select>
+        <select id="skinsort" title="How to sort them.">
+          <option value="new">Newest</option>
+          <option value="top">Top rated</option>
+          <option value="most">Most downloaded</option>
+        </select>
+        <input id="skinsearch" type="search" placeholder="Search" title="Only the ones whose name, maker or line has these words." style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem;max-width:12rem">
+        <button type="button" class="small" id="skinmore" hidden title="The next page of the list.">More</button>
+      </div>
+      <p id="skinstatus" class="hint"></p>
+      <ul id="skinlist"></ul>
+      <p class="hint" title="Paint a bike or rider on the Tools page's skin painter (or open a picture you painted elsewhere on it), then press Share it there.">Share yours from the
+        <a href="../tools/#paint" target="_blank" rel="noopener" style="color:var(--accent)">skin painter</a>.
+        More skins on <a href="https://mdxracing.com/new/index3.php?q=Bike_Skins" target="_blank" rel="noopener" style="color:var(--accent)" title="Thousands of bike and rider skins players made around 2000, on MDX Racing. Unzip one and open it in the skin painter, or use the desktop launcher's Tracks page, which gets them straight in.">MDX Racing</a>,
+        mods on <a href="https://www.moddb.com/games/motocross-madness-2" target="_blank" rel="noopener" style="color:var(--accent)" title="Motocross Madness 2's page on ModDB: mods, tools and files players made.">ModDB</a>.</p>
+      <details>
+        <summary title="A link to a mod's own page, for other players to find.">Share a mod</summary>
+        <div class="grid">
+          <span>Name</span><input id="modname" maxlength="40" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
+          <span title="Its page, starting https://: ModDB, MDX Racing, GitHub, Google Drive, Dropbox, MediaFire, MEGA, itch.io or archive.org.">Link</span><input id="modlink" placeholder="https://www.moddb.com/…" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
+          <span>About</span><input id="modabout" maxlength="120" placeholder="One line (optional)" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
+          <span title="Shown as who made it. Leave it empty to share without a name.">Your name</span><input id="modby" maxlength="24" placeholder="optional" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
+        </div>
+        <button type="button" class="small" id="modshare">Share</button>
+        <p id="modstatus" class="hint"></p>
+      </details>
     </fieldset>
   </details>
   <details class="more" id="mm1box">
@@ -596,6 +645,7 @@ const touch = await import(fresh("./touch.js"));
 const net = await import(fresh("./net.js"));
 const gamepads = await import(fresh("./gamepad.js"));
 const help = await import(fresh("./help.js"));
+const library = await import(fresh("./library.js"));
 
 // Keeps this page and the engine in the browser, so it starts with no
 // internet once played (sw.js). "?nosw" in the address turns it off.
@@ -1939,6 +1989,183 @@ $("trackfile").addEventListener("change", async (e) => {
 });
 listTracks();
 
+// Skins and mods players shared (library.js, the server's /library). A
+// skin got here is kept with the saves as /user/Skins/<BIKES|RIDERS>/
+// <NAME>.TGA, which go in the game's own folders when it starts (as the
+// skin painter's do).
+const SKINS = "/user/Skins/";
+let skinPage = 0;
+let skinRows = [];
+$("skinrules").textContent = library.RULES;
+$("skinrules").title = library.RULES_MORE;
+$("modby").value = library.mine().name;
+async function skinsTaken(folder) {
+  return new Set((await fs.userFiles(SKINS + folder + "/").catch(() => [])).map((p) => p.split("/").pop().toUpperCase()));
+}
+async function getSkin(it) {
+  const m = library.mine();
+  const folder = library.FOLDER[it.kind];
+  const r = await fetch(library.fileUrl(it.id, m.voter));
+  if (!r.ok) throw new Error("it's gone from the server");
+  const pic = await createImageBitmap(await r.blob());
+  if (pic.width !== pic.height || ![128, 256, 512].includes(pic.width)) throw new Error("the picture isn't a skin's size");
+  const c = document.createElement("canvas");
+  c.width = pic.width;
+  c.height = pic.height;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(pic, 0, 0);
+  const px = ctx.getImageData(0, 0, c.width, c.height).data;
+  const again = m.got[it.id];
+  const file = again ? again.split("/").pop() : library.skinFile(it.name, await skinsTaken(folder));
+  if (!file) throw new Error("no room for another skin of that name");
+  await fs.keepUser(`${SKINS}${folder}/${file}`, library.tga(c.width, c.height, px));
+  library.change((m) => (m.got[it.id] = `${folder}/${file}`));
+  return file;
+}
+function skinItem(it) {
+  const m = library.mine();
+  const li = document.createElement("li");
+  if (it.kind !== "mod") {
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.alt = "";
+    img.src = library.fileUrl(it.id);
+    li.append(img);
+  }
+  const what = document.createElement("span");
+  what.className = "what";
+  const b = document.createElement("b");
+  b.textContent = it.name;
+  const line = document.createElement("span");
+  const kind = { bike: "Bike paint", rider: "Rider suit", mod: "Mod" }[it.kind];
+  line.textContent = [kind, it.author && `by ${it.author}`, it.kind !== "mod" && `${it.downloads} download${it.downloads === 1 ? "" : "s"}`, library.rating(it)].filter(Boolean).join(" · ");
+  what.append(b, line);
+  if (it.about) {
+    const about = document.createElement("span");
+    about.textContent = " " + it.about;
+    about.style.display = "block";
+    what.append(about);
+  }
+  const acts = document.createElement("span");
+  acts.className = "acts";
+  const mineIds = Object.values(m.shared).map((x) => x[0]);
+  const got = m.got[it.id];
+  if (it.kind === "mod") {
+    if (it.link) {
+      const a = document.createElement("a");
+      a.href = it.link;
+      a.target = "_blank";
+      a.rel = "noopener nofollow";
+      a.className = "button small";
+      a.textContent = "Open page";
+      a.title = `Opens ${it.link}. The mod's files are there, kept by whoever made it.`;
+      acts.append(a);
+    }
+  } else {
+    const get = document.createElement("button");
+    get.className = "small";
+    get.textContent = got ? "Get again" : "Get";
+    get.title = "Keeps it in this browser for the game: a paint shows as a (User Map) bike, a suit on the rider page (with your MM2 files or the demo).";
+    get.addEventListener("click", async () => {
+      get.disabled = true;
+      $("skinstatus").textContent = `Getting ${it.name}…`;
+      try {
+        const file = await getSkin(it);
+        $("skinstatus").textContent = `Added as ${file.replace(/\.TGA$/, "")}: it's ${it.kind === "bike" ? "a (User Map) bike" : "on the rider page"} next time you play.`;
+        listSkins(false);
+      } catch (e) {
+        $("skinstatus").textContent = `Couldn't get it: ${e.message}`;
+        get.disabled = false;
+      }
+    });
+    acts.append(get);
+    if (got) {
+      const rm = document.createElement("button");
+      rm.className = "plain";
+      rm.textContent = "Remove";
+      rm.title = "Takes it out of this browser again.";
+      rm.addEventListener("click", async () => {
+        await fs.forgetUser(SKINS + got);
+        library.change((m) => delete m.got[it.id]);
+        listSkins(false);
+      });
+      acts.append(rm);
+    }
+  }
+  if (mineIds.includes(it.id)) {
+    const s = document.createElement("span");
+    s.textContent = "Shared by you";
+    acts.append(s);
+  } else if (got || it.kind === "mod") {
+    const rate = document.createElement("select");
+    rate.title = "How good is it? One vote each; you can change yours.";
+    rate.append(new Option(m.votes[it.id] ? `${m.votes[it.id]} of 5` : "Rate it", ""));
+    for (let s = 5; s >= 1; s--) rate.append(new Option(`${s} of 5`, String(s)));
+    rate.addEventListener("change", async () => {
+      if (!rate.value) return;
+      try {
+        Object.assign(it, await library.rate(it.id, +rate.value));
+        listSkins(false);
+      } catch {}
+    });
+    const rep = document.createElement("button");
+    rep.className = "plain";
+    rep.textContent = "Report";
+    rep.title = "Tell us it has something it shouldn't: the game's own files, a bad link, or something rude. It's taken off the list once a few players report it.";
+    rep.addEventListener("click", () => {
+      library.report(it.id);
+      rep.disabled = true;
+      rep.textContent = "Reported";
+    });
+    acts.append(rate, rep);
+  }
+  li.append(what, acts);
+  return li;
+}
+async function listSkins(fetchAgain = true, more = false) {
+  if (fetchAgain) {
+    if (!more) skinPage = 0;
+    $("skinstatus").textContent = "Getting the list…";
+    try {
+      const rows = await library.list($("skinkind").value, $("skinsort").value, $("skinsearch").value, skinPage);
+      skinRows = more ? skinRows.concat(rows) : rows;
+      $("skinmore").hidden = rows.length < 60;
+      $("skinstatus").textContent = skinRows.length ? "" : "None yet. Share yours and be the first.";
+    } catch {
+      $("skinstatus").textContent = "Couldn't reach the server. Check the internet and try again.";
+      return;
+    }
+  }
+  $("skinlist").replaceChildren(...skinRows.map(skinItem));
+}
+$("skinsbox").addEventListener("toggle", () => $("skinsbox").open && !skinRows.length && listSkins());
+for (const id of ["skinkind", "skinsort"]) $(id).addEventListener("change", () => listSkins());
+$("skinsearch").addEventListener("change", () => listSkins());
+$("skinmore").addEventListener("click", () => {
+  skinPage++;
+  listSkins(true, true);
+});
+$("modshare").addEventListener("click", async () => {
+  const name = $("modname").value.trim();
+  const link = $("modlink").value.trim();
+  if (!name || !link.startsWith("https://")) {
+    $("modstatus").textContent = "Give it a name and a link starting https://.";
+    return;
+  }
+  library.change((m) => (m.name = $("modby").value.trim()));
+  $("modshare").disabled = true;
+  try {
+    await library.share({ kind: "mod", name, link, about: $("modabout").value, key: `mod:${name}` });
+    $("modstatus").textContent = "Shared. Thanks!";
+    $("skinkind").value = "mod";
+    listSkins();
+  } catch (e) {
+    $("modstatus").textContent = e.message;
+  } finally {
+    $("modshare").disabled = false;
+  }
+});
+
 // The most raced tracks: their list and our copies sit beside the Free
 // Pack (trackpack/index.json, tools/trackpack), fetched when the box opens.
 const EVENT_NAMES = { NATIONAL: "Nationals", SX: "Supercross", BAJA: "Baja", ENDURO: "Enduro", QUARRIES: "Stunt" };
@@ -3038,7 +3265,7 @@ $("buildercancel").addEventListener("click", () => {
   $("buildernote").hidden = true;
 });
 $("openbuilder").addEventListener("click", () => openBuilder());
-for (const [button, box] of [["opentracks", "tracksbox"], ["opencontrols", "controlsbox"], ["openmm1", "mm1box"]]) {
+for (const [button, box] of [["opentracks", "tracksbox"], ["openskins", "skinsbox"], ["opencontrols", "controlsbox"], ["openmm1", "mm1box"]]) {
   $(button).addEventListener("click", () => {
     $(box).open = true;
     $(box).scrollIntoView({ behavior: "smooth", block: "start" });
