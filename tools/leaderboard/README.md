@@ -52,8 +52,33 @@ when a ghost is faster than the one kept.
 
 - `POST /ghost`: the lap's line as `POST /laps` takes it, then on the next
   line the lap's tape (a `.gho`) in base64. The game sends it after its
-  laps. The answer is `ok` (kept), `slower`, or `wait` while the lap is
-  not on its board yet (the game tries again after its next race).
+  laps. The answer is `ok` (the lap is on its board and its ghost kept),
+  `slower` (on its board, but not the fastest ghost), `bad <why>` (the
+  tape doesn't fit the lap, which stays off), or `gone` (no such lap).
+
+## Checked laps
+
+A lap sent to `POST /laps` waits off its board (for up to a week) until
+its tape comes to `POST /ghost`. `tape.js` then checks the tape fits the
+lap: the same track, event, course and bike, one bike riding for the
+lap's whole time, starting and ending at the line, and never faster than
+a bike can go. Only then does the lap go on its board. A lap with no tape
+never does (the game tapes every leaderboard lap up to 5 minutes long).
+It stops laps typed into a file or sent by hand; a tape made up to fit
+would still get through, but that takes real work.
+
+- `GET /refused`: the last 50 laps whose tapes didn't fit, and why, to
+  see if the checks are too strict.
+
+## The community page
+
+- `GET /community`: what the site's Live page shows, as JSON: players and
+  hours ridden (from the playtime), who is riding now (free roam rooms and
+  open races), the week's new best laps (how many, by how many riders,
+  the latest 15), who set the most records this week and who holds the
+  most, the boards with the closest 1st and 2nd, and the busiest boards.
+  Kept in the `Races` object as laps go on (`news`, `tops`); the boards'
+  top three are read from KV once, the first time it's asked for.
 - `GET /ghosts`: the ghosts kept, as
   `track<TAB>event<TAB>course<TAB>class<TAB>rider<TAB>ms<TAB>name` lines.
 - `GET /ghost?track=farm&event=2&course=0`: that ghost's tape, in base64.
