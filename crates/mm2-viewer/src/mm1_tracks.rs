@@ -14,7 +14,7 @@ use mm2_formats::mm1::{self, Kind};
 use std::path::{Path, PathBuf};
 
 /// The making of the tracks: a newer one remakes those made before it.
-const MADE: &str = "mm1-5";
+const MADE: &str = "mm1-6";
 /// How deep under the folder tracks are looked for.
 const DEPTH: usize = 5;
 

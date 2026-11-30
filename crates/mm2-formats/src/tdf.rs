@@ -11,7 +11,12 @@
 //! 10 f32[3] edge            11 f32[3] other edge     12 u32 (unused)
 //! 13 i32 link_count         14 i32 link, i32 node
 //! 15 start line f32[10]     16 finish line f32[10]
+//! 96 f32 speed (the port's own, for the first game's tracks)
 //! ```
+//!
+//! Tag 96 is never in the second game's files: the port writes it into
+//! the first game's tracks (`mm1`), the speed its computer riders take
+//! the cross-section before it at, ft/s.
 //!
 //! Positions are scaled and then offset in x and z; widths and the line
 //! extents are scaled. Any other byte is skipped, as the game does, and a
@@ -42,6 +47,8 @@ pub struct CrossSection {
     pub center: [f32; 3],
     /// The two sides of the course at this point.
     pub edges: [[f32; 3]; 2],
+    /// The most a computer rider takes it at, ft/s (tag 96), if set.
+    pub speed: Option<f32>,
 }
 
 /// A start or finish line.
@@ -149,6 +156,12 @@ pub fn parse(bytes: &[u8]) -> Result<TrackDef> {
                 let to = r.u32("link node")?;
                 if let Some(link) = node.and_then(|n| def.nodes[n].links.get_mut(i)) {
                     *link = to;
+                }
+            }
+            96 => {
+                let speed = r.f32("speed")?;
+                if let Some(s) = node.and_then(|n| def.nodes[n].sections.last_mut()) {
+                    s.speed = Some(speed);
                 }
             }
             15 | 16 => {
