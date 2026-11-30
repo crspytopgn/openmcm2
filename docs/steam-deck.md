@@ -16,16 +16,26 @@ the AppImage: one file with the launcher, the game and its icon.
    a CD image, the CD in a USB drive, or the folder it's installed in.
    It copies the game into `~/.local/share/mm2`, so the CD or image isn't
    needed after that.
-5. In Steam (still in Desktop Mode): **Games**, **Add a Non-Steam Game to
-   My Library**, **Browse**, pick the AppImage, then **Add Selected
-   Programs**. Rename the entry to OpenMCM2 if you like (right-click,
-   **Properties**).
+5. Press **Add to Steam** at the bottom of the launcher's sidebar. It
+   adds OpenMCM2 to your Steam library as a non-Steam game, with its own
+   cover, banner, logo and icon, and puts it in the desktop's app menu.
+   Steam only takes in new games while it's closed, so if Steam is open
+   the button asks once, then closes Steam, adds the game and starts
+   Steam again. (In Gaming Mode it adds it and asks you to restart Steam
+   from the Power menu.) If you move the AppImage or download a new
+   version under a new name, open it and press **Fix Steam shortcut**:
+   the same entry, with its play time and pictures, follows it.
+
+   To do it by hand instead: in Steam, **Games**, **Add a Non-Steam Game
+   to My Library**, **Browse**, pick the AppImage, then **Add Selected
+   Programs**.
 6. Go back to Gaming Mode. OpenMCM2 is in your library under
    **Non-Steam**.
 
 ## Make it look nice in the library
 
-The release has `openmcm2-steam-artwork.zip` with the pictures Steam uses
+**Add to Steam** sets the pictures for you. If you added the game by
+hand, the release has `openmcm2-steam-artwork.zip` with the pictures Steam uses
 (they're also in [assets/steam](../assets/steam)):
 
 | File | Where it goes |

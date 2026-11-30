@@ -16,6 +16,7 @@ mod pad;
 mod settings;
 mod shared;
 mod shortcut;
+mod steam;
 mod tracks;
 mod update;
 
@@ -167,6 +168,12 @@ struct Launcher {
     removing: Option<Removable>,
     /// Exit was pressed once while something was copying.
     exit_asked: bool,
+    /// Linux: where OpenMCM2 stands with Steam.
+    steam: steam::State,
+    /// Add to Steam was pressed once while Steam was running.
+    steam_asked: bool,
+    /// Adding to Steam (closing and starting Steam takes a while).
+    steam_job: Option<Slot<String>>,
     /// Change was pressed on the Play page: the ways to play show again.
     choosing: bool,
     /// The free version's Free Pack choices are showing.
@@ -552,6 +559,10 @@ impl Launcher {
         }
         let mut l = Launcher::with(Settings::load(), install);
         l.pad = Some(pad::PadKeys::start(cc.egui_ctx.clone()));
+        if cfg!(target_os = "linux") {
+            steam::follow_move();
+            l.steam = steam::state();
+        }
         l.boards.send(&l.settings);
         // `--updates`: opened from the game's update note, so straight to
         // the Updates page with the check made whatever the setting.
@@ -611,6 +622,9 @@ impl Launcher {
             note: None,
             removing: None,
             exit_asked: false,
+            steam: steam::State::NoSteam,
+            steam_asked: false,
+            steam_job: None,
             choosing: false,
             show_free: false,
             install,
@@ -742,6 +756,20 @@ impl Launcher {
 
     fn poll(&mut self, ctx: &egui::Context) {
         self.poll_update(ctx);
+        if let Some(job) = &self.steam_job {
+            let got = job.lock().unwrap().take();
+            match got {
+                Some(r) => {
+                    self.note = Some(match r {
+                        Ok(said) => (said, false),
+                        Err(e) => (e, true),
+                    });
+                    self.steam_job = None;
+                    self.steam = steam::state();
+                }
+                None => ctx.request_repaint_after(std::time::Duration::from_millis(250)),
+            }
+        }
         self.tracks.poll(ctx);
         self.boards.poll(ctx);
         if let Some(p) = self.import.clone() {
@@ -1014,6 +1042,10 @@ impl Launcher {
             {
                 self.make_shortcut();
             }
+            if cfg!(target_os = "linux") {
+                ui.add_space(4.0);
+                self.steam_button(ui);
+            }
             ui.add_space(4.0);
             let ready = self.can_play() && !busy && self.running.is_none();
             let label = if self.running.is_some() { "Running…".to_string() } else { look::with(look::icon::ICON_PLAY_CIRCLE, "PLAY") };
@@ -1035,6 +1067,68 @@ impl Launcher {
                 ui.add(egui::Label::new(egui::RichText::new(text).color(if *bad { look::BAD } else { look::GOOD }).size(13.0)).wrap());
             }
         });
+    }
+
+    /// Linux: puts OpenMCM2 in Steam as a non-Steam game, with our own
+    /// library pictures, and in the app menu. Steam only takes it in while
+    /// closed, so with Steam running the first press asks, and the second
+    /// closes Steam, adds it and starts Steam again. In Gaming Mode Steam
+    /// can't be closed from here: it's added and the player restarts Steam.
+    fn steam_button(&mut self, ui: &mut egui::Ui) {
+        let working = self.steam_job.is_some();
+        let gaming = in_gamescope();
+        let steam_up = !gaming && steam::running();
+        let (label, tip) = match self.steam {
+            _ if working => ("Adding to Steam…", "Closing Steam, adding OpenMCM2 and starting Steam again."),
+            _ if self.steam_asked => (
+                "Press again to restart Steam",
+                "Steam only takes in new games while it's closed: pressing again closes Steam, adds OpenMCM2 and starts Steam again. A game running in Steam should be quit first.",
+            ),
+            steam::State::NoSteam => ("Add to Steam", "Couldn't find Steam here. Install Steam and sign in once, then this adds OpenMCM2 to it."),
+            steam::State::NotAdded => (
+                "Add to Steam",
+                "Adds OpenMCM2 to your Steam library as a non-Steam game, so it's in Gaming Mode on a Steam Deck or Steam Machine, with its own cover, banner, logo and icon (made from the OpenMCM2 logo). It also goes in your desktop's app menu. Steam needs to restart to see it: the launcher does that for you (or tells you how in Gaming Mode). It starts this launcher; to go straight into the game, set Steam's Launch Options for it to --play.",
+            ),
+            steam::State::Added => (
+                "In Steam",
+                "OpenMCM2 is in your Steam library and the app menu. Press to put them back as new (the name, icon and any missing pictures); your play time, launch options and pictures you chose yourself stay.",
+            ),
+            steam::State::Moved => (
+                "Fix Steam shortcut",
+                "Steam's OpenMCM2 points at where it used to be (the AppImage moved or is a new version). Press to point it here; its pictures, play time and launch options stay.",
+            ),
+        };
+        let icon = if self.steam == steam::State::Added && !working && !self.steam_asked {
+            look::icon::ICON_CHECK_CIRCLE
+        } else {
+            look::icon::ICON_SPORTS_ESPORTS
+        };
+        let can = !working && self.steam != steam::State::NoSteam;
+        let r = ui
+            .add_enabled(can, egui::Button::new(look::with(icon, label)).min_size(egui::vec2(ui.available_width(), 32.0)))
+            .on_hover_text(tip)
+            .on_disabled_hover_text(tip);
+        if r.clicked() {
+            if steam_up && !self.steam_asked {
+                self.steam_asked = true;
+                return;
+            }
+            self.steam_asked = false;
+            let restart = if gaming {
+                steam::Restart::GamingMode
+            } else if steam_up {
+                steam::Restart::Yes
+            } else {
+                steam::Restart::No
+            };
+            let slot: Slot<String> = Arc::new(Mutex::new(None));
+            let s = slot.clone();
+            std::thread::spawn(move || *s.lock().unwrap() = Some(steam::add(restart)));
+            self.steam_job = Some(slot);
+            self.note = None;
+        } else if self.steam_asked && !r.has_focus() && !r.hovered() {
+            self.steam_asked = false;
+        }
     }
 
     /// Closes the launcher: on a Steam Deck in Game Mode there's no
@@ -3581,6 +3675,8 @@ mod shots {
             let mut l = Launcher::with(s, Err("built from source".into()));
             l.page = page;
             l.choosing = name == "play_change";
+            // Linux: the Add to Steam button, not yet pressed.
+            l.steam = steam::State::NotAdded;
             // No listing fetched from the net.
             l.tracks.error = Some("(not fetched in this picture)".into());
             // The popular tracks from a saved list (`MM2_SHOTS_POPULAR`).
