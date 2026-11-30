@@ -1566,6 +1566,12 @@ impl Options {
         for name in NOT_DIFFICULTY {
             d.show(name, false);
         }
+        // Nor the two frames its background has, which the knobs and the
+        // text would sit across.
+        for frame in ["UnusedGraphicsSlideBox", "CardSelectionBox"] {
+            d.show(frame, false);
+        }
+        d.paint_out(&["UnusedGraphicsSlideBox", "CardSelectionBox"]);
         let (on, setup) = crate::studio::current();
         d.set_on("PhyOn", on);
         Self::show_physics(&mut d, &setup);

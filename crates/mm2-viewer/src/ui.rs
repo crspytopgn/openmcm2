@@ -820,6 +820,35 @@ impl Ui {
         tex
     }
 
+    /// A dialog's background picture with `rects` painted out: each filled
+    /// from the picture just around it (a Coons patch of its four edges),
+    /// so a frame drawn into it goes and the gradient carries on. The free
+    /// pack's own picture is drawn as it is.
+    pub fn painted_out(&mut self, gfx: &mut Gfx, pack: &str, name: &str, rects: &[[i32; 4]]) -> Option<TextureId> {
+        let key = (pack.to_ascii_uppercase(), format!("{}#out{rects:?}", name.to_ascii_lowercase()));
+        if let Some(t) = self.images.get(&key) {
+            return *t;
+        }
+        let ((stem, file), bytes) = self.image_source(pack, name);
+        if crate::freepack::ui_image_in(pack, &stem, &file).is_some() {
+            return self.image(gfx, pack, name);
+        }
+        let tex = bytes.and_then(|b| tga::parse(&b).ok()).map(|mut img| {
+            let (w, h) = (img.width as usize, img.height as usize);
+            mm2_formats::hires::key_rgba_for_drawing(&mut img.rgba, w, h);
+            for r in rects {
+                paint_out(&mut img.rgba, w, h, *r);
+            }
+            if crate::graphics::enhanced().is_some_and(|e| e.menus) {
+                sharpened(gfx, &img)
+            } else {
+                gfx.sprites.upload(gfx.device, gfx.queue, &img)
+            }
+        });
+        self.images.insert(key, tex);
+        tex
+    }
+
     /// A sound by name (`Beep13`), from the dialog's archive or GLOBAL's.
     pub fn sound(&mut self, pack: &str, name: &str) -> Option<Arc<wav::Sound>> {
         let key = name.to_ascii_lowercase();
@@ -1174,6 +1203,9 @@ pub struct Dlg {
     /// The pointer, and the control under it since when, for its tip.
     pointer: (f32, f32),
     tip: (Option<usize>, f32),
+    /// Places in the background picture painted out (a box the fork's own
+    /// screens built on this dialog don't use); see [`Dlg::paint_out`].
+    clear: Vec<[i32; 4]>,
 }
 
 impl Dlg {
@@ -1265,7 +1297,20 @@ impl Dlg {
             editing: None,
             pointer: (0.0, 0.0),
             tip: (None, 0.0),
+            clear: Vec::new(),
         })
+    }
+
+    /// Paints the frames drawn in the background picture under these
+    /// controls out of it, the background around them carried across.
+    pub fn paint_out(&mut self, names: &[&str]) {
+        for n in names {
+            if let Some(c) = self.dialog.control(n) {
+                let [x, y, w, h] = c.rect;
+                // The frame's edge and shadow too.
+                self.clear.push([x - 4, y - 4, w + 8, h + 8]);
+            }
+        }
     }
 
     /// How many controls the dialog has.
@@ -2383,7 +2428,8 @@ impl Dlg {
     /// Only the dialog's background picture.
     pub fn draw_background(&mut self, ui: &mut Ui, gfx: &mut Gfx) {
         if let Some(bg) = self.dialog.background() {
-            if let Some(t) = ui.image(gfx, &self.pack, bg) {
+            let t = if self.clear.is_empty() { ui.image(gfx, &self.pack, bg) } else { ui.painted_out(gfx, &self.pack, bg, &self.clear) };
+            if let Some(t) = t {
                 gfx.sprites.image(t, self.origin.0, self.origin.1);
             }
         }
@@ -3011,6 +3057,38 @@ const SHARP_SCALE: u32 = 3;
 /// filter, covering the same 640x480 pixels: edges smoothed, nothing new
 /// drawn. Its clear pixels already carry the art's own colour, so the
 /// rounded edges fade out without a magenta rim.
+/// Fills `[x, y, w, h]` of a `w`×`h` RGBA picture from the pixels just
+/// outside it: a Coons patch of its four edges (each blended in from the
+/// opposite sides, less the corners counted twice).
+fn paint_out(rgba: &mut [u8], width: usize, height: usize, [x, y, w, h]: [i32; 4]) {
+    let (x0, y0) = ((x - 1).max(0) as usize, (y - 1).max(0) as usize);
+    let (x1, y1) = (((x + w).max(0) as usize).min(width - 1), ((y + h).max(0) as usize).min(height - 1));
+    if x1 <= x0 + 1 || y1 <= y0 + 1 {
+        return;
+    }
+    let px = |rgba: &[u8], i: usize, j: usize| -> [f32; 4] {
+        let o = (j * width + i) * 4;
+        [rgba[o] as f32, rgba[o + 1] as f32, rgba[o + 2] as f32, rgba[o + 3] as f32]
+    };
+    let (tl, tr, bl, br) = (px(rgba, x0, y0), px(rgba, x1, y0), px(rgba, x0, y1), px(rgba, x1, y1));
+    let top: Vec<[f32; 4]> = (x0..=x1).map(|i| px(rgba, i, y0)).collect();
+    let bottom: Vec<[f32; 4]> = (x0..=x1).map(|i| px(rgba, i, y1)).collect();
+    let left: Vec<[f32; 4]> = (y0..=y1).map(|j| px(rgba, x0, j)).collect();
+    let right: Vec<[f32; 4]> = (y0..=y1).map(|j| px(rgba, x1, j)).collect();
+    for j in y0 + 1..y1 {
+        let v = (j - y0) as f32 / (y1 - y0) as f32;
+        for i in x0 + 1..x1 {
+            let u = (i - x0) as f32 / (x1 - x0) as f32;
+            let o = (j * width + i) * 4;
+            for c in 0..4 {
+                let edges = (1.0 - u) * left[j - y0][c] + u * right[j - y0][c] + (1.0 - v) * top[i - x0][c] + v * bottom[i - x0][c];
+                let corners = (1.0 - u) * (1.0 - v) * tl[c] + u * (1.0 - v) * tr[c] + (1.0 - u) * v * bl[c] + u * v * br[c];
+                rgba[o + c] = (edges - corners).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
 fn sharpened(gfx: &mut Gfx, img: &tga::Image) -> TextureId {
     let (w, h) = (img.width as usize, img.height as usize);
     let s = SHARP_SCALE as usize;
