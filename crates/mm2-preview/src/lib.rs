@@ -17,6 +17,7 @@ use mm2_formats::{faoe, rs2, tdf, Container};
 use mm2_physics::ai::{Mover, Path};
 use mm2_physics::computer::{self, Rider};
 use mm2_physics::{race, Controls, Ground};
+#[cfg(feature = "bindings")]
 use wasm_bindgen::prelude::*;
 
 /// The computer riders' frame in a race, s (`race::AI_FRAME`).
@@ -186,7 +187,7 @@ impl One {
     }
 }
 
-#[wasm_bindgen]
+#[cfg_attr(feature = "bindings", wasm_bindgen)]
 pub struct Sim {
     track: Track,
     course: Course,
@@ -198,20 +199,28 @@ pub struct Sim {
     supercross: bool,
 }
 
-fn err(e: impl std::fmt::Display) -> JsError {
-    JsError::new(&e.to_string())
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
 }
 
+#[cfg(feature = "bindings")]
 #[wasm_bindgen]
 impl Sim {
     /// The riders on `env` (a baked `.ENV`): `count` of them on the gate.
     /// `supercross` for a stadium track, whose edge holds no one back.
     #[wasm_bindgen(constructor)]
     pub fn new(env: Vec<u8>, count: usize, supercross: bool) -> Result<Sim, JsError> {
+        Sim::open(env, count, supercross).map_err(|e| JsError::new(&e))
+    }
+}
+
+impl Sim {
+    /// [`Sim::new`] for Rust: the game's Course Builder watches here too.
+    pub fn open(env: Vec<u8>, count: usize, supercross: bool) -> Result<Sim, String> {
         let bytes = match Container::detect(&env) {
             Container::Rs2 => env,
             Container::Faoe => faoe::decode(&env, "track.env").map_err(err)?,
-            Container::Unknown => return Err(JsError::new("not a track")),
+            Container::Unknown => return Err("not a track".into()),
         };
         let ar = rs2::Archive::parse(&bytes).map_err(err)?;
         let find = |ext: &str| {
@@ -221,19 +230,19 @@ impl Sim {
                 .map(|e| ar.data(e))
         };
         let terrain = mm2_formats::trn::parse(
-            find(".trn").ok_or_else(|| JsError::new("the track has no ground"))?,
+            find(".trn").ok_or_else(|| String::from("the track has no ground"))?,
         )
         .map_err(err)?;
-        let def = tdf::parse(find(".tdf").ok_or_else(|| JsError::new("the track has no course"))?)
+        let def = tdf::parse(find(".tdf").ok_or_else(|| String::from("the track has no course"))?)
             .map_err(err)?;
         let zones = find(".scn")
             .and_then(|s| scn::Scene::parse(s).ok())
             .map_or_else(Default::default, |s| s.zones);
         let course =
-            Course::new(&def).ok_or_else(|| JsError::new("the course is too short to ride"))?;
+            Course::new(&def).ok_or_else(|| String::from("the course is too short to ride"))?;
         let start = def
             .start_line()
-            .ok_or_else(|| JsError::new("the track has no start"))?;
+            .ok_or_else(|| String::from("the track has no start"))?;
         let track = Track {
             terrain,
             zones,
@@ -270,7 +279,10 @@ impl Sim {
         sim.grid(&start, count.clamp(1, 12));
         Ok(sim)
     }
+}
 
+#[cfg_attr(feature = "bindings", wasm_bindgen)]
+impl Sim {
     /// Rides on `seconds` of race time, in the race's whole frames.
     pub fn advance(&mut self, seconds: f32) {
         self.left += seconds.clamp(0.0, 1.0);

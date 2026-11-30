@@ -8,6 +8,7 @@
 //! tool's options down the left, a hint line along the bottom and the land
 //! filling the window. Every button and slider explains itself on hover.
 
+mod ailap;
 mod panel;
 mod share;
 pub mod view;
@@ -377,6 +378,20 @@ pub struct Builder {
     picking: Option<PickFor>,
     /// The next ride is the computer's, to watch.
     watch: bool,
+    /// The computer riders lapping the track in the builder's own view,
+    /// and the bake on its way for them (with the edit it was made at).
+    lap: Option<ailap::AiLap>,
+    lap_job: Option<(Job<Result<Vec<u8>, String>>, u64)>,
+    /// The view shows the baked ground the riders ride on.
+    lap_ground: bool,
+    /// How many riders, how fast their time runs, and whether the view
+    /// goes along with the first.
+    lap_count: usize,
+    lap_speed: f32,
+    lap_follow: bool,
+    /// Counts the changes to the track, so a bake made before one is
+    /// not ridden.
+    edits: u64,
     /// The next bake is for a ride check, and its findings once done.
     check_next: bool,
     pub checking: bool,
@@ -465,6 +480,13 @@ impl Builder {
             took: [[4.0, 9.0, 15.0, 9.0], [12.0, 35.0, 50.0, 35.0]],
             picking: None,
             watch: false,
+            lap: None,
+            lap_job: None,
+            lap_ground: false,
+            lap_count: 6,
+            lap_speed: 4.0,
+            lap_follow: false,
+            edits: 0,
             check_next: false,
             checking: false,
             check: None,
@@ -530,6 +552,13 @@ impl Builder {
     fn rebake(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if !self.dirty || (self.drag != Drag::None && self.now - self.baked_at < 0.04) {
             return;
+        }
+        // Anything changed: the riders leave the track (as on the Tools
+        // page), and a bake for them that's on its way is for the old one.
+        self.edits += 1;
+        self.lap_ground = false;
+        if self.lap.take().is_some() {
+            self.say("The track changed, so the riders left it. Press AI riders here to see it again");
         }
         let every = self.every();
         let src = self.course.source.as_ref().map_or(0, |s| std::sync::Arc::as_ptr(s) as usize);
@@ -699,6 +728,62 @@ impl Builder {
         });
         self.bake_job = Some((job, ride));
         self.busy_since = self.now;
+    }
+
+    /// AI riders: bakes the track on another thread (or takes the last
+    /// bake, if nothing has changed since) and puts the computer riders on
+    /// its gate, to lap it in the builder's own view.
+    fn watch_here(&mut self) {
+        if self.lap_job.is_some() {
+            return;
+        }
+        if let Some(lap) = &mut self.lap {
+            lap.again(self.lap_count);
+            return;
+        }
+        let course = self.course.clone();
+        let job = Job::spawn(move || Ok(mm2_course::env::write_with(&course, &crate::fine_ground::builder_pictures()).env));
+        self.lap_job = Some((job, self.edits));
+        self.say("Making the track for the riders...");
+    }
+
+    /// The riders leave the track, and the view shows the builder's own
+    /// ground again.
+    fn stop_lap(&mut self) {
+        if self.lap.take().is_some() || self.lap_ground {
+            self.dirty = true;
+        }
+        self.lap_job = None;
+    }
+
+    /// The riders' bake, once done; and on with the riders.
+    fn ride_lap(&mut self, dt: f32) {
+        if self.lap_job.as_ref().is_some_and(|(j, _)| j.is_finished()) {
+            let (job, at) = self.lap_job.take().unwrap();
+            match job.join() {
+                Ok(Ok(env)) if at == self.edits => match ailap::AiLap::start(env, self.lap_count, self.course.mode == Mode::Supercross) {
+                    Ok(lap) => {
+                        self.lap = Some(lap);
+                        self.lap_ground = false;
+                        self.say("The game's own AI riders and bike physics, riding your track. Change anything and they leave it");
+                    }
+                    Err(e) => self.say(&format!("The riders couldn't ride it: {e}")),
+                },
+                // The track changed while it baked.
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => self.say(&format!("The riders couldn't ride it: {e}")),
+                Err(_) => self.say("The riders couldn't ride it"),
+            }
+        }
+        let Some(lap) = &mut self.lap else { return };
+        lap.sim.advance(dt * self.lap_speed);
+        if self.lap_follow {
+            // Keep the view's distance and angle, moved along with the
+            // first rider.
+            if let Some((at, _, _)) = lap.stances().first() {
+                self.cam.target = *at;
+            }
+        }
     }
 
     /// Makes the track for the original Motocross Madness 2 on another
@@ -1729,6 +1814,7 @@ impl Builder {
         if held(K::KeyE) {
             self.cam.yaw -= dt * 1.5;
         }
+        self.ride_lap(dt);
         self.ground = if self.over_panel() { None } else { self.pick() };
         self.follow_drag();
         if self.drag == Drag::None {
@@ -1891,6 +1977,39 @@ impl Builder {
         if first {
             self.frame_track();
         }
+        // Watching the AI riders: the baked ground they ride on, finer,
+        // so they sit on what's drawn (the line still a shade darker),
+        // and the riders on it.
+        if let (Some(lap), false, Some(v), Some(field)) = (&self.lap, self.lap_ground, &mut self.view, &self.field) {
+            let n = ((field.n - 1) * 2 + 1).min(601);
+            let step = lap.sim.side() / (n - 1) as f32;
+            let at = |k: usize| ((k % n) as f32 * step, (k / n) as f32 * step);
+            let track = (0..n * n)
+                .map(|k| {
+                    let (x, z) = at(k);
+                    let i = ((x / field.step).round() as usize).min(field.n - 1);
+                    let j = ((z / field.step).round() as usize).min(field.n - 1);
+                    field.track[j * field.n + i]
+                })
+                .collect();
+            let baked = Field {
+                n,
+                step,
+                heights: lap.sim.heights(n),
+                surfaces: lap.sim.zones(n),
+                track,
+                water: vec![f32::NAN; n * n],
+                rivers: Vec::new(),
+                ruts: Vec::new(),
+                berms: Vec::new(),
+            };
+            v.set_field(device, queue, &baked, None);
+            self.lap_ground = true;
+        }
+        if let Some(v) = &mut self.view {
+            let tris = self.lap.as_ref().map(|l| l.triangles(self.cam.eye())).unwrap_or_default();
+            v.set_things(device, queue, &tris);
+        }
         let vp = self.cam.view_proj(self.aspect());
         let ring = match (self.tool, self.ground) {
             (Tool::Shape, Some(g)) => Some(([g.x, g.z], self.radius, [1.0, 1.0, 1.0])),
@@ -1919,7 +2038,11 @@ impl Builder {
             input.begin();
             let mut p = Painter::new(&mut ui, &mut gfx, self.width());
             p.hide = input.panel_rects();
-            self.draw_marks(&mut p, &vp);
+            // Close in on the riders, the line's marks would hide them.
+            if self.lap.is_none() || self.cam.dist > ailap::DOTS_FROM * 2.0 {
+                self.draw_marks(&mut p, &vp);
+            }
+            self.draw_riders(&mut p, &vp);
             p.hide.clear();
             self.draw_panels(&mut p, &mut input);
             input.end(&mut p, self.now);
@@ -1930,6 +2053,22 @@ impl Builder {
         sprites.render(device, &mut encoder, target, size, false);
         sprites.stretch = false;
         vec![land, encoder.finish()]
+    }
+
+    /// The AI riders seen from far off, as dots in their colours.
+    fn draw_riders(&self, p: &mut Painter, vp: &Mat4) {
+        let Some(lap) = &self.lap else { return };
+        let eye = self.cam.eye();
+        for (i, (at, _, _)) in lap.stances().into_iter().enumerate() {
+            if at.distance(eye) <= ailap::DOTS_FROM {
+                continue;
+            }
+            if let Some(s) = self.project(vp, at + Vec3::Y * 3.0) {
+                let c = ailap::rgb(ailap::COLOURS[i % ailap::COLOURS.len()]);
+                p.fill([s[0] - 4.5, s[1] - 4.5, 9.0, 9.0], [0.06, 0.055, 0.05, 0.85]);
+                p.fill([s[0] - 3.0, s[1] - 3.0, 6.0, 6.0], [c[0], c[1], c[2], 1.0]);
+            }
+        }
     }
 
     /// The line, its points, the jumps, the start, gates and objects, over
@@ -2433,6 +2572,49 @@ impl Builder {
         let shown = format!("{:.0}\u{b0}", turn * 360.0);
         if let (Some(v), _) = p.slider(input, "turn", [w - 208.0, 375.0, 200.0, 24.0], "Turn", "Turns the view round the track. Right-drag turns it too.", turn, (0.0, 1.0), &shown) {
             self.cam.yaw = v * std::f32::consts::TAU;
+        }
+        // ---- AI riders, here in the view ----
+        p.panel(input, [w - 214.0, 318.0, 210.0, 26.0]);
+        let label = if self.lap_job.is_some() { "Making the track..." } else if self.lap.is_some() { "Stop the AI riders" } else { "AI riders here" };
+        if p.button(input, "ailap", [w - 211.0, 321.0, 204.0, 20.0], label, "Computer riders lap the track right here in the builder's view: the game's own AI riders and bike physics, without leaving the builder. A quick look at how it rides. Change anything and they leave the track. Click again to stop them.", self.lap.is_some()) {
+            if self.lap.is_some() || self.lap_job.is_some() {
+                self.stop_lap();
+            } else {
+                self.watch_here();
+            }
+        }
+        if let Some(lap) = &self.lap {
+            let summary = lap.summary();
+            p.panel(input, [w - 214.0, 232.0, 210.0, 84.0]);
+            p.text([w - 208.0, 236.0], &summary, 10.5, false, [1.0, 1.0, 1.0, 1.0]);
+            let n = self.lap_count;
+            if p.button(input, "ailap-less", [w - 211.0, 252.0, 20.0, 18.0], "-", "Fewer riders on the gate (they start again).", false) && n > 1 {
+                self.lap_count = [1, 1, 2, 4, 6, 8, 8, 8, 8, 8, 8, 8, 8][n.min(12)].min(n - 1).max(1);
+                self.watch_here();
+            }
+            let riders = format!("{n} rider{}", if n == 1 { "" } else { "s" });
+            let tw = p.text_width(&riders, 10.5, false);
+            p.text([w - 168.0 - tw / 2.0, 255.0], &riders, 10.5, false, [0.88, 0.88, 0.84, 1.0]);
+            if p.button(input, "ailap-more", [w - 147.0, 252.0, 20.0, 18.0], "+", "More riders on the gate, up to 12 (they start again).", false) && n < 12 {
+                self.lap_count = match n {
+                    1 => 2,
+                    2 | 3 => 4,
+                    4 | 5 => 6,
+                    6 | 7 => 8,
+                    _ => 12,
+                };
+                self.watch_here();
+            }
+            if p.button(input, "ailap-follow", [w - 123.0, 252.0, 54.0, 18.0], "Follow", "The view goes along with the red rider.", self.lap_follow) {
+                self.lap_follow = !self.lap_follow;
+            }
+            if p.button(input, "ailap-again", [w - 65.0, 252.0, 58.0, 18.0], "Restart", "Back to the gate and start again.", false) {
+                self.watch_here();
+            }
+            let shown = format!("{}x", self.lap_speed.round());
+            if let (Some(v), _) = p.slider(input, "ailap-speed", [w - 208.0, 284.0, 200.0, 24.0], "Speed", "How fast the riders' time runs: 1x to judge a jump at real speed, faster to see whole laps. Their riding is the same at any speed.", self.lap_speed, (1.0, 8.0), &shown) {
+                self.lap_speed = v.round().clamp(1.0, 8.0);
+            }
         }
         p.panel(input, [w - 214.0, 430.0, 210.0, 26.0]);
         let busy = self.bake_job.is_some();

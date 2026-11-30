@@ -13,10 +13,10 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Vertex {
-    position: [f32; 3],
-    normal: [f32; 3],
-    color: [f32; 3],
+pub struct Vertex {
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+    pub color: [f32; 3],
 }
 
 #[repr(C)]
@@ -32,7 +32,7 @@ struct Uniforms {
     fog: [f32; 4],
 }
 
-const SHADER: &str = r#"
+pub(crate) const SHADER: &str = r#"
 struct U {
     view_proj: mat4x4<f32>,
     eye: vec4<f32>,
@@ -85,9 +85,21 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     c = mix(c, u.fog.rgb, clamp(haze, 0.0, 0.6));
     return vec4<f32>(c, 1.0);
 }
+
+// The AI riders: lit and hazed, with no squares or brush on them.
+@fragment
+fn fs_plain(i: Out) -> @location(0) vec4<f32> {
+    let n = normalize(i.normal);
+    let light = 0.40 + 0.85 * abs(dot(n, normalize(u.sun.xyz)));
+    var c = i.color * light;
+    let dist = distance(i.world, u.eye.xyz);
+    let haze = 1.0 - exp(-dist * u.fog.w);
+    c = mix(c, u.fog.rgb, clamp(haze, 0.0, 0.6));
+    return vec4<f32>(c, 1.0);
+}
 "#;
 
-fn linear(c: [f32; 3]) -> [f32; 3] {
+pub fn linear(c: [f32; 3]) -> [f32; 3] {
     c.map(|v| v.max(0.0).powf(2.2))
 }
 
@@ -112,6 +124,10 @@ pub struct View {
     /// The grid's side the indices were made for.
     side: usize,
     depth: Option<(wgpu::TextureView, (u32, u32))>,
+    /// The AI riders' triangles, drawn with `plain`, and how many
+    /// vertices of the buffer are in use.
+    plain: wgpu::RenderPipeline,
+    things: Option<(wgpu::Buffer, u32)>,
 }
 
 impl View {
@@ -145,8 +161,8 @@ impl View {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("builder land"),
+        let make = |label: &str, fs: &str| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &module,
@@ -160,7 +176,7 @@ impl View {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs"),
+                entry_point: Some(fs),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
             }),
@@ -176,7 +192,9 @@ impl View {
             multiview_mask: None,
             cache: None,
         });
-        View { pipeline, uniforms, group, vertices: None, indices: None, side: 0, depth: None }
+        let pipeline = make("builder land", "fs");
+        let plain = make("builder riders", "fs_plain");
+        View { pipeline, uniforms, group, vertices: None, indices: None, side: 0, depth: None, plain, things: None }
     }
 
     /// Takes a new bake of the land.
@@ -241,6 +259,31 @@ impl View {
             });
             self.indices = Some((buf, idx.len() as u32));
             self.side = n;
+        }
+    }
+
+    /// The AI riders' triangles for the next frames (none to clear them).
+    pub fn set_things(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, tris: &[Vertex]) {
+        if tris.is_empty() {
+            self.things = None;
+            return;
+        }
+        let bytes: &[u8] = bytemuck::cast_slice(tris);
+        match &mut self.things {
+            Some((b, n)) if b.size() >= bytes.len() as u64 => {
+                queue.write_buffer(b, 0, bytes);
+                *n = tris.len() as u32;
+            }
+            _ => {
+                let b = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("builder riders"),
+                    size: (bytes.len() as u64 * 3 / 2).next_multiple_of(4),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                queue.write_buffer(&b, 0, bytes);
+                self.things = Some((b, tris.len() as u32));
+            }
         }
     }
 
@@ -312,6 +355,12 @@ impl View {
                 pass.set_vertex_buffer(0, v.slice(..));
                 pass.set_index_buffer(i.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..*count, 0, 0..1);
+            }
+            if let Some((b, n)) = &self.things {
+                pass.set_pipeline(&self.plain);
+                pass.set_bind_group(0, &self.group, &[]);
+                pass.set_vertex_buffer(0, b.slice(..));
+                pass.draw(0..*n, 0..1);
             }
         }
         encoder.finish()

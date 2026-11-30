@@ -15,6 +15,8 @@ mm2-formats = { version = "0.6.1", path = "../mm2-formats" }
 mm2-course = { version = "0.6.1", path = "../mm2-course" }
 mm2-indeo = { version = "0.6.1", path = "../mm2-indeo" }
 mm2-physics = { version = "0.6.1", path = "../mm2-physics" }
+# The Course Builder's AI riders (builder/ailap.rs), without the page's bindings.
+mm2-preview = { path = "../mm2-preview", default-features = false }
 mm2-settings = { version = "0.6.1", path = "../mm2-settings" }
 png = "0.18.1"
 # The built-in photo materials (assets/ground), lossless WebP.
