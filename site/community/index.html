@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenMCM2 community</title>
+<meta name="description" content="Discussions, bugs and requests, player tracks and credits.">
+<meta property="og:title" content="OpenMCM2: Motocross Madness 2, back on track">
+<meta property="og:description" content="A free, open-source engine for the 2000 classic. Play on Mac, Windows, Linux, or in your browser.">
+<meta property="og:image" content="https://crspytopgn.github.io/openmcm2/img/hero-dusk.jpg">
+<meta name="theme-color" content="#121110">
+<link rel="icon" href="../img/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="home">
+
+<header class="site-nav"><div class="bar">
+  <a class="brand" href="../"><img src="../img/logo.svg" alt="OpenMCM2" width="191" height="30"></a>
+  <nav class="menu" aria-label="Site"><a href="../">Home</a><a href="../features/">Features</a><a href="../gallery/">Gallery</a><a href="../live/"><span class=dot></span>Live</a><a href="../community/" class=on aria-current=page>Community</a><a href="../tools/">Tools</a><a href="https://github.com/crspytopgn/openmcm2">GitHub</a></nav>
+  <a class="btn primary nav-play" href="../play/">Play</a>
+</div></header>
+
+<div class="page-head"><div class="inner"><h1>Community</h1><p>Players have kept Motocross Madness&nbsp;2 alive for over twenty years. Come and say hello.</p></div></div>
+<main>
+<section>
+  <div class="idea-grid">
+    <article><h3><a href="https://github.com/crspytopgn/openmcm2/discussions">Discussions</a></h3><p>Questions, ideas, tracks you've built and races you want to set up.</p></article>
+    <article><h3><a href="https://github.com/crspytopgn/openmcm2/issues">Bugs and requests</a></h3><p>Something broken or missing from the original? Open an issue. The browser version copies a bug report for you.</p></article>
+    <article><h3><a href="https://mdxracing.com">MDX Racing</a></h3><p>Thousands of tracks made by players over the years. The launcher fetches them for you.</p></article>
+    <article><h3><a href="https://github.com/dwolp/MCM2">Daniel's fork</a></h3><p>Many of the fixes and most of the Extras came from Daniel's fork.</p></article>
+    <article><h3><a href="https://github.com/crspytopgn/openmcm2">The code</a></h3><p>MIT or Apache-2.0. Issues and pull requests are welcome.</p></article>
+    <article><h3><a href="../more/#status">Where it stands</a></h3><p>Playable start to finish. We're still fine-tuning a few landings.</p></article>
+    <article><h3><a href="../more/#install">Build from source</a></h3><p>Rust, one command. Notes for Mac, Windows, Linux and Steam Deck.</p></article>
+    <article><h3><a href="../help/">In-game help</a></h3><p>Every menu and option explained.</p></article>
+  </div>
+</section>
+<section id="support">
+ <div class="support">
+  <div>
+    <h2>Help keep it going</h2>
+    <p>OpenMCM2 is free and always will be. A small donation helps cover the running costs and pays for more updates.</p>
+  </div>
+  <div class="support-btns">
+    <a class="btn primary" href="https://ko-fi.com/crspytopgn"><span aria-hidden="true">♥</span> Ko-fi</a>
+    <a class="btn" href="https://github.com/sponsors/crspytopgn">GitHub Sponsors</a>
+  </div>
+ </div>
+</section>
+
+<section class="credits">
+  <h2>Thanks</h2>
+  <p>To Rainbow Studios, for a game we still want to play. To Andrew Boudreau, whose <a href="https://andrewboudreau.github.io/motocross-madness-2-decomp/">MM2 decompilation</a> helped us match the physics, cameras and computer riders. To Daniel, whose <a href="https://github.com/dwolp/MCM2">fork</a> gave us many fixes and most of the Extras. To <a href="https://mdxracing.com">MDX Racing</a>, <a href="https://openmw.org">OpenMW</a>, <a href="https://ffmpeg.org">FFmpeg</a> and <a href="https://ambientcg.com">ambientCG</a>.</p>
+  <p class="note"><b>How it's made:</b> one fan's project, written in Rust with help from <a href="https://claude.com/claude-code">Claude Code</a>. <a href="../more/">More details</a>.</p>
+</section>
+
+</main>
+
+<footer>
+  <p>OpenMCM2 is an independent fan project. It is not affiliated with, endorsed by or sponsored by Microsoft or Rainbow Studios. Motocross Madness is a trademark of Microsoft Corporation, and the game, its data and artwork are © Microsoft. This project contains no game files: you need your own copy of Motocross Madness&nbsp;2. Code licensed MIT or Apache-2.0 (the Indeo decoder LGPL-2.1).</p>
+</footer>
+
+<div class="lightbox" id="lightbox" hidden><img alt=""></div>
+<script>
+(function () {
+  var lb = document.getElementById('lightbox'), li = lb.querySelector('img');
+  document.querySelectorAll('.thumbs a').forEach(function (el) {
+    el.addEventListener('click', function (e) { e.preventDefault(); li.src = el.getAttribute('href'); li.alt = el.querySelector('img').alt; lb.hidden = false; });
+  });
+  lb.addEventListener('click', function () { lb.hidden = true; });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') lb.hidden = true; });
+  var c = document.getElementById('compare');
+  if (c) { var r = c.querySelector('input'); r.addEventListener('input', function () { c.style.setProperty('--pos', r.value + '%'); }); }
+})();
+</script>
+<script>
+fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
+  .then(function (r) { return r.ok ? r.json() : null; })
+  .then(function (r) {
+    var v = r && /^v?(\d+\.\d+\.\d+)$/.exec(r.tag_name || '');
+    if (v) document.querySelectorAll('.ver').forEach(function (el) { el.textContent = v[1]; });
+  })
+  .catch(function () {});
+</script>
+
+</body>
+</html>

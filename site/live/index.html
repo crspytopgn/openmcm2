@@ -5,114 +5,86 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenMCM2 Live</title>
 <meta name="description" content="Who's riding OpenMCM2 now: this week's best laps, the records, the closest races on the boards and the top player-made tracks.">
+<meta property="og:title" content="OpenMCM2: Motocross Madness 2, back on track">
+<meta property="og:description" content="A free, open-source engine for the 2000 classic. Play on Mac, Windows, Linux, or in your browser.">
+<meta property="og:image" content="https://crspytopgn.github.io/openmcm2/img/hero-dusk.jpg">
 <meta name="theme-color" content="#121110">
 <link rel="icon" href="../img/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../style.css">
-<style>
-.tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
-.tile { background: var(--card); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 4px 4px 10px 10px; padding: 16px 18px; }
-.tile b { display: block; font: 900 italic clamp(26px, 3vw, 36px)/1.1 "Archivo Expanded", Inter, sans-serif; color: var(--fg); }
-.tile span { color: var(--muted); font-size: 14px; }
-.tile.live b { color: var(--accent); }
-.two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
-.list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-.list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 15px; }
-.list li .what { color: var(--text); min-width: 0; }
-.list li .what small { display: block; color: var(--muted); font-size: 13px; }
-.list li .num { font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; text-align: right; }
-.list li .num small { display: block; color: var(--muted); font-size: 13px; }
-.badge { display: inline-block; background: var(--accent); color: #151410; font-weight: 800; font-size: 11px; letter-spacing: 0.08em; padding: 1px 7px; margin-left: 6px; transform: skewX(-12deg); vertical-align: 1px; }
-.empty { color: var(--muted); font-size: 15px; padding: 10px 2px; }
-h3.small { font-size: 18px; margin: 0 0 10px; }
-@media (max-width: 860px) { .tiles { grid-template-columns: repeat(2, 1fr); } .two { grid-template-columns: 1fr; } }
-</style>
 </head>
-<body>
+<body class="home">
 
-<div class="top-wrap"><nav class="top">
+<header class="site-nav"><div class="bar">
   <a class="brand" href="../"><img src="../img/logo.svg" alt="OpenMCM2" width="191" height="30"></a>
-  <div class="links">
-    <a href="../#play">Play</a>
-    <a href="../play/">Browser</a>
-    <a href="../tools/">Tools</a>
-    <a href="../#community">Community</a>
-    <a href="https://github.com/crspytopgn/openmcm2">GitHub</a>
-  </div>
-</nav></div>
+  <nav class="menu" aria-label="Site"><a href="../">Home</a><a href="../features/">Features</a><a href="../gallery/">Gallery</a><a href="../live/" class=on aria-current=page><span class=dot></span>Live</a><a href="../community/">Community</a><a href="../tools/">Tools</a><a href="https://github.com/crspytopgn/openmcm2">GitHub</a></nav>
+  <a class="btn primary nav-play" href="../play/">Play</a>
+</div></header>
 
+<div class="page-head"><div class="inner"><h1>Live</h1><p>What's happening in OpenMCM2 right now. Every lap is checked before it counts.</p></div></div>
 <main>
-
 <section>
-  <h2>Live</h2>
-  <p class="sub">What's going on in OpenMCM2 right now, straight from the game. Every lap is checked before it counts.</p>
   <div class="tiles">
     <div class="tile live" title="Riders in the free roam rooms and in open races now"><b id="t-riding">–</b><span>riding now</span></div>
     <div class="tile" title="New best laps set in the last 7 days"><b id="t-laps">–</b><span>best laps this week</span></div>
-    <div class="tile" title="Riders who set a best lap in the last 7 days"><b id="t-riders">–</b><span>riders this week</span></div>
     <div class="tile" title="Players who share their playtime (it's anonymous)"><b id="t-players">–</b><span>players</span></div>
     <div class="tile" title="Hours ridden by players who share their playtime"><b id="t-hours">–</b><span>hours ridden</span></div>
+    <div class="tile" title="Races started by players who share their playtime"><b id="t-races">–</b><span>races</span></div>
   </div>
 </section>
-
 <section>
-  <div class="two">
-    <div>
-      <h3 class="small">Latest best laps</h3>
-      <ul class="list" id="recent"><li class="empty">Loading…</li></ul>
-    </div>
-    <div>
-      <h3 class="small" title="New records (1st place) set in the last 7 days">Most records this week</h3>
-      <ul class="list" id="hot"><li class="empty">Loading…</li></ul>
-      <h3 class="small" style="margin-top:28px" title="Who holds 1st place on the most boards">Most records ever</h3>
-      <ul class="list" id="kings"><li class="empty">Loading…</li></ul>
-    </div>
+  <div class="cols3">
+    <div><h3 class="small">Latest best laps</h3><ul class="list" id="recent"><li class="empty">Loading…</li></ul></div>
+    <div><h3 class="small" title="Who holds 1st place on the most boards">Most records</h3><ul class="list" id="kings"><li class="empty">Loading…</li></ul></div>
+    <div><h3 class="small" title="Course Builder tracks players shared, by stars">Top player tracks</h3><ul class="list" id="shared"><li class="empty">Loading…</li></ul></div>
   </div>
 </section>
-
 <section>
-  <div class="two">
-    <div>
-      <h3 class="small" title="Boards where 2nd place is closest to 1st">Closest records</h3>
-      <ul class="list" id="closest"><li class="empty">Loading…</li></ul>
-    </div>
-    <div>
-      <h3 class="small" title="Boards with the most riders">Busiest boards</h3>
-      <ul class="list" id="busiest"><li class="empty">Loading…</li></ul>
-    </div>
+  <div class="cols3">
+    <div><h3 class="small" title="Boards where 2nd place is closest to 1st">Closest records</h3><ul class="list" id="closest"><li class="empty">Loading…</li></ul></div>
+    <div><h3 class="small" title="Boards with the most riders">Busiest boards</h3><ul class="list" id="busiest"><li class="empty">Loading…</li></ul></div>
+    <div class="getboards"><h3 class="small">Get on the boards</h3><p>Just ride. Your best lap goes up after each race, from lap 2 on, with the riding extras off. Turn on <b>Race the leaderboard ghosts</b> in Extras to race the fastest lap.</p><a class="btn primary" href="../play/">Play now</a></div>
   </div>
 </section>
-
-<section>
-  <h3 class="small" title="Course Builder tracks players shared, by stars">Top player tracks</h3>
-  <ul class="list" id="shared"><li class="empty">Loading…</li></ul>
-  <p class="note">Ride them from the game's Course Builder, under Shared tracks.</p>
-</section>
-
-<section>
-  <h3 class="small">Get on the boards</h3>
-  <p class="sub">Just ride. Your best lap goes up after each race, from lap 2 on, with the riding extras off. Want to race the fastest lap? Turn on <b>Race the leaderboard ghosts</b> in Extras.</p>
-  <div class="cta"><a class="btn primary" href="../play/">Play in your browser</a> <a class="btn" href="https://github.com/crspytopgn/openmcm2/releases/latest">Download</a></div>
-</section>
-
 </main>
 
 <footer>
-  <p>OpenMCM2 is an independent fan project, not affiliated with Microsoft or Rainbow Studios. <a href="../">Back to the main page</a>.</p>
+  <p>OpenMCM2 is an independent fan project. It is not affiliated with, endorsed by or sponsored by Microsoft or Rainbow Studios. Motocross Madness is a trademark of Microsoft Corporation, and the game, its data and artwork are © Microsoft. This project contains no game files: you need your own copy of Motocross Madness&nbsp;2. Code licensed MIT or Apache-2.0 (the Indeo decoder LGPL-2.1).</p>
 </footer>
 
+<div class="lightbox" id="lightbox" hidden><img alt=""></div>
 <script>
 (function () {
+  var lb = document.getElementById('lightbox'), li = lb.querySelector('img');
+  document.querySelectorAll('.thumbs a').forEach(function (el) {
+    el.addEventListener('click', function (e) { e.preventDefault(); li.src = el.getAttribute('href'); li.alt = el.querySelector('img').alt; lb.hidden = false; });
+  });
+  lb.addEventListener('click', function () { lb.hidden = true; });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') lb.hidden = true; });
+  var c = document.getElementById('compare');
+  if (c) { var r = c.querySelector('input'); r.addEventListener('input', function () { c.style.setProperty('--pos', r.value + '%'); }); }
+})();
+</script>
+<script>
+fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
+  .then(function (r) { return r.ok ? r.json() : null; })
+  .then(function (r) {
+    var v = r && /^v?(\d+\.\d+\.\d+)$/.exec(r.tag_name || '');
+    if (v) document.querySelectorAll('.ver').forEach(function (el) { el.textContent = v[1]; });
+  })
+  .catch(function () {});
+</script>
+<script>
+(function () {
+  // Live numbers, from the same server as the Live page.
   var SERVER = 'https://openmcm2-laps.openmcm2-laps.workers.dev';
   var EVENTS = { 1: 'Baja', 2: 'Nationals', 3: 'Supercross', 5: 'Enduro' };
   function el(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function time(ms) {
-    var s = ms / 1000, m = Math.floor(s / 60);
-    return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0');
-  }
+  function time(ms) { var s = ms / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0'); }
   function ago(at) {
     var m = Math.round((Date.now() - at) / 60000);
     if (m < 1) return 'just now';
@@ -123,39 +95,37 @@ h3.small { font-size: 18px; margin: 0 0 10px; }
     return d + (d === 1 ? ' day ago' : ' days ago');
   }
   function board(b) { return esc(b.title) + '<small>' + (EVENTS[b.event] || 'Event ' + b.event) + ' · ' + b.cls + 'cc</small>'; }
-  function fill(id, rows, row, none) {
-    el(id).innerHTML = rows.length ? rows.map(row).join('') : '<li class="empty">' + none + '</li>';
-  }
+  function fill(id, rows, row, none) { el(id).innerHTML = rows.length ? rows.map(row).join('') : '<li class="empty">' + none + '</li>'; }
   function num(n) { return Number(n).toLocaleString('en'); }
-
   fetch(SERVER + '/community').then(function (r) { return r.json(); }).then(function (c) {
-    el('t-riding').textContent = num(c.riding.rooms + c.riding.racers);
+    var riding = c.riding.rooms + c.riding.racers;
+    ['riding', 'players', 'hours'].forEach(function (k) {
+      var v = num(k === 'riding' ? riding : c[k]);
+      el('t-' + k).textContent = v;
+    });
     el('t-laps').textContent = num(c.week.laps);
-    el('t-riders').textContent = num(c.week.riders);
-    el('t-players').textContent = num(c.players);
-    el('t-hours').textContent = num(c.hours);
-    fill('recent', c.recent, function (n) {
+    fill('recent', c.recent.slice(0, 8), function (n) {
       return '<li><span class="what">' + esc(n.rider) + (n.place === 1 ? '<span class="badge">RECORD</span>' : '') + '<small>' + esc(n.title) + ' · ' + (EVENTS[n.event] || '') + ' · ' + n.cls + 'cc</small></span>' +
         '<span class="num">' + time(n.ms) + '<small>' + (n.place > 1 ? '#' + n.place + ' · ' : '') + ago(n.at) + '</small></span></li>';
     }, 'No best laps this week yet. Be the first!');
-    fill('hot', c.hot, function (k) {
-      return '<li><span class="what">' + esc(k.rider) + '</span><span class="num">' + k.n + (k.n === 1 ? ' record' : ' records') + '</span></li>';
-    }, 'No new records this week yet.');
-    fill('kings', c.kings, function (k) {
+    fill('kings', c.kings.slice(0, 8), function (k) {
       return '<li><span class="what">' + esc(k.rider) + '</span><span class="num">' + k.n + (k.n === 1 ? ' record' : ' records') + '</span></li>';
     }, 'No records yet.');
-    fill('closest', c.closest, function (b) {
+    fill('closest', c.closest.slice(0, 6), function (b) {
       return '<li><span class="what">' + board(b) + '</span><span class="num">+' + (b.gap / 1000).toFixed(3) + ' s<small>' + esc(b.first) + ' over ' + esc(b.second) + '</small></span></li>';
     }, 'No boards with two riders yet.');
-    fill('busiest', c.busiest, function (b) {
+    fill('busiest', c.busiest.slice(0, 6), function (b) {
       return '<li><span class="what">' + board(b) + '</span><span class="num">' + b.riders + (b.riders === 1 ? ' rider' : ' riders') + '<small>' + esc(b.first) + ' ' + time(b.ms) + '</small></span></li>';
     }, 'No boards yet.');
   }).catch(function () {
-    ['recent', 'hot', 'kings', 'closest', 'busiest'].forEach(function (id) { el(id).innerHTML = '<li class="empty">The leaderboard server can\'t be reached just now.</li>'; });
+    ['recent', 'kings', 'closest', 'busiest'].forEach(function (id) { el(id).innerHTML = '<li class="empty">The leaderboard server can\'t be reached just now.</li>'; });
   });
-
-  // Shared Course Builder tracks: id, name, author, mode, base,
-  // downloads, stars x10, votes, ...
+  // Races started. (The community numbers' "races" is seconds spent
+  // racing, not a count.)
+  fetch(SERVER + '/playtime').then(function (r) { return r.text(); }).then(function (t) {
+    var m = /^count\t(\d+)$/m.exec(t);
+    if (m) { el('t-races').textContent = num(m[1]); }
+  }).catch(function () {});
   fetch(SERVER + '/shared?sort=top').then(function (r) { return r.text(); }).then(function (t) {
     var rows = t.split('\n').filter(Boolean).slice(0, 8).map(function (l) { return l.split('\t'); });
     fill('shared', rows, function (f) {

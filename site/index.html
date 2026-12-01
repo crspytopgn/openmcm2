@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenMCM2</title>
-<meta name="description" content="OpenMCM2 is an open-source, from-scratch Rust engine for Motocross Madness 2. It runs natively on macOS, Windows and Linux with your own copy of the game.">
-<meta property="og:title" content="OpenMCM2: an open-source engine for Motocross Madness 2">
-<meta property="og:description" content="A from-scratch Rust engine for the 2000 classic. Native on macOS, Windows and Linux. Bring your own copy of the game.">
+<meta name="description" content="OpenMCM2 is a free, open-source engine for Motocross Madness 2. Play with your own copy or the free demo on Mac, Windows, Linux or in your browser.">
+<meta property="og:title" content="OpenMCM2: Motocross Madness 2, back on track">
+<meta property="og:description" content="A free, open-source engine for the 2000 classic. Play on Mac, Windows, Linux, or in your browser.">
 <meta property="og:image" content="https://crspytopgn.github.io/openmcm2/img/hero-dusk.jpg">
 <meta name="theme-color" content="#121110">
 <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
@@ -18,47 +18,28 @@
 </head>
 <body class="home">
 
-<div class="top-wrap"><nav class="top">
-  <a class="brand" href="#"><img src="img/logo.svg" alt="OpenMCM2" width="191" height="30"></a>
-  <div class="links">
-    <a href="play/">Play now</a>
-    <a href="tools/">Tools</a>
-    <a href="#support">Support</a>
-    <a href="https://github.com/crspytopgn/openmcm2">GitHub</a>
-  </div>
-</nav></div>
+<header class="site-nav"><div class="bar">
+  <a class="brand" href=""><img src="img/logo.svg" alt="OpenMCM2" width="191" height="30"></a>
+  <nav class="menu" aria-label="Site"><a href="" class=on aria-current=page>Home</a><a href="features/">Features</a><a href="gallery/">Gallery</a><a href="live/"><span class=dot></span>Live</a><a href="community/">Community</a><a href="tools/">Tools</a><a href="https://github.com/crspytopgn/openmcm2">GitHub</a></nav>
+  <a class="btn primary nav-play" href="play/">Play</a>
+</div></header>
 
-<header class="hero">
-  <div class="hero-text">
-    <img class="hero-logo" src="img/logo-worn.png" alt="" width="720" height="427">
-    <p class="eyebrow">Version <span class="ver">0.4.0</span> · free and open source</p>
-    <h1>Motocross Madness&nbsp;2, back on track</h1>
-    <p class="lede">A free, open-source engine for the 2000 classic. Play on Mac, Windows, Linux, or right in your browser.</p>
+<section class="big-hero" style="--hero:url(img/hero-dusk.jpg)">
+  <div class="inner">
+    <p class="eyebrow">Version <span class="ver">0.9.4</span> · free and open source</p>
+    <h1>Motocross Madness&nbsp;2,<br>back on track</h1>
+    <p class="lede">A free, open-source engine for the 2000 classic. Play with your own copy or the free demo, on Mac, Windows, Linux or right in your browser.</p>
     <div class="cta">
       <a class="btn primary big" href="play/">Play in your browser</a>
       <a class="btn primary big tools" href="tools/">Open the Tools</a>
+      <a class="btn big dl" href="https://github.com/crspytopgn/openmcm2/releases/latest"><span class="os" aria-hidden="true"><i class="os-apple"></i><i class="os-windows"></i><i class="os-linux"></i></span> Download <span class="ver">0.9.4</span></a>
     </div>
-    <div class="cta small-cta">
-      <a class="btn dl" href="https://github.com/crspytopgn/openmcm2/releases/latest"><span class="os" aria-hidden="true"><i class="os-apple"></i><i class="os-windows"></i><i class="os-linux"></i></span> Download <span class="ver">0.4.0</span></a>
-      <a class="btn heart" href="#support"><span aria-hidden="true">♥</span> Support it</a>
-    </div>
-    <p class="live-strip" id="live-strip" hidden><a href="#live"><span class="dot"></span><span id="s-riding-wrap"><b id="s-riding">0</b> riding now · </span><b id="s-players">0</b> players · <b id="s-hours">0</b> hours ridden · <b id="s-races">0</b> races</a></p>
+    <p class="live-strip" id="live-strip" hidden><a href="live/"><span class="dot"></span><span id="s-riding-wrap"><b id="s-riding">0</b> riding now · </span><b id="s-players">0</b> players · <b id="s-hours">0</b> hours ridden · <b id="s-races">0</b> races</a></p>
   </div>
-  <figure class="hero-img"><img src="img/hero-dusk.jpg" alt="Riders on Bela's Backwoods at dusk, running in OpenMCM2"></figure>
-</header>
-
-<div class="tabs-wrap"><nav class="tabs" role="tablist" aria-label="Sections">
-  <a href="#play" role="tab" data-tab="play">Play</a>
-  <a href="#features" role="tab" data-tab="features">Features</a>
-  <a href="#gallery" role="tab" data-tab="gallery">Gallery</a>
-  <a href="#live" role="tab" data-tab="live"><span class="dot"></span>Live</a>
-  <a href="#community" role="tab" data-tab="community">Community</a>
-</nav></div>
+</section>
 
 <main>
-
-<div class="panel" id="play" role="tabpanel">
-<section>
+<section id="play">
   <h2>Pick how you play</h2>
   <div class="ways">
     <article class="tip" tabindex="0" data-tip="Your CD, a CD image (.iso, .bin/.cue, .img, .mdf, .nrg), the installed game folder, or a .zip of any of these. Files are read on your own device and never uploaded.">
@@ -87,59 +68,20 @@
     <article><b>?</b><div><h3>In the browser</h3><p>Chrome, Edge or Safari&nbsp;26 on a computer, phone or tablet. <a href="more/#install">Setup help</a>.</p></div></article>
   </div>
 </section>
-</div>
 
-<div class="panel" id="features" role="tabpanel">
 <section>
-  <h2>Features</h2>
+  <div class="sec-head"><h2>Highlights</h2><a href="features/">All features &rarr;</a></div>
   <div class="fgrid">
-      <article class="fcard"><img src="img/sx-air.jpg" alt="" loading="lazy"><div><h3>Rides like MM2</h3><p>The original's own bike model, checked ride by ride against the 2000 game. Same jumps, landings and crashes at 30 fps or uncapped.</p></div></article>
       <article class="fcard"><img src="img/course-builder-poster.jpg" alt="" loading="lazy"><div><h3><a href="img/course-builder.mp4">Course Builder</a></h3><p>Draw a line, add jumps, whoops and bales, paint the ground, then ride it. Surprise me builds a whole track in one click, and tracks save for the original MM2 too.</p></div></article>
       <article class="fcard"><img src="img/tools-garage.jpg" alt="" loading="lazy"><div><h3><a href="tools/">The Tools</a></h3><p>Every file, bike and rider in 3D with all their animations. Fly round any track and paint your own skins. In your browser, nothing uploaded.</p></div></article>
       <article class="fcard"><img src="img/drive-heli.jpg" alt="" loading="lazy"><div><h3>Drive the scenery</h3><p>A hidden extra in Extras. Press V by a car, train, plane or helicopter to jump in. Each one has its own weight, springs and engine sound.</p></div></article>
-      <article class="fcard"><img src="img/enhanced-national.jpg" alt="" loading="lazy"><div><h3>Original or Enhanced</h3><p>Soft shadows, swaying trees, stadium floodlights and rounder riders, kept close to the original's colours. Press F3 to switch while you ride.</p></div></article>
-      <article class="fcard"><img src="img/free-sx-night.jpg" alt="" loading="lazy"><div><h3><a href="play/">Free graphics</a></h3><p>New bikes, riders, a night supercross stadium and 38 tracks, all ours or openly licensed. Every menu and event works with no MM2 files.</p></div></article>
-      <article class="fcard"><img src="img/new-demo.jpg" alt="" loading="lazy"><div><h3><a href="play/">The free MM2 demo</a></h3><p>No copy? One click fetches Microsoft's free 2000 demo, with its original graphics and menus.</p></div></article>
-      <article class="fcard"><img src="img/new-phone.jpg" alt="" loading="lazy"><div><h3><a href="play/">Play on your phone</a></h3><p>Touch controls with a thumb stick, gas, brake and stunt buttons. Add it to your Home Screen and it even plays offline.</p></div></article>
       <article class="fcard"><img src="img/nat-butte.jpg" alt="" loading="lazy"><div><h3><a href="#live">Online boards and ghosts</a></h3><p>Every checked lap goes on the online boards. Race the fastest lap's ghost, or race friends with a race code or invite link.</p></div></article>
-      <article class="fcard"><img src="img/ruts.jpg" alt="" loading="lazy"><div><h3>Ruts that build up</h3><p>Tyre marks and ruts wear into the track lap after lap, so the racing line changes as the race goes on.</p></div></article>
-      <article class="fcard"><img src="img/new-menu-main.jpg" alt="" loading="lazy"><div><h3>Two looks for the menus</h3><p>Every original screen in its own place, or the same screens redrawn in a new workshop style. Your pick.</p></div></article>
-      <article class="fcard"><img src="img/tools-paint.jpg" alt="" loading="lazy"><div><h3><a href="tools/">Skins and sharing</a></h3><p>Paint bikes and rider suits in 3D, then share them, along with your tracks, for anyone to download.</p></div></article>
   </div>
 </section>
-<section>
-  <div class="idea-grid">
-      <article><h3>Every mode</h3><p>All 17 supercross stadiums, Nationals, Baja, Enduro, Stunt Quarry, Pro Circuit, Moto-Tag, ghosts and replays.</p></article>
-      <article><h3>Physics Studio</h3><p>Tweak grip, power and suspension, then share your setup as a code. The default stays exactly like the original.</p></article>
-      <article><h3>Photo mode</h3><p>Press F in a race to freeze it, fly the camera anywhere and save a picture.</p></article>
-      <article><h3>Pads and flight sticks</h3><p>Xbox, PlayStation, flight sticks with a throttle lever, and every button rebindable. Great on a Steam Deck.</p></article>
-      <article><h3>Thousands of tracks</h3><p>The launcher fetches player-made tracks from MDX Racing, one click each.</p></article>
-      <article><h3>Runs natively</h3><p>Metal on Mac, Vulkan on Linux, DirectX 12 on Windows and WebGPU in the browser. Any resolution, any frame rate.</p></article>
-      <article><h3>Computer riders</h3><p>The original's AI and racing lines, so they race, crash and pull tricks like they always did.</p></article>
-      <article><h3>Yours to use</h3><p>MIT or Apache-2.0. Fork it, mod it, port it. The file readers are a plain Rust library.</p></article>
-  </div>
-</section>
-<section class="split">
-  <div>
-    <h2>Original or Enhanced</h2>
-    <p class="sub">By default it looks just like the 2000 game. Enhanced adds soft sun shadows, more detailed ground, photo materials on buildings and vehicles, trees that sway, wear along the racing line and floodlights in the stadiums.</p>
-    <p class="sub">Press F3 to switch while you ride. The physics are the same either way, and every effect can be turned off on its own. Drag the picture to compare.</p>
-  </div>
-  <div class="compare" id="compare" style="--pos:50%">
-    <img src="img/cmp-enhanced.jpg" alt="Supercross start, enhanced look" loading="lazy">
-    <img class="top-img" src="img/cmp-original.jpg" alt="Supercross start, original look" loading="lazy">
-    <span class="tag left">Original</span><span class="tag right">Enhanced</span>
-    <input type="range" min="0" max="100" value="50" aria-label="Compare original and enhanced">
-    <div class="handle" aria-hidden="true"></div>
-  </div>
-</section>
-</div>
 
-<div class="panel" id="gallery" role="tabpanel">
 <section class="gallery">
-  <h2>Gallery</h2>
-  <p class="sub">Every picture is a frame from OpenMCM2. Click to see it full size.</p>
-  <div class="thumbs">
+  <div class="sec-head"><h2>Gallery</h2><a href="gallery/">All 32 pictures &rarr;</a></div>
+  <div class="thumbs strip8">
     <a href="img/sx-air.jpg"><img src="img/sx-air.jpg" alt="Big air in supercross" loading="lazy"><span>Big air in supercross</span></a>
     <a href="img/nat-palms.jpg"><img src="img/nat-palms.jpg" alt="Nationals among the palms" loading="lazy"><span>Nationals among the palms</span></a>
     <a href="img/sx-crash.jpg"><img src="img/sx-crash.jpg" alt="And the crashes" loading="lazy"><span>And the crashes</span></a>
@@ -148,43 +90,11 @@
     <a href="img/quarry.jpg"><img src="img/quarry.jpg" alt="Stunt Quarry" loading="lazy"><span>Stunt Quarry</span></a>
     <a href="img/enduro-airfield.jpg"><img src="img/enduro-airfield.jpg" alt="Enduro gates" loading="lazy"><span>Enduro gates</span></a>
     <a href="img/sx-whoops.jpg"><img src="img/sx-whoops.jpg" alt="Supercross whoops" loading="lazy"><span>Supercross whoops</span></a>
-    <a href="img/rain.jpg"><img src="img/rain.jpg" alt="Racing in the rain" loading="lazy"><span>Racing in the rain</span></a>
-    <a href="img/baja-dusk.jpg"><img src="img/baja-dusk.jpg" alt="Baja at dusk" loading="lazy"><span>Baja at dusk</span></a>
-    <a href="img/sx-stadium.jpg"><img src="img/sx-stadium.jpg" alt="The stadium crowds" loading="lazy"><span>The stadium crowds</span></a>
-    <a href="img/ruts.jpg"><img src="img/ruts.jpg" alt="Ruts that build up" loading="lazy"><span>Ruts that build up</span></a>
-    <a href="img/nat-butte.jpg"><img src="img/nat-butte.jpg" alt="Three-way battle" loading="lazy"><span>Three-way battle</span></a>
-    <a href="img/enhanced-national.jpg"><img src="img/enhanced-national.jpg" alt="The Enhanced look" loading="lazy"><span>The Enhanced look</span></a>
-    <a href="img/drive-heli.jpg"><img src="img/drive-heli.jpg" alt="Drive the scenery: the helicopter" loading="lazy"><span>Drive the scenery: the helicopter</span></a>
-    <a href="img/drive-plane.jpg"><img src="img/drive-plane.jpg" alt="Drive the scenery: the Super Cub" loading="lazy"><span>Drive the scenery: the Super Cub</span></a>
-    <a href="img/drive-train.jpg"><img src="img/drive-train.jpg" alt="Drive the scenery: the train" loading="lazy"><span>Drive the scenery: the train</span></a>
-    <a href="img/drive-car.jpg"><img src="img/drive-car.jpg" alt="Drive the scenery: off-road" loading="lazy"><span>Drive the scenery: off-road</span></a>
-    <a href="img/free-national.jpg"><img src="img/free-national.jpg" alt="Free graphics: Copper Ridge" loading="lazy"><span>Free graphics: Copper Ridge</span></a>
-    <a href="img/free-bike.jpg"><img src="img/free-bike.jpg" alt="Free graphics: new bike and kit" loading="lazy"><span>Free graphics: new bike and kit</span></a>
-    <a href="img/new-free-start.jpg"><img src="img/new-free-start.jpg" alt="Free graphics: the start board" loading="lazy"><span>Free graphics: the start board</span></a>
-    <a href="img/new-phone.jpg"><img src="img/new-phone.jpg" alt="Touch controls on a phone" loading="lazy"><span>Touch controls on a phone</span></a>
-    <a href="img/tools-garage.jpg"><img src="img/tools-garage.jpg" alt="Tools: bikes and riders in 3D" loading="lazy"><span>Tools: bikes and riders in 3D</span></a>
-    <a href="img/tools-track.jpg"><img src="img/tools-track.jpg" alt="Tools: fly round any track" loading="lazy"><span>Tools: fly round any track</span></a>
-    <a href="img/tools-paint.jpg"><img src="img/tools-paint.jpg" alt="Tools: the skin painter" loading="lazy"><span>Tools: the skin painter</span></a>
-    <a href="img/course-builder-poster.jpg"><img src="img/course-builder-poster.jpg" alt="The Course Builder" loading="lazy"><span>The Course Builder</span></a>
-    <a href="img/tools-builder.jpg"><img src="img/tools-builder.jpg" alt="The quick Course Builder" loading="lazy"><span>The quick Course Builder</span></a>
-    <a href="img/menu-main.jpg"><img src="img/menu-main.jpg" alt="The original menus" loading="lazy"><span>The original menus</span></a>
-    <a href="img/menu-bike.jpg"><img src="img/menu-bike.jpg" alt="Bike and rider" loading="lazy"><span>Bike and rider</span></a>
-    <a href="img/menu-garage.jpg"><img src="img/menu-garage.jpg" alt="The garage" loading="lazy"><span>The garage</span></a>
-    <a href="img/new-menu-main.jpg"><img src="img/new-menu-main.jpg" alt="The new-look menus" loading="lazy"><span>The new-look menus</span></a>
-    <a href="img/new-menu-event.jpg"><img src="img/new-menu-event.jpg" alt="New look: picking a track" loading="lazy"><span>New look: picking a track</span></a>
   </div>
 </section>
-<section>
-  <div class="video-frame wide-video">
-    <iframe src="https://www.youtube-nocookie.com/embed/rP0TEnWLzNo" title="OpenMCM2 showcase video" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>
-  </div>
-</section>
-</div>
 
-<div class="panel" id="live" role="tabpanel">
 <section>
-  <h2>Live</h2>
-  <p class="sub">What's happening in OpenMCM2 right now. Every lap is checked before it counts. <a href="live/">Open the full Live page</a>.</p>
+  <div class="sec-head"><h2>Live</h2><a href="live/">Leaderboards &rarr;</a></div>
   <div class="tiles">
     <div class="tile live" title="Riders in the free roam rooms and in open races now"><b id="t-riding">–</b><span>riding now</span></div>
     <div class="tile" title="New best laps set in the last 7 days"><b id="t-laps">–</b><span>best laps this week</span></div>
@@ -192,39 +102,12 @@
     <div class="tile" title="Hours ridden by players who share their playtime"><b id="t-hours">–</b><span>hours ridden</span></div>
     <div class="tile" title="Races started by players who share their playtime"><b id="t-races">–</b><span>races</span></div>
   </div>
-</section>
-<section>
-  <div class="cols3">
+  <div class="cols3" style="margin-top:28px">
     <div><h3 class="small">Latest best laps</h3><ul class="list" id="recent"><li class="empty">Loading…</li></ul></div>
     <div><h3 class="small" title="Who holds 1st place on the most boards">Most records</h3><ul class="list" id="kings"><li class="empty">Loading…</li></ul></div>
-    <div><h3 class="small" title="Course Builder tracks players shared, by stars">Top player tracks</h3><ul class="list" id="shared"><li class="empty">Loading…</li></ul></div>
-  </div>
-</section>
-<section>
-  <div class="cols3">
     <div><h3 class="small" title="Boards where 2nd place is closest to 1st">Closest records</h3><ul class="list" id="closest"><li class="empty">Loading…</li></ul></div>
-    <div><h3 class="small" title="Boards with the most riders">Busiest boards</h3><ul class="list" id="busiest"><li class="empty">Loading…</li></ul></div>
-    <div class="getboards"><h3 class="small">Get on the boards</h3><p>Just ride. Your best lap goes up after each race, from lap 2 on, with the riding extras off. Turn on <b>Race the leaderboard ghosts</b> in Extras to race the fastest lap.</p><a class="btn primary" href="play/">Play now</a></div>
   </div>
 </section>
-</div>
-
-<div class="panel" id="community" role="tabpanel">
-<section>
-  <h2>Community</h2>
-  <p class="sub">Players have kept Motocross Madness&nbsp;2 alive for over twenty years. Come and say hello.</p>
-  <div class="idea-grid">
-    <article><h3><a href="https://github.com/crspytopgn/openmcm2/discussions">Discussions</a></h3><p>Questions, ideas, tracks you've built and races you want to set up.</p></article>
-    <article><h3><a href="https://github.com/crspytopgn/openmcm2/issues">Bugs and requests</a></h3><p>Something broken or missing from the original? Open an issue. The browser version copies a bug report for you.</p></article>
-    <article><h3><a href="https://mdxracing.com">MDX Racing</a></h3><p>Thousands of tracks made by players over the years. The launcher fetches them for you.</p></article>
-    <article><h3><a href="https://github.com/dwolp/MCM2">Daniel's fork</a></h3><p>Many of the fixes and most of the Extras came from Daniel's fork.</p></article>
-    <article><h3><a href="https://github.com/crspytopgn/openmcm2">The code</a></h3><p>MIT or Apache-2.0. Issues and pull requests are welcome.</p></article>
-    <article><h3><a href="more/#status">Where it stands</a></h3><p>Playable start to finish. We're still fine-tuning a few landings.</p></article>
-    <article><h3><a href="more/#install">Build from source</a></h3><p>Rust, one command. Notes for Mac, Windows, Linux and Steam Deck.</p></article>
-    <article><h3><a href="help/">In-game help</a></h3><p>Every menu and option explained.</p></article>
-  </div>
-</section>
-</div>
 
 <section id="support">
  <div class="support">
@@ -239,6 +122,7 @@
  </div>
 </section>
 
+
 <section class="credits">
   <h2>Thanks</h2>
   <p>To Rainbow Studios, for a game we still want to play. To Andrew Boudreau, whose <a href="https://andrewboudreau.github.io/motocross-madness-2-decomp/">MM2 decompilation</a> helped us match the physics, cameras and computer riders. To Daniel, whose <a href="https://github.com/dwolp/MCM2">fork</a> gave us many fixes and most of the Extras. To <a href="https://mdxracing.com">MDX Racing</a>, <a href="https://openmw.org">OpenMW</a>, <a href="https://ffmpeg.org">FFmpeg</a> and <a href="https://ambientcg.com">ambientCG</a>.</p>
@@ -252,7 +136,18 @@
 </footer>
 
 <div class="lightbox" id="lightbox" hidden><img alt=""></div>
-
+<script>
+(function () {
+  var lb = document.getElementById('lightbox'), li = lb.querySelector('img');
+  document.querySelectorAll('.thumbs a').forEach(function (el) {
+    el.addEventListener('click', function (e) { e.preventDefault(); li.src = el.getAttribute('href'); li.alt = el.querySelector('img').alt; lb.hidden = false; });
+  });
+  lb.addEventListener('click', function () { lb.hidden = true; });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') lb.hidden = true; });
+  var c = document.getElementById('compare');
+  if (c) { var r = c.querySelector('input'); r.addEventListener('input', function () { c.style.setProperty('--pos', r.value + '%'); }); }
+})();
+</script>
 <script>
 fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
   .then(function (r) { return r.ok ? r.json() : null; })
@@ -261,41 +156,8 @@ fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
     if (v) document.querySelectorAll('.ver').forEach(function (el) { el.textContent = v[1]; });
   })
   .catch(function () {});
-(function () {
-  // Tabs. Without JavaScript every panel simply shows, one after another.
-  var tabs = document.querySelectorAll('.tabs a'), panels = document.querySelectorAll('.panel');
-  document.body.classList.add('tabbed');
-  function show(id, scroll) {
-    if (!document.getElementById(id) || !document.getElementById(id).classList.contains('panel')) return false;
-    panels.forEach(function (p) { p.hidden = p.id !== id; });
-    tabs.forEach(function (t) { var on = t.dataset.tab === id; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
-    if (scroll) document.querySelector('.tabs-wrap').scrollIntoView({ behavior: 'smooth' });
-    return true;
-  }
-  function fromHash(scroll) { if (!show(location.hash.slice(1), scroll)) show('play', false); }
-  tabs.forEach(function (t) {
-    t.addEventListener('click', function (e) { e.preventDefault(); history.replaceState(null, '', '#' + t.dataset.tab); show(t.dataset.tab, false); });
-  });
-  document.querySelectorAll('a[href="#live"]:not([data-tab])').forEach(function (a) {
-    a.addEventListener('click', function (e) { e.preventDefault(); history.replaceState(null, '', '#live'); show('live', true); });
-  });
-  window.addEventListener('hashchange', function () { fromHash(true); });
-  fromHash(!!location.hash && location.hash !== '#support');
-
-  var c = document.getElementById('compare');
-  var r = c.querySelector('input');
-  r.addEventListener('input', function () { c.style.setProperty('--pos', r.value + '%'); });
-  var lb = document.getElementById('lightbox'), li = lb.querySelector('img');
-  document.querySelectorAll('.thumbs a').forEach(function (el) {
-    el.addEventListener('click', function (e) {
-      e.preventDefault();
-      li.src = el.getAttribute('href'); li.alt = el.querySelector('img').alt;
-      lb.hidden = false;
-    });
-  });
-  lb.addEventListener('click', function () { lb.hidden = true; });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') lb.hidden = true; });
-})();
+</script>
+<script>
 (function () {
   // Live numbers, from the same server as the Live page.
   var SERVER = 'https://openmcm2-laps.openmcm2-laps.workers.dev';
@@ -324,21 +186,18 @@ fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
     el('t-laps').textContent = num(c.week.laps);
     if (!riding) el('s-riding-wrap').hidden = true;
     el('live-strip').hidden = false;
-    fill('recent', c.recent.slice(0, 8), function (n) {
+    fill('recent', c.recent.slice(0, 5), function (n) {
       return '<li><span class="what">' + esc(n.rider) + (n.place === 1 ? '<span class="badge">RECORD</span>' : '') + '<small>' + esc(n.title) + ' · ' + (EVENTS[n.event] || '') + ' · ' + n.cls + 'cc</small></span>' +
         '<span class="num">' + time(n.ms) + '<small>' + (n.place > 1 ? '#' + n.place + ' · ' : '') + ago(n.at) + '</small></span></li>';
     }, 'No best laps this week yet. Be the first!');
-    fill('kings', c.kings.slice(0, 8), function (k) {
+    fill('kings', c.kings.slice(0, 5), function (k) {
       return '<li><span class="what">' + esc(k.rider) + '</span><span class="num">' + k.n + (k.n === 1 ? ' record' : ' records') + '</span></li>';
     }, 'No records yet.');
-    fill('closest', c.closest.slice(0, 6), function (b) {
+    fill('closest', c.closest.slice(0, 5), function (b) {
       return '<li><span class="what">' + board(b) + '</span><span class="num">+' + (b.gap / 1000).toFixed(3) + ' s<small>' + esc(b.first) + ' over ' + esc(b.second) + '</small></span></li>';
     }, 'No boards with two riders yet.');
-    fill('busiest', c.busiest.slice(0, 6), function (b) {
-      return '<li><span class="what">' + board(b) + '</span><span class="num">' + b.riders + (b.riders === 1 ? ' rider' : ' riders') + '<small>' + esc(b.first) + ' ' + time(b.ms) + '</small></span></li>';
-    }, 'No boards yet.');
   }).catch(function () {
-    ['recent', 'kings', 'closest', 'busiest'].forEach(function (id) { el(id).innerHTML = '<li class="empty">The leaderboard server can\'t be reached just now.</li>'; });
+    ['recent', 'kings', 'closest'].forEach(function (id) { el(id).innerHTML = '<li class="empty">The leaderboard server can\'t be reached just now.</li>'; });
   });
   // Races started. (The community numbers' "races" is seconds spent
   // racing, not a count.)
@@ -346,14 +205,6 @@ fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
     var m = /^count\t(\d+)$/m.exec(t);
     if (m) { el('s-races').textContent = num(m[1]); el('t-races').textContent = num(m[1]); }
   }).catch(function () {});
-  fetch(SERVER + '/shared?sort=top').then(function (r) { return r.text(); }).then(function (t) {
-    var rows = t.split('\n').filter(Boolean).slice(0, 8).map(function (l) { return l.split('\t'); });
-    fill('shared', rows, function (f) {
-      var stars = Number(f[6]) / 10, votes = Number(f[7]);
-      return '<li><span class="what">' + esc(f[1]) + '<small>by ' + esc(f[2] || 'someone') + '</small></span><span class="num">' +
-        (votes ? '★ ' + stars.toFixed(1) : 'new') + '<small>' + num(f[5]) + ' rides</small></span></li>';
-    }, 'No shared tracks yet. Build one in the Course Builder and share it!');
-  }).catch(function () { el('shared').innerHTML = '<li class="empty">The track list can\'t be reached just now.</li>'; });
 })();
 </script>
 </body>
