@@ -9,6 +9,8 @@
 
 use glam::{Mat3, Vec3};
 
+use crate::fastmath::{fast_length, fast_sqrt};
+
 use super::*;
 
 /// The fork's anchor is the bars' frame; its stroke runs from there to
@@ -359,10 +361,10 @@ fn wheel_base() -> f32 {
 /// The steering's inverse inertia (Bike's loader, +0x5e0): a twentieth
 /// of the bike's weight in a box the front tyre's diameter by the rider's
 /// width and height (the rider's box sizes squared from [`INERTIA`]).
-fn steer_gains(bike_weight: f32) -> Vec3 {
+fn steer_gains(bike_weight: f32, front_radius: f32) -> Vec3 {
     let rider_h2 = (INERTIA.x + INERTIA.z - INERTIA.y) / 2.0;
     let rider_w2 = INERTIA.z - rider_h2;
-    let d = TYRE_RADII[0] * 2.0;
+    let d = front_radius * 2.0;
     let m = bike_weight * 0.05 * 0.031_055_9 / 12.0;
     Vec3::new(1.0 / ((d * d + rider_h2) * m), 1.0 / ((rider_w2 + d * d) * m), 1.0 / (m * (rider_w2 + rider_h2)))
 }
@@ -516,6 +518,17 @@ impl Bike {
             sh.prev_length = sh.length;
             sh.cleared = sh.length;
         }
+        if let Some(shift) = self.start_shift.take() {
+            self.o.steer_value = shift;
+        }
+        if let Some(h) = self.start_last_h.take() {
+            self.last_h = h;
+        }
+        if let Some(cleared) = self.start_cleared.take() {
+            for (sh, c) in self.o.shocks.iter_mut().zip(cleared) {
+                sh.cleared = c;
+            }
+        }
         self.o.angle = self.steer;
         self.o.steer_torque = Vec3::ZERO;
         let f = self.frame();
@@ -573,6 +586,9 @@ impl Bike {
     pub(super) fn step_original(&mut self, ground: &dyn Ground, controls: Controls, dt: f32) {
         if !self.o.ready {
             self.orig_start();
+            if std::env::var_os("MM2_PROBE").is_some() {
+                eprintln!("start last_h {} shocks {:?} squeeze {:?}", self.last_h, self.o.shocks.map(|s| (s.length, s.cleared, s.angle, s.ratio)), self.tyres.each_ref().map(|t| (t.squeeze, t.travel)));
+            }
         }
         self.hit = None;
         self.o.frame = dt;
@@ -686,7 +702,7 @@ impl Bike {
                 if len > 0.001 {
                     let local = f.local(t);
                     result = local.dot(fork_axis()).abs() / len;
-                    self.o.steer_torque += local * steer_gains(self.spec.weight * self.tune.weight) * (result * h);
+                    self.o.steer_torque += local * steer_gains(self.spec.weight * self.tune.weight, self.tyre_radii[0]) * (result * h);
                 }
             }
         }
@@ -724,7 +740,7 @@ impl Bike {
     /// Bike::GetMaxSteerAngle (0x40c6e0): less lock the faster.
     fn max_steer(&self) -> f32 {
         let full = STEER_LOCK * self.sliders.steering;
-        let limit = (full - (self.o.prev_speed / STEER_FADE * full * full).sqrt()).max(0.0);
+        let limit = (full - fast_sqrt(self.o.prev_speed / STEER_FADE * (full * full))).max(0.0);
         full.min(limit)
     }
 
@@ -904,7 +920,7 @@ impl Bike {
         // ApplyDrag (0x506ce0).
         if prev_speed > 0.001 && linear != 0.0 {
             let drag = self.velocity * -((DRAG * self.tune.drag) * linear);
-            let length = drag.length();
+            let length = fast_length(drag);
             if length > 0.0 {
                 let charge = linear.min(speed).max(0.0);
                 let rate = mass / h;
@@ -1046,6 +1062,10 @@ impl Bike {
                 }
             }
         }
+        let dbg = std::env::var_os("MM2_PROBE").is_some();
+        let t_contacts = local_torque.x;
+        let mut t_shocks = 0.0;
+        let mut t_drive = 0.0;
         if any {
             self.drive_and_friction(&mut speed, &mut world_torque, &mut force, mass, crashed);
             if !crashed || !self.o.points_touching {
@@ -1055,7 +1075,9 @@ impl Bike {
                         self.damp(i, load, suspension_mass);
                     }
                 }
+                let before = local_torque.x;
                 self.shock_forces(&mut force, &mut local_torque, &f);
+                t_shocks = local_torque.x - before;
             }
             if !self.airborne {
                 for i in 0..2 {
@@ -1067,6 +1089,7 @@ impl Bike {
                     if w.in_contact && i == 1 {
                         force += w.drive_force;
                         let t = self.drive_torque(w.cp.relative, w.drive_force, linear, &saved);
+                        t_drive = f.local(t).x;
                         local_torque += f.local(t);
                     }
                 }
@@ -1076,6 +1099,13 @@ impl Bike {
         if std::env::var_os("MM2_DBG").is_some() {
             let [fw, rw] = self.o.wheels;
             eprintln!("roll {:.3?} side {:.3?} fd {:.3?} fwd {:.3?} n {:.3?} t {:.3} v {:.2} F {:?} drive {:.1} share {:.3} slip {:.1} fN {:.1} rN {:.1} ff {:.1} rf {:.1} gear {} dis {} spd {:.2}", rw.roll, rw.side, rw.cp.friction_dir, self.frame().o.z_axis, rw.cp.normal, self.air_time, linear, force, rw.drive_mag, rw.drive_share, rw.slip_speed, fw.cp.normal_load, rw.cp.normal_load, fw.cp.friction_mag, rw.cp.friction_mag, self.drivetrain.gear, self.drivetrain.disengaged, speed);
+        }
+        if dbg {
+            eprintln!("torque contacts {:.4} shocks {:.4} drive {:.4} total {:.4} world {:?}", t_contacts, t_shocks, t_drive, local_torque.x, f.local(world_torque));
+            for (i, sh) in self.o.shocks.iter().enumerate() {
+                let w = self.o.wheels[i];
+                eprintln!("shock{} spring {:?} damper {:?} vel {:?} disp {:?} ratio {:.6} load {:.6} eng {} cpin {} n {:?} rel {:?}", i, sh.spring, sh.damper, sh.velocity, sh.displacement, sh.ratio, w.cp.load, w.engaged as u8, w.cp.in_contact as u8, w.cp.normal, w.cp.relative);
+            }
         }
         // IntegrateMotion (KrustyBike 0x48f6a0, 0x506f30).
         let mut alpha = local_torque * inv_inertia;
@@ -1167,6 +1197,23 @@ impl Bike {
             }
         }
         self.o.world_spin = self.orientation * self.spin;
+        if std::env::var_os("MM2_PROBE").is_some() {
+            // One line per step, the fields a frame-by-frame check reads from
+            // the original (its --probe), to line the two up.
+            let [fw, rw] = self.o.wheels;
+            eprintln!(
+                "probe wic={} shift={:.6} spin={:.6},{:.6},{:.6} fw={:.6} rw={:.6} fsh={:.6} rsh={:.6} rslip={:.6} fin={} rin={} fpen={:.6} rpen={:.6} fsurf={:.4},{:.4},{:.4} rsurf={:.4},{:.4},{:.4} fnorm={:.5},{:.5},{:.5} rnorm={:.5},{:.5},{:.5} rworld={:.4},{:.4},{:.4} fcen={:.5},{:.5},{:.5} rcen={:.5},{:.5},{:.5} lean={:.6} rshare={:.6} rdrive={:.4} rtan={:.6} rnl={:.4} rff={:.4} bars={:.7} trate={:.7} tang={:.7} align={:.7} ltgt={:.7} lerr={:.7}",
+                self.o.wheels_in_contact, self.o.steer_value, self.spin.x, self.spin.y, self.spin.z,
+                fw.cp.load, rw.cp.load, self.o.shocks[0].length, self.o.shocks[1].length, rw.slip_speed,
+                fw.in_contact as u8, rw.in_contact as u8, fw.cp.penetration, rw.cp.penetration,
+                fw.cp.surface.x, fw.cp.surface.y, fw.cp.surface.z, rw.cp.surface.x, rw.cp.surface.y, rw.cp.surface.z,
+                fw.cp.normal.x, fw.cp.normal.y, fw.cp.normal.z, rw.cp.normal.x, rw.cp.normal.y, rw.cp.normal.z,
+                rw.cp.world.x, rw.cp.world.y, rw.cp.world.z,
+                fw.center.x, fw.center.y, fw.center.z, rw.center.x, rw.center.y, rw.center.z, self.o.lean_angle,
+                rw.drive_share, rw.drive_mag, rw.cp.tangent_speed, rw.cp.normal_load, rw.cp.friction_mag,
+                self.o.angle, self.turn_rate, self.o.turn_angle, self.probe_lean.0, self.probe_lean.1, self.probe_lean.2
+            );
+        }
         self.last_h = h;
         self.last_velocity = self.velocity;
         self.sync_tyres();
@@ -1243,7 +1290,7 @@ impl Bike {
     /// under the rim, the deepest kept; then the solid objects.
     fn probe(&mut self, ground: &dyn Ground, i: usize, f: &Frame, saved: &Angles) {
         let center = self.wheel_center(i, f);
-        let radius = TYRE_RADII[i];
+        let radius = self.tyre_radii[i];
         let (forward, mut side) = if i == 0 {
             let b = self.bars(f.o);
             let fwd = b.z_axis;
@@ -1334,6 +1381,9 @@ impl Bike {
         }
         if pen < 0.0 && pen > -0.01 {
             pen = 0.0;
+        }
+        if i == 1 && std::env::var_os("MM2_PROBE").is_some() {
+            eprintln!("tyre cen {:?} world {:?} surf {:?} norm {:?} pen {:.7} s1 {:?} first {:?} rim {:?} s3 {:?}", center, world, surface, normal, pen, s1, first, rim_point, s3);
         }
         let grip = ground.friction(world) * self.tune.grip;
         let scale_b = ground.traction(world);
@@ -1427,9 +1477,9 @@ impl Bike {
                     t.slip_vector = tangent * d + t.lever;
                     let len = t.slip_vector.length();
                     t.cp.friction_dir = t.slip_vector * (1.0 / len);
-                    t.cp.spin_speed = t.lever.length();
+                    t.cp.spin_speed = fast_length(t.lever);
                     let rc = t.cp.friction_dir.dot(t.roll);
-                    t.slip_speed = len * rc.abs();
+                    t.slip_speed = fast_length(t.slip_vector) * rc.abs();
                     if t.report {
                         out_forward = Some(rc >= 0.0);
                     }
@@ -1439,7 +1489,7 @@ impl Bike {
             if !done {
                 t.cp.tangent_speed = 0.0;
                 t.slip_vector = t.lever;
-                let len = t.lever.length();
+                let len = fast_length(t.lever);
                 t.cp.spin_speed = len;
                 if t.report {
                     out_speed = Some(len);
@@ -1491,7 +1541,7 @@ impl Bike {
             sh.length = over - len * ratio;
             sh.displacement = to * -(sh.length / len);
             let pv = w.cp.rot_velocity + v;
-            sh.speed = project(pv, sh.displacement).length();
+            sh.speed = fast_length(project(pv, sh.displacement));
             let max = sh.speed * dt;
             clamp_and_step(sh, max, dt, min_length(), None);
             if !sh.at_limit && !miss {
@@ -1519,11 +1569,18 @@ impl Bike {
             } else {
                 let (ratio, miss) = if dist < 0.0 { (depth / dist, false) } else { (0.0, true) };
                 let arm = arm_length();
+                let before = (sh.length, sh.prev_length, sh.cleared, sh.angle, sh.ratio);
                 sh.length = sh.cleared - ratio * arm;
                 sh.displacement = swing * (-sh.length / arm);
-                sh.speed = project(v + w.cp.rot_velocity, sh.displacement).length();
+                sh.speed = fast_length(project(v + w.cp.rot_velocity, sh.displacement));
                 let max = sh.speed * dt;
                 clamp_and_step(sh, max, dt, chord(), Some(arm));
+                if std::env::var_os("MM2_PROBE").is_some() {
+                    eprintln!(
+                        "solve dt {:.7} limit {:.7} point {:?} normal {:?} offA {:?} offB {:?} before {:?} after len {:.7} prev {:.7} clr {:.7} ang {:.7} speed {:.6}",
+                        dt, depth, w.center, n, v, w.cp.rot_velocity, before, sh.length, sh.prev_length, sh.cleared, sh.angle, sh.speed
+                    );
+                }
                 if !sh.at_limit && !miss {
                     (0.0, false)
                 } else {
@@ -1727,7 +1784,7 @@ impl Bike {
             }
         }
         let saved = self.o.saved;
-        let accel = self.o.acceleration.length();
+        let accel = fast_length(self.o.acceleration);
         let mass = (self.spec.weight * self.tune.weight + RIDER) * 0.031_055_9;
         let lean = self.rider.1;
         let w = &mut self.o.wheels[1];
@@ -1781,13 +1838,13 @@ impl Bike {
                 if along > 0.001 {
                     let d = spin + tangent * along;
                     p.friction_dir = d / d.length();
-                    p.spin_speed = spin.length();
+                    p.spin_speed = fast_length(spin);
                     done = true;
                 }
             }
             if !done {
                 p.tangent_speed = 0.0;
-                let len = spin.length();
+                let len = fast_length(spin);
                 p.spin_speed = len;
                 if len > 0.001 {
                     p.friction_dir = spin / len;
@@ -1888,8 +1945,8 @@ impl Bike {
         let (soft, stiff) = SPRING[i];
         let k = (soft + (stiff - soft) * s.ratio) * self.tune.springs;
         let m = load * suspension_mass;
-        let len = s.velocity.length();
-        let mut coeff = (m * k).max(0.0).sqrt() * (DAMPING * self.tune.damping) * -2.0;
+        let len = fast_length(s.velocity);
+        let mut coeff = fast_sqrt(m * k) * (DAMPING * self.tune.damping) * -2.0;
         if len > SHOCK_KNEE {
             coeff *= ((len - SHOCK_KNEE) * 0.5 + SHOCK_KNEE) / len;
         }
@@ -2093,6 +2150,7 @@ impl Bike {
             target = if target < 0.0 { -LEAN_LIMIT } else { LEAN_LIMIT };
         }
         let mut err = self.lean_angle(saved) - target;
+        self.probe_lean = (alignment, target, err);
         if err.is_finite() && err.abs() >= 1e-4 {
             let err_sign = sign(err);
             let roll_sign = sign(saved.roll);

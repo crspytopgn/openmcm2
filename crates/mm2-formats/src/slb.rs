@@ -140,6 +140,51 @@ impl Model {
         out.into_iter().map(|m| m.unwrap_or(IDENTITY)).collect()
     }
 
+    /// Half the size of the box round the named frame's own vertices in
+    /// its own axes, over every level of detail together (what the game's
+    /// node bounds give: the Tire ctor takes a tyre's radius from it).
+    /// Some models keep a level's vertices in model space, others in the
+    /// frame's own: each level is read in the one that centres it on the
+    /// frame. None when there is no such frame or nothing is attached to it.
+    pub fn frame_half_extent(&self, name: &str) -> Option<[f32; 3]> {
+        let i = self.frames.iter().position(|f| f.name.eq_ignore_ascii_case(name))?;
+        let m = self.world_matrices()[i];
+        let origin = [m[12], m[13], m[14]];
+        // Into the frame's axes from model space: (p - origin) by the
+        // transposed rotation (the frames are rigid).
+        let local = |p: &[f32; 3]| {
+            let d = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
+            [0, 1, 2].map(|k| d[0] * m[k * 4] + d[1] * m[k * 4 + 1] + d[2] * m[k * 4 + 2])
+        };
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for lod in &self.lods {
+            let points: Vec<[f32; 3]> = lod
+                .surfaces
+                .iter()
+                .flat_map(|s| s.positions.iter().enumerate().filter(|(v, _)| s.frame_of(*v) == i).map(|(_, p)| *p))
+                .collect();
+            if points.is_empty() {
+                continue;
+            }
+            let mut c = [0.0f32; 3];
+            for p in &points {
+                for k in 0..3 {
+                    c[k] += p[k] / points.len() as f32;
+                }
+            }
+            let dist = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>();
+            let model_space = dist(c, origin) <= dist(c, [0.0; 3]);
+            for p in &points {
+                let q = if model_space { local(p) } else { *p };
+                for k in 0..3 {
+                    lo[k] = lo[k].min(q[k]);
+                    hi[k] = hi[k].max(q[k]);
+                }
+            }
+        }
+        (lo[0] <= hi[0]).then(|| [0, 1, 2].map(|k| (hi[k] - lo[k]) * 0.5))
+    }
+
     fn resolve(&self, i: usize, out: &mut [Option<[f32; 16]>], depth: usize) -> [f32; 16] {
         if let Some(m) = out[i] {
             return m;

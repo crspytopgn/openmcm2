@@ -17,6 +17,23 @@ pub fn set_hull(hull: mm2_physics::bike::Hull) {
     let _ = HULL.set(std::sync::Arc::new(hull));
 }
 
+/// The player's bike's tyre radii, front and rear, from its model once
+/// `RES/BIKE.RES` is read (the game measures each bike's own).
+static TYRES: std::sync::RwLock<Option<[f32; 2]>> = std::sync::RwLock::new(None);
+
+pub fn set_tyres(radii: Option<[f32; 2]>) {
+    if std::env::var_os("MM2_PROBE").is_some() {
+        eprintln!("tyres {radii:?}");
+    }
+    if let Ok(mut t) = TYRES.write() {
+        *t = radii;
+    }
+}
+
+fn tyres() -> Option<[f32; 2]> {
+    TYRES.read().ok().and_then(|t| *t)
+}
+
 /// The player's bike's cross-up motion, frame by frame, once
 /// `RES/BIKE.RES` is read.
 static CROSS_UP: std::sync::OnceLock<std::sync::Arc<Vec<glam::Quat>>> = std::sync::OnceLock::new();
@@ -1136,6 +1153,9 @@ impl Computer {
             [0.0; 2],
         );
         bike.hull = HULL.get().cloned();
+        if let Some(radii) = tyres() {
+            bike.tyre_radii = radii;
+        }
         bike.reset_to = reset_to;
         // The game's crash clock, run on the thrown rider's touches.
         bike.crash_time = mm2_physics::bike::GAME_CRASH_TIME;
@@ -1386,6 +1406,9 @@ impl Racer {
                 bike.racing = false;
                 bike.hull = HULL.get().cloned();
                 bike.cross_up = CROSS_UP.get().cloned();
+                if let Some(radii) = tyres() {
+                    bike.tyre_radii = radii;
+                }
                 // Settled on the ground as the original places it.
                 bike.original = original_physics();
                 bike.settle(ground);
