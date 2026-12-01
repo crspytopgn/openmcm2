@@ -290,16 +290,19 @@ fn main() -> Result<(), BoxError> {
             std::thread::sleep(std::time::Duration::from_secs(3600));
         }
     }
-    // The bikes' and riders' paints sharpened once by an AI upscaler,
-    // with no window (`--ai-bikes-make <GAME> <upscaler> <models> <out>`;
-    // the launcher's switch).
+    // The bikes' and riders' paints, or the trackside signs, sharpened
+    // once by an AI upscaler, with no window (`--ai-bikes-make <GAME>
+    // <upscaler> <models> <out>`, or `--ai-signs-make`; the launcher's
+    // switches).
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(i) = args.iter().position(|a| a == "--ai-bikes-make") {
-        let [Some(game), Some(exe), Some(models), Some(out)] = [1, 2, 3, 4].map(|k| args.get(i + k).map(PathBuf::from)) else {
-            return Err("usage: --ai-bikes-make <GAME folder> <upscaler> <models folder> <out folder>".into());
-        };
-        freepack::set_game(&game);
-        return ai_bikes::make(&game, &exe, &models, &out).map_err(Into::into);
+    for (make, set) in [("--ai-bikes-make", ai_bikes::Set::Bikes), ("--ai-signs-make", ai_bikes::Set::Signs)] {
+        if let Some(i) = args.iter().position(|a| a == make) {
+            let [Some(game), Some(exe), Some(models), Some(out)] = [1, 2, 3, 4].map(|k| args.get(i + k).map(PathBuf::from)) else {
+                return Err(format!("usage: {make} <GAME folder> <upscaler> <models folder> <out folder>").into());
+            };
+            freepack::set_game(&game);
+            return ai_bikes::make(set, &game, &exe, &models, &out).map_err(Into::into);
+        }
     }
     // A Course Builder track made for the original game, with no window
     // (`--export-original <track.course or .env> <out.env>`; the launcher's
@@ -353,10 +356,14 @@ fn main() -> Result<(), BoxError> {
         graphics::enable_list(list)?;
         eprintln!("enhanced graphics: {:?} (F3 switches to the original look)", graphics::enhanced().unwrap());
     }
-    // The bikes' and riders' paints sharpened by AI on this computer
-    // (`--ai-bikes DIR`, made by `--ai-bikes-make`).
+    // The bikes' and riders' paints, and the trackside signs, sharpened by
+    // AI on this computer (`--ai-bikes DIR` and `--ai-signs DIR`, made by
+    // `--ai-bikes-make` and `--ai-signs-make`).
     if let Some(dir) = flag("--ai-bikes") {
-        ai_bikes::set(Path::new(dir));
+        ai_bikes::set(ai_bikes::Set::Bikes, Path::new(dir));
+    }
+    if let Some(dir) = flag("--ai-signs") {
+        ai_bikes::set(ai_bikes::Set::Signs, Path::new(dir));
     }
     if let Some(dir) = flag("--hires") {
         let pack = HiRes::open(Path::new(dir)).map_err(|e| format!("{dir}: {e}"))?;

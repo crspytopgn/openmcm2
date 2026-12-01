@@ -126,6 +126,12 @@ pub fn ai_bikes_dir() -> PathBuf {
     user_dir().join("ai-bikes").join("2x")
 }
 
+/// Where the trackside signs (stadium walls, sponsor boards, signs and
+/// banners) sharpened on this computer are kept, at twice the game's size.
+pub fn ai_signs_dir() -> PathBuf {
+    user_dir().join("ai-signs").join("2x")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
     Low,
@@ -395,6 +401,9 @@ pub struct Settings {
     /// The bikes' and riders' paints sharpened by an AI upscaler on this
     /// computer (with Enhanced): made once into [`ai_bikes_dir`].
     pub ai_bikes: bool,
+    /// The trackside signs sharpened the same way, on a switch of their
+    /// own: made once into [`ai_signs_dir`].
+    pub ai_signs: bool,
     pub enhanced: bool,
     /// `auto_quality`: the game picks Low, Medium or High each time it
     /// starts, for the graphics card and the screen (`quality=auto`), in
@@ -893,6 +902,7 @@ impl Default for Settings {
             hires: None,
             use_hires: true,
             ai_bikes: false,
+            ai_signs: false,
             enhanced: false,
             auto: true,
             quality: Quality::High,
@@ -1021,6 +1031,7 @@ impl Settings {
                 "hires" if !v.is_empty() => s.hires = Some(v.into()),
                 "use_hires" => s.use_hires = yes(v),
                 "ai_bikes" => s.ai_bikes = yes(v),
+                "ai_signs" => s.ai_signs = yes(v),
                 "enhanced" => s.enhanced = yes(v),
                 "auto_quality" => s.auto = yes(v),
                 "quality" => {
@@ -1178,6 +1189,7 @@ impl Settings {
             }
         );
         t += &format!("ai_bikes={}\n", b(self.ai_bikes));
+        t += &format!("ai_signs={}\n", b(self.ai_signs));
         t += &self.more.text();
         t += &format!("look={}\n", self.look);
         for (u, on) in UPGRADES.iter().zip(&self.upgrades) {
@@ -1252,6 +1264,10 @@ impl Settings {
         if self.enhanced && self.ai_bikes && ai_bikes_dir().join("made.txt").is_file() {
             a.push("--ai-bikes".into());
             a.push(ai_bikes_dir().display().to_string());
+        }
+        if self.enhanced && self.ai_signs && ai_signs_dir().join("made.txt").is_file() {
+            a.push("--ai-signs".into());
+            a.push(ai_signs_dir().display().to_string());
         }
         if let (true, Some(h)) = (self.use_hires && !self.free_graphics, &self.hires) {
             a.push("--hires".into());
