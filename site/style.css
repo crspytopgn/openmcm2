@@ -317,3 +317,6 @@ h3.small { font-size: 18px; margin: 0 0 10px; }
 .sec-head a { font-weight: 700; white-space: nowrap; }
 .home .thumbs.strip8 { grid-template-columns: repeat(4, 1fr); }
 @media (max-width: 760px) { .home .thumbs.strip8 { grid-template-columns: 1fr 1fr; } }
+.btn.dl, .big-hero .btn.dl { border: 2px solid var(--accent); color: var(--accent); }
+.btn.dl:hover { background: rgba(163,194,74,.12); }
+.big-hero .btn.dl { text-transform: uppercase; letter-spacing: .04em; }
