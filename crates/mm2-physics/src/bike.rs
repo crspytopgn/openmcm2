@@ -312,6 +312,25 @@ impl Hull {
         if own.is_empty() { &self.body } else { own }
     }
 
+    /// The same shell's point tree, in the order the game sweeps it: the
+    /// shells are the game's one `BikeAndRider.col` and `Bike.col` for
+    /// every bike. `None` while `body` stands in.
+    pub fn body_tree(&self, crashed: bool) -> Option<&'static crate::sweep::PointTree> {
+        use crate::sweep::PointTree;
+        use std::sync::OnceLock;
+        static RIDING: OnceLock<PointTree> = OnceLock::new();
+        static CRASHED: OnceLock<PointTree> = OnceLock::new();
+        let own = if crashed { &self.crashed } else { &self.riding };
+        if own.is_empty() {
+            return None;
+        }
+        Some(if crashed {
+            CRASHED.get_or_init(|| PointTree::from_rows(&crate::shared_hull::CRASHED_TREE))
+        } else {
+            RIDING.get_or_init(|| PointTree::from_rows(&crate::shared_hull::RIDING_TREE))
+        })
+    }
+
     /// The hull every bike of the original rides with (`honda.col`, which
     /// the Yamaha, Kazuyuki and KTM share byte for byte), for a bike
     /// without a `.col` of its own: the Free Pack's bikes collide as the
@@ -586,6 +605,9 @@ pub struct Bike {
     /// The place and velocity before the last step, to draw (and to
     /// follow with the camera) in between steps.
     previous: Option<(Vec3, Mat3, Vec3)>,
+    /// The pose node's turn the collision hull stood in at the last
+    /// object sweep (the hull's transform is the "Bike" frame's).
+    hull_turn: Quat,
     /// Body to world: columns right, up and forward.
     orientation: Mat3,
     /// Spin, rad/s, in body axes.
@@ -787,6 +809,7 @@ impl Bike {
             velocity: Vec3::ZERO,
             last_velocity: Vec3::ZERO,
             previous: None,
+            hull_turn: Quat::IDENTITY,
             orientation: Mat3::IDENTITY,
             spin: Vec3::ZERO,
             heading: 0.0,
@@ -946,6 +969,7 @@ impl Bike {
             t.felt = t.squeeze;
         }
         self.previous = None;
+        self.hull_turn = Quat::IDENTITY;
         self.update_angles();
         self.o.ready = false;
     }
@@ -2384,26 +2408,27 @@ impl Bike {
         let (Some(hull), Some((was_at, was_turned, _))) = (self.hull.clone(), self.previous) else {
             return;
         };
-        let place = |at: Vec3, turned: Mat3, p: Vec3| at + turned * (p - COM);
+        // The hull hangs on the pose node (BikeAndRider's transform is
+        // the "Bike" frame's world matrix): while the cross-up or a trick
+        // turns that frame, the rider's knees and pegs turn with it about
+        // the model's origin, away from where the model points.
+        let was_turn = self.hull_turn;
+        let now_turn = self.body_turn().unwrap_or(Quat::IDENTITY);
+        self.hull_turn = now_turn;
+        let hull_place = |at: Vec3, turned: Mat3, turn: Quat, p: Vec3| at + turned * (turn * p - COM);
         let mut out = Vec3::ZERO;
         // One sphere for the whole swept hull first: each point runs
         // from where the bike was to where it is, no further from the
         // middle of the two places than its distance from the centre of
         // mass plus half the move, so when no solid touches that sphere
-        // no point can cross one, and the 170 probes below are all
-        // wasted. The contact re-check below is skipped with them: its
-        // only lasting output is which tyres stand on an object, and
-        // with no solid near, none can.
+        // no point can cross one, and the 130 probes below are all
+        // wasted.
         let body = hull.body_points(self.crash.is_some());
         let mut extent_sq = 0.0f32;
         for &p in body {
-            extent_sq = extent_sq.max((p - COM).length_squared());
-        }
-        for i in 0..2 {
-            let off = axle(i, self.tyres[i].squeeze);
-            for &p in &hull.wheels[i] {
-                extent_sq = extent_sq.max((p + off - COM).length_squared());
-            }
+            extent_sq = extent_sq
+                .max((was_turn * p - COM).length_squared())
+                .max((now_turn * p - COM).length_squared());
         }
         let centre = (was_at + self.position) * 0.5;
         let radius = extent_sq.sqrt() + was_at.distance(self.position) * 0.5 + 0.1;
@@ -2420,36 +2445,31 @@ impl Bike {
         }
         let mut hits: Vec<ObjectHit> = Vec::new();
         let mut all = (Vec3::ZERO, 0u32);
-        // A wheel the probe has put on an object rides it on its tyre.
-        // The probe is taken again where the step has moved the bike to
-        // (0x519c30 runs ahead of the 0x52fc60 sweep): a tyre that has
-        // just reached a steep face, like the railway's bank, rides onto
-        // it instead of its rim points striking the face side-on and
-        // rolling the bike over.
-        let on_object = if self.crash.is_none() {
-            let kept = self.tyres;
-            for i in 0..2 {
-                self.contact(ground, i);
+        // Only the hull sweeps (0x52fc60 on BikeAndRider, Bike once
+        // crashed): the tyres meet objects through their spokes in the
+        // suspension probe, which presses them on like ground. With the
+        // objects' trees to hand it is the game's own walk of the two
+        // trees, each push moving the points tested after it.
+        let now_pose = (self.orientation * Mat3::from_quat(now_turn), self.position - self.orientation * COM);
+        let was_pose = (was_turned * Mat3::from_quat(was_turn), was_at - was_turned * COM);
+        let swept = hull
+            .body_tree(self.crash.is_some())
+            .and_then(|tree| ground.sweep(tree, now_pose, was_pose, centre, radius));
+        let exact = swept.is_some();
+        if let Some(list) = swept {
+            for h in list {
+                if std::env::var_os("MM2_CRASHDBG").is_some() {
+                    eprintln!("swept object {} push {:?} contact {:?} normals {:?}", h.object, h.push, h.contact, h.normals);
+                }
+                out += h.push;
+                all.0 += h.contact;
+                all.1 += 1;
+                hits.push(ObjectHit { object: h.object, parts: [(h.contact, 1), (Vec3::ZERO, 0), (Vec3::ZERO, 0)], normals: h.normals, moving: h.velocity });
             }
-            let on = self.tyres.map(|t| t.on_object);
-            self.tyres = kept;
-            on
         } else {
-            self.tyres.map(|t| t.on_object)
-        };
-        let none = Vec::new();
-        let wheels = [0, 1].map(|i| {
-            let t = &self.tyres[i];
-            (
-                axle(i, t.squeeze),
-                if on_object[i] { &none } else { &hull.wheels[i] },
-            )
-        });
-        let wheels = wheels.map(|(o, w)| (o, &w[..]));
-        for (part, (offset, points)) in [(Vec3::ZERO, body)].into_iter().chain(wheels).enumerate() {
-            for &p in points {
-                let from = place(was_at, was_turned, p + offset);
-                let to = place(self.position, self.orientation, p + offset);
+            let part = 0;
+            for &p in body {
+                let (from, to) = (hull_place(was_at, was_turned, was_turn, p), hull_place(self.position, self.orientation, now_turn, p));
                 for _ in 0..4 {
                     let Some(c) = ground.crossing(from, to + out) else {
                         break;
@@ -2518,7 +2538,7 @@ impl Bike {
                 self.spin += twist * j;
             }
         }
-        self.position += out + out.normalize_or_zero() * PUSH_MARGIN;
+        self.position += if exact { out } else { out + out.normalize_or_zero() * PUSH_MARGIN };
     }
 
     /// Within 105 ft of the world's edge (0x48edd0), the bike is flung
@@ -2854,8 +2874,8 @@ mod tests {
     }
 
     #[test]
-    fn hit_objects_sweeps_170_points_a_tick() {
-        // 130 riding points plus 20 a wheel: the sweep as it stands.
+    fn hit_objects_sweeps_130_points_a_tick() {
+        // The 130 riding points: the sweep as it stands.
         let mut bike = Bike::new(&Flat, Vec3::ZERO, Vec3::Z);
         bike.hull = Some(std::sync::Arc::new(Hull::shared()));
         bike.previous = Some((bike.position, bike.orientation, bike.velocity));
@@ -2866,8 +2886,8 @@ mod tests {
         bike.hit_objects(&ground, 220.0, 0.3);
         let swept = ground.crossings.get();
         eprintln!("hit_objects crossing probes with solids near: {swept}");
-        // Two tyre probes from the contact re-check, then one per point.
-        assert_eq!(swept, 172, "crossing probes");
+        // One per riding point: the tyres meet objects in their probe.
+        assert_eq!(swept, 130, "crossing probes");
         assert!(bike.hit.is_none());
         let ground = CountingGround {
             crossings: std::cell::Cell::new(0),

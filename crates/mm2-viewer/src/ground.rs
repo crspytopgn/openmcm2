@@ -59,6 +59,17 @@ impl Ground for TrackGround<'_> {
         self.world.crossing(from, to)
     }
 
+    fn sweep(
+        &self,
+        points: &mm2_physics::sweep::PointTree,
+        now: mm2_physics::sweep::Pose,
+        was: mm2_physics::sweep::Pose,
+        centre: Vec3,
+        reach: f32,
+    ) -> Option<Vec<mm2_physics::collision::Swept>> {
+        Some(self.world.sweep(points, now, was, centre, reach))
+    }
+
     fn friction(&self, at: Vec3) -> f32 {
         self.zone(at).friction
     }

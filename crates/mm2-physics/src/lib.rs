@@ -18,6 +18,7 @@ pub mod procedural;
 pub mod race;
 pub mod spec;
 pub mod stunt;
+pub mod sweep;
 mod thrust;
 pub mod tune;
 pub mod wreck;
@@ -58,6 +59,21 @@ pub trait Ground {
     /// are out on open track with nothing near them.
     fn solids_near(&self, _centre: Vec3, _radius: f32) -> bool {
         true
+    }
+
+    /// The game's sweep of a hull's point tree against every object near
+    /// (0x436720): `None` from a ground without the objects' trees, and
+    /// the bike then sweeps its points one by one through
+    /// [`Ground::crossing`].
+    fn sweep(
+        &self,
+        _points: &sweep::PointTree,
+        _now: sweep::Pose,
+        _was: sweep::Pose,
+        _centre: Vec3,
+        _reach: f32,
+    ) -> Option<Vec<collision::Swept>> {
+        None
     }
 
     /// The tyres' braking, side and cornering grip on the surface at a
