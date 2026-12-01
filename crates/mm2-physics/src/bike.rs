@@ -708,6 +708,11 @@ pub struct Bike {
     /// The confirmed place on the course and the way along it there, set
     /// by the race; a crash puts the rider back just behind it.
     pub reset_to: Option<(Vec3, Vec3)>,
+    /// Where the centre of mass was after the last step that ended with
+    /// the rider still up. The race finds the place a crash puts the
+    /// rider back to from it, so it is the same at any frame rate (a
+    /// frame can hold several steps, the crash starting in any of them).
+    pub upright_at: Vec3,
     /// In a Baja or Enduro (events 1 and 5), the next gate: a crash gets
     /// the rider up where the wreck lies, facing it (KrustyBike's
     /// placement, 0x4920a0: the gate list's lapGate + 9).
@@ -848,6 +853,7 @@ impl Bike {
             tune: crate::Tune::ORIGINAL,
             on_course: true,
             reset_to: None,
+            upright_at: Vec3::ZERO,
             crash_time: CRASH_TIME,
             touch_clock: false,
             touched: false,
@@ -951,6 +957,7 @@ impl Bike {
         if self.original {
             self.settle_original(ground);
         }
+        self.upright_at = self.position;
     }
 
     /// Puts the bike into a state read from the running game (a memory
@@ -1178,17 +1185,20 @@ impl Bike {
             self.pending = 0.0;
             self.h = if dt == 0.0 { STEP } else { t };
             self.tick(ground, controls);
+            self.mark_upright();
             return;
         }
         self.pending = t - n as f32 * STEP;
         for _ in 0..n.min(MAX_STEPS) {
             self.h = STEP;
             self.tick(ground, controls);
+            self.mark_upright();
         }
         if !self.fixed_step && self.pending > 1e-4 {
             self.h = self.pending;
             self.pending = 0.0;
             self.tick(ground, controls);
+            self.mark_upright();
         }
     }
 
@@ -1251,6 +1261,14 @@ impl Bike {
     }
 
     /// One step of `self.h`.
+    /// Notes the centre of mass as [`Self::upright_at`] after a step that
+    /// ended with no crash.
+    pub(crate) fn mark_upright(&mut self) {
+        if self.crash.is_none() {
+            self.upright_at = self.position;
+        }
+    }
+
     fn tick(&mut self, ground: &dyn Ground, c: Controls) {
         self.previous = Some((self.position, self.orientation, self.velocity));
         let h = self.h;
@@ -2530,6 +2548,9 @@ impl Bike {
             let w = self.orientation * self.spin;
             // Against a moving vehicle it is the speed into it that bounces.
             let into = normal.dot(self.velocity + w.cross(r) - h.moving);
+            if std::env::var_os("MM2_CRASHDBG").is_some() {
+                eprintln!("impulse obj {} normal {:?} r {:?} into {:.4} invI {:?} v {:?} spin {:?} bounce {}", h.object, normal, r, into, 1.0 / inertia, self.velocity, self.spin, bounce);
+            }
             if into < 0.0 {
                 let twist = self.orientation.transpose() * r.cross(normal) / inertia;
                 let turn = (self.orientation * twist).cross(r).dot(normal);

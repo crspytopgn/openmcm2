@@ -2801,8 +2801,17 @@ impl Race {
                     // original, whose gate courses have no width, a crash
                     // gets the rider up where the wreck lies, not back on
                     // the free tracks' course line.
-                    if !crashed && self.gates.is_empty() && (self.wreck_reset || i != self.player) {
-                        if let Some(place) = course.place(r.bike.position(), r.target) {
+                    // From where the rider last was up after a whole step
+                    // (the player's bike notes it each step), so a crash
+                    // part way through a frame of several steps comes back
+                    // to the same place at any frame rate.
+                    let upright = match &r.bike {
+                        Bike::Player(b) => Some(b.upright_at),
+                        _ => (!crashed).then(|| r.bike.position()),
+                    };
+                    let upright = upright.filter(|_| self.gates.is_empty() && (self.wreck_reset || i != self.player));
+                    if let Some(at) = upright {
+                        if let Some(place) = course.place(at, r.target) {
                             if let Bike::Player(b) = &mut r.bike {
                                 b.reset_to = Some(place);
                             }
