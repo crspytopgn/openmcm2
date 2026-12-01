@@ -190,7 +190,7 @@
     <div class="tile" title="New best laps set in the last 7 days"><b id="t-laps">–</b><span>best laps this week</span></div>
     <div class="tile" title="Players who share their playtime (it's anonymous)"><b id="t-players">–</b><span>players</span></div>
     <div class="tile" title="Hours ridden by players who share their playtime"><b id="t-hours">–</b><span>hours ridden</span></div>
-    <div class="tile" title="Races finished by players who share their playtime"><b id="t-races">–</b><span>races</span></div>
+    <div class="tile" title="Races started by players who share their playtime"><b id="t-races">–</b><span>races</span></div>
   </div>
 </section>
 <section>
@@ -317,7 +317,7 @@ fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
   function num(n) { return Number(n).toLocaleString('en'); }
   fetch(SERVER + '/community').then(function (r) { return r.json(); }).then(function (c) {
     var riding = c.riding.rooms + c.riding.racers;
-    ['riding', 'players', 'hours', 'races'].forEach(function (k) {
+    ['riding', 'players', 'hours'].forEach(function (k) {
       var v = num(k === 'riding' ? riding : c[k]);
       el('s-' + k).textContent = v; el('t-' + k).textContent = v;
     });
@@ -340,6 +340,12 @@ fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
   }).catch(function () {
     ['recent', 'kings', 'closest', 'busiest'].forEach(function (id) { el(id).innerHTML = '<li class="empty">The leaderboard server can\'t be reached just now.</li>'; });
   });
+  // Races started. (The community numbers' "races" is seconds spent
+  // racing, not a count.)
+  fetch(SERVER + '/playtime').then(function (r) { return r.text(); }).then(function (t) {
+    var m = /^count\t(\d+)$/m.exec(t);
+    if (m) { el('s-races').textContent = num(m[1]); el('t-races').textContent = num(m[1]); }
+  }).catch(function () {});
   fetch(SERVER + '/shared?sort=top').then(function (r) { return r.text(); }).then(function (t) {
     var rows = t.split('\n').filter(Boolean).slice(0, 8).map(function (l) { return l.split('\t'); });
     fill('shared', rows, function (f) {
