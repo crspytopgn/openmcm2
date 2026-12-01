@@ -377,7 +377,7 @@ export async function mount(app, panel) {
     box.replaceChildren();
     const list = sets();
     if (!list.length) {
-      box.append(el("p", { className: "hint", textContent: "Pick your game or the Free Pack first (at the top of the page)." }));
+      box.append(el("p", { className: "hint", textContent: "Pick your files above first." }));
       return;
     }
     targetSel.replaceChildren(...list.map(([v, t]) => option(v, t)));

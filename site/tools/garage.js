@@ -27,7 +27,7 @@ export async function mount(app, panel) {
     const game = lib.has("game") ? await gameRoster(lib) : null;
     const pack = lib.has("pack") ? packRoster(lib) : null;
     if (!game && !pack) {
-      box.append(el("p", { className: "hint", textContent: "Pick your game or the Free Pack first (at the top of the page)." }));
+      box.append(el("p", { className: "hint", textContent: "Pick your files above first." }));
       return;
     }
     const sets = [game && ["game", "The game's"], pack?.bikes.length && ["pack", "Free Pack"]].filter(Boolean);

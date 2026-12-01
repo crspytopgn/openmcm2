@@ -46,7 +46,7 @@
     <div class="look-label right"><b>Enhanced*</b><span>Soft shadows, richer ground, sharper bikes and riders. Press F3 to switch.</span></div>
     <div class="handle" aria-hidden="true"></div>
     <input type="range" min="0" max="100" value="50" aria-label="Compare the original and Enhanced looks">
-    <p class="look-hint" aria-hidden="true">Slide across to compare</p>
+    <p class="look-hint" aria-hidden="true">Click and drag to compare</p>
   </div>
   <p class="look-note">* Bikes and riders shown with <b>AI sharpen (2x)</b>, a built-in option in the launcher under Enhanced. It runs once on your own computer.</p>
 </section>
@@ -222,15 +222,23 @@ fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
 </script>
 <script>
 (function () {
-  // The look band: the split follows the pointer (or a drag on touch),
+  // The look band: click and drag to move the split,
   // and sweeps once when it first comes into view so people see it move.
   var c = document.getElementById('lookcmp');
   if (!c) return;
   var r = c.querySelector('input'), touched = false;
   function set(p) { p = Math.max(0, Math.min(100, p)); c.style.setProperty('--pos', p + '%'); r.value = p; }
   function at(e) { var b = c.getBoundingClientRect(); return (e.clientX - b.left) / b.width * 100; }
-  c.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse' || e.buttons) { touched = true; c.classList.add('used'); set(at(e)); } });
-  c.addEventListener('pointerdown', function (e) { touched = true; c.classList.add('used'); set(at(e)); });
+  // Click (or touch) and drag to move the split.
+  var dragging = false;
+  c.addEventListener('pointerdown', function (e) {
+    dragging = true; touched = true; c.classList.add('used', 'dragging');
+    c.setPointerCapture(e.pointerId); set(at(e));
+  });
+  c.addEventListener('pointermove', function (e) { if (dragging) set(at(e)); });
+  function stop() { dragging = false; c.classList.remove('dragging'); }
+  c.addEventListener('pointerup', stop);
+  c.addEventListener('pointercancel', stop);
   r.addEventListener('input', function () { touched = true; c.classList.add('used'); set(+r.value); });
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
   var io = new IntersectionObserver(function (es) {
