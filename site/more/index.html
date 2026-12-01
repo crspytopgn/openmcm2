@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenMCM2 details</title>
+<meta name="description" content="Setup, browser notes, building from source and where OpenMCM2 stands.">
+<meta name="theme-color" content="#121110">
+<link rel="icon" href="../img/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<div class="top-wrap"><nav class="top">
+  <a class="brand" href="../"><img src="../img/logo.svg" alt="OpenMCM2" width="191" height="30"></a>
+  <div class="links">
+    <a href="#install">Setup</a>
+    <a href="#features">Features</a>
+    <a href="#status">Status</a>
+    <a href="#code">Code</a>
+    <a href="../">Home</a>
+  </div>
+</nav></div>
+
+<main>
+<section id="install" class="play">
+  <h2>Setup</h2>
+  <ol class="steps">
+    <li><b>1</b><div><h3>Download</h3><p>Get OpenMCM2 for Mac, Windows or Linux from the <a href="https://github.com/crspytopgn/openmcm2/releases">releases page</a> and open it. On a Steam Deck, take the AppImage and see the <a href="https://github.com/crspytopgn/openmcm2/blob/main/docs/steam-deck.md">Steam Deck guide</a>.</p></div></li>
+    <li><b>2</b><div><h3>Add your game</h3><p>Choose your Motocross Madness&nbsp;2 CD image (<code>.iso</code>, <code>.bin</code>/<code>.cue</code>, <code>.img</code>, <code>.mdf</code>/<code>.mds</code>, <code>.nrg</code>), the CD itself, an installed folder, or a <code>.zip</code> of any of these.</p></div></li>
+    <li><b>3</b><div><h3>Pick and play</h3><p>Choose the original or enhanced look, full screen or a window, then press Play.</p></div></li>
+  </ol>
+  <h3 id="browser">Or play in your browser</h3>
+  <p class="sub"><a href="../play/">Open the browser version</a> in a recent Chrome or Edge, or Safari&nbsp;26 (it needs WebGPU). No copy of the game? Pick <b>Free graphics</b> and it plays with the Free Pack, downloaded once into that browser. Or pick your installed game folder, your CD, a CD image, or a <code>.zip</code> of any of these. Your files are read on your own device and never uploaded, and the page holds no game data. It remembers your game in that browser for next time, and once played it starts without the internet too.</p>
+  <p class="sub">On a phone or tablet you get touch controls: a thumb stick to steer and lean, gas and brake, stunts and the camera. Add the page to your Home Screen to play full screen. On iPhone and iPad the Home Screen copy keeps its own storage, so you pick your game files or download the Free Pack once more there. If something goes wrong, the page has a button that copies a bug report for you to paste into <a href="https://github.com/crspytopgn/openmcm2/issues">an issue</a>.</p>
+  <h3 id="tools">Tools</h3>
+  <p class="sub">The <a href="../tools/">Tools page</a> looks inside the game in any browser: browse every file with previews (and save models as .glb, pictures as .png, sounds as .wav), turn the bikes and riders with all their animations, fly round any track, and paint your own bike or rider skin in 3D. It reads your game, its CD image or the Free Pack right there, and nothing is uploaded.</p>
+  <p class="sub">The launcher copies the game from your own copy and keeps your settings. It never downloads the game. If you like, it can fetch player-made tracks from <a href="https://mdxracing.com">MDX Racing</a>, one at a time when you ask. To build from source you need <a href="https://rustup.rs">Rust</a>:</p>
+<pre><code>git clone https://github.com/crspytopgn/openmcm2
+cd openmcm2
+cargo build --release -p mm2-viewer -p mm2-launcher
+./target/release/mm2-launcher</code></pre>
+  <p class="note">On Linux, install <code>libasound2-dev</code>, <code>libudev-dev</code> and <code>pkg-config</code> first. On a Mac, the app isn't notarised yet, so right-click <code>OpenMCM2.app</code> and choose Open the first time. On Windows, if SmartScreen says the app is unrecognised, click More info, then Run anyway. It isn't signed yet. Only download it from the releases page.</p>
+</section>
+
+
+<section id="features">
+  <h2>Features in more detail</h2>
+  <div class="idea-grid">
+    <article><h3>Free graphics</h3><p>The Free Pack is a full set of new art: bikes and riders, a supercross stadium with lights for night races, 38 tracks across every event, skies, trees, trucks and planes. Everything in it is ours or openly licensed. Own the game? Pick MM2 or free graphics each time you play.</p></article>
+    <article><h3>Course Builder</h3><p>Right on the main menu. Draw a line, drop in jumps, whoops and rhythm sections, paint sand or mud, add bales and tents, then hit Ride it. Surprise me makes a whole track in one click, or start from a copy of any track. Tracks also export to the original MM2.</p></article>
+    <article><h3>Enhanced look</h3><p>Off by default. Soft sun shadows, more detailed ground, photo materials on buildings and vehicles, trees that sway, ruts along the racing line, rounder riders and stadium floodlights. Press F3 to switch while you ride. Every effect can be turned off on its own and the physics are the same.</p></article>
+    <article><h3>Pads and flight sticks</h3><p>Xbox and PlayStation pads and flight sticks work straight away, triggers and throttle levers included. Every button can be rebound in Options &gt; Controls, and the pad drives the menus and the launcher too. Plays nicely on a Steam Deck.</p></article>
+    <article><h3>Drive the scenery</h3><p>Turn it on in Extras, go to Practice or free roam, then press V (or down on the D-pad) next to a vehicle to jump in, or anywhere to grab the nearest plane, helicopter or blimp. The Enduro tracks have the most to try.</p></article>
+    <article><h3>The Tools</h3><p>Browse every file with previews and save models as .glb, pictures as .png and sounds as .wav. Turn the bikes and riders with all their animations, fly round any track and paint your own skins in 3D. Runs in any recent browser, and nothing is uploaded.</p></article>
+    <article><h3>Menus</h3><p>The original menus are drawn from the game's own files, laid out the way the original lays them out. The new look redraws every screen in a workshop style, in the same places doing the same things.</p></article>
+    <article><h3>Online</h3><p>Race friends over the internet with a race code or invite link. Lap records go on the <a href="../live/">Live boards</a>, and the fastest lap on each track comes with its ghost.</p></article>
+  </div>
+</section>
+
+<section id="status" class="status">
+  <h2>Where it stands</h2>
+  <p class="sub">It's playable from start to finish, and we're still fine-tuning how the bikes ride.</p>
+  <ol class="roadmap">
+    <li class="done"><h3>Game data</h3><p>Archives, terrain, scenes, models, animations, textures, collision, menus and the intro movies.</p></li>
+    <li class="done"><h3>Tracks, bikes and riders</h3><p>Every track type, every bike and outfit, plus tricks and taunts.</p></li>
+    <li class="done"><h3>Menus and game modes</h3><p>The original front end, the career, ghosts, replays, Stunt Quarry, Moto-Tag and network races.</p></li>
+    <li class="done"><h3>Sound</h3><p>Engines, crashes, crowd and track sounds, placed in 3D like the original.</p></li>
+    <li class="wip"><h3>Physics</h3><p>The original's own bike model, checked against recordings of the original game. Most runs match, but a few landings and rough patches still feel different.</p></li>
+    <li class="wip"><h3>Enhanced look</h3><p>Optional, and kept close to the original's palette.</p></li>
+    <li class="wip"><h3>In the browser</h3><p>The whole game in a WebGPU browser, from your own game files or with the free graphics. Touch controls on phones, and it adds to your Home Screen. Race friends over the internet with a race code or an invite link.</p></li>
+  </ol>
+</section>
+
+<section id="code" class="yours">
+  <h2>Yours to use</h2>
+  <p>OpenMCM2 is licensed MIT or Apache-2.0, so you can fork it, mod it, port it, or take pieces for something else entirely. You don't need to ask. If you build something, we'd love to see it. Issues and pull requests are welcome on <a href="https://github.com/crspytopgn/openmcm2">GitHub</a>.</p>
+  <ul class="crates">
+    <li><code>mm2-formats</code> reads every file format in the game</li>
+    <li><code>mm2-physics</code> holds the bike, tyre, crash and AI models</li>
+    <li><code>mm2-viewer</code> is the game itself: renderer, menus, sound and races</li>
+    <li><code>mm2-launcher</code> handles setup from your own CD or ISO, plus settings</li>
+    <li><code>mm2-tools</code> is a command-line tool to unpack and inspect the game's files</li>
+    <li><code>docs/</code> has notes on how the original's physics and sound work</li>
+  </ul>
+</section>
+
+
+</main>
+
+<footer>
+  <p>OpenMCM2 is an independent fan project. It is not affiliated with, endorsed by or sponsored by Microsoft or Rainbow Studios. Motocross Madness is a trademark of Microsoft Corporation, and the game, its data and artwork are © Microsoft. This project contains no game files. Code licensed MIT or Apache-2.0 (the Indeo decoder LGPL-2.1).</p>
+</footer>
+</body>
+</html>

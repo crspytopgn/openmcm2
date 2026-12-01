@@ -21,17 +21,12 @@
 <div class="top-wrap"><nav class="top">
   <a class="brand" href="#"><img src="img/logo.svg" alt="OpenMCM2" width="191" height="30"></a>
   <div class="links">
-    <a href="#new">New</a>
-    <a href="#video">Video</a>
-    <a href="#tour">Tour</a>
-    <a href="#ideas">Ideas</a>
     <a href="#play">Play</a>
-    <a href="play/">Browser</a>
+    <a href="#features">Features</a>
+    <a href="#gallery">Gallery</a>
+    <a href="tools/">Tools</a>
     <a href="live/">Live</a>
     <a href="#community">Community</a>
-    <a href="tools/">Tools</a>
-    <a href="#drive">Drive</a>
-    <a href="#support">Support</a>
     <a href="https://github.com/crspytopgn/openmcm2">GitHub</a>
   </div>
 </nav></div>
@@ -40,13 +35,11 @@
   <div class="hero-text">
     <img class="hero-logo" src="img/logo-worn.png" alt="" width="720" height="427">
     <p class="eyebrow">Version <span class="ver">0.4.0</span> · free and open source</p>
-    <h1>An open&#8209;source engine for Motocross Madness&nbsp;2</h1>
-    <p class="lede">OpenMCM2 is a fan project that has rewritten the 2000 Rainbow Studios game from the ground up in Rust. It isn't an emulator or a wrapper around the old exe. The whole engine is new code, and it all runs natively on Mac, Windows and Linux. It reads the tracks, bikes and menus from your own copy of the game, or you can play with our own free graphics and tracks, no copy needed. No copy at all? Start with Microsoft's free 2000 demo. Build your own tracks in the Course Builder, and play it all in your web browser, on your phone too.</p>
+    <h1>Motocross Madness&nbsp;2, back on track</h1>
+    <p class="lede">A free, open-source engine for the 2000 classic. Play on Mac, Windows, Linux, or right in your browser.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/crspytopgn/openmcm2/releases/latest">Download <span class="ver">0.4.0</span></a>
-      <a class="btn" href="play/">Play in your browser</a>
-      <a class="btn" href="tools/">Open the Tools</a>
-      <a class="btn" href="https://github.com/crspytopgn/openmcm2">Browse the code</a>
+      <a class="btn primary" href="play/">Play in your browser</a>
+      <a class="btn" href="https://github.com/crspytopgn/openmcm2/releases/latest">Download <span class="ver">0.4.0</span></a>
       <a class="btn heart" href="#support"><span aria-hidden="true">♥</span> Support it</a>
     </div>
   </div>
@@ -55,159 +48,46 @@
 
 <main>
 
-<section id="new08" class="new">
-  <h2>New in 0.8: The Big Physics Update</h2>
-  <p class="sub">It rides like MM2 again. Grip, suspension, jumps, landings and crashes now feel just like the original, at any frame rate.</p>
-  <div class="idea-grid">
-    <article><h3>Rides like MM2</h3><p>Jumps, landings and handling just like the original, whether you run at 30 fps or uncapped.</p></article>
-    <article><h3>Crashes you remember</h3><p>Riders tumble like the original, and the cameras and computer riders are back the way they were.</p></article>
-    <article><h3>Faster everywhere</h3><p>Smoother on every PC, and in the browser on laptops and Macs.</p></article>
-    <article><h3>Build for the real MM2</h3><p>Course Builder tracks now export to the original game. Plus new audio for the free bikes.</p></article>
-  </div>
-</section>
-
-<section id="tools-show" class="new">
-  <h2>The Tools: look inside the game</h2>
-  <p class="sub">A free set of tools that runs right in your browser, no download needed. Point it at your copy of MM2 (the folder, the CD or a .zip) or the Free Pack, and dig in. Everything is read on your own computer and nothing is uploaded.</p>
-  <div class="new-grid">
-    <figure><img src="img/tools-garage.jpg" alt="The Yamaha YZ426F and a Fox rider turning in the Bikes and riders tool" loading="lazy"><figcaption><h3>Bikes &amp; riders</h3><p>Every bike and rider in 3D, in any paint and outfit, playing every animation the game has. Save them as .glb with their motions.</p></figcaption></figure>
-    <figure><img src="img/tools-track.jpg" alt="Flying low over a national track in the Tracks tool, trees and hills all round" loading="lazy"><figcaption><h3>Tracks</h3><p>Fly round any track with its ground, scenery, trees and racing line. Add your own, such as MDX Racing's, and save a picture or a map.</p></figcaption></figure>
-    <figure><img src="img/tools-paint.jpg" alt="Painting a bike in 3D in the Skin painter" loading="lazy"><figcaption><h3>Skin painter</h3><p>Paint a bike or a rider right on the 3D model with brushes, fills and stickers. Save it as a .tga for your game, or keep it in the browser version.</p></figcaption></figure>
-    <figure><img src="img/tools-builder.jpg" alt="A national track drawn in the quick Course Builder" loading="lazy"><figcaption><h3>Quick Course Builder</h3><p>Shape a track in seconds, drop in jumps, then ride it straight away or carry on in the full Course Builder. Tracks also save for the original MM2.</p></figcaption></figure>
-  </div>
-  <div class="idea-grid">
-    <article><h3>Files</h3><p>Browse every file in the game with previews of models, pictures, skies and sounds. Archives open like folders, and you can save models as .glb, pictures as .png and sounds as .wav.</p></article>
-    <article><h3>Your own tracks</h3><p>Add a track as a .zip or .env, such as one from MDX Racing, and look round it in 3D before you ride it.</p></article>
-    <article><h3>Works anywhere</h3><p>Any recent browser, on a PC, a Mac, a Chromebook or a tablet. No WebGPU needed, and the Expand button gives any tool the whole browser tab.</p></article>
-    <article><h3>Same code as the game</h3><p>It reads the files with the game's own Rust readers, built small for the web. It's all open source, like the rest of OpenMCM2.</p></article>
-  </div>
-  <div class="cta"><a class="btn primary" href="tools/">Open the Tools</a></div>
-</section>
-
-<section id="drive" class="new">
-  <h2>Hidden extra: drive the scenery</h2>
-  <p class="sub">Those cars, trucks, trains, planes and helicopters you ride past? You can take them for a spin. Turn on <b>Drive the scenery</b> in Extras, go to Practice or free roam, then press <b>V</b> (or down on the pad's D-pad) next to a vehicle to jump in, or anywhere to grab the nearest plane, helicopter or blimp out of the sky. Each one has its own springs, weight, power and engine sound, and the props and rotors spin. Press V again to hop back on your bike. It works in the download and the browser version.</p>
-  <div class="strip">
-    <figure><img src="img/drive-heli.jpg" alt="Flying the helicopter over the pine forest of Voodoo Basin" loading="lazy"><figcaption>The helicopter over Voodoo Basin</figcaption></figure>
-    <figure><img src="img/drive-plane.jpg" alt="Banking the Super Cub over the palms at Zihuatanejo" loading="lazy"><figcaption>The Super Cub at the airfield</figcaption></figure>
-    <figure><img src="img/drive-train.jpg" alt="Riding the train through Munchberry Farms" loading="lazy"><figcaption>The train at Munchberry Farms</figcaption></figure>
-    <figure><img src="img/drive-car.jpg" alt="Taking the red sports car off-road among the palm trees" loading="lazy"><figcaption>A sports car, off-road</figcaption></figure>
-  </div>
-  <p class="note">The Enduro tracks have the most to try. On the free tracks there's a car park by the start, plus planes, a helicopter, a blimp and a UFO waiting out on open ground.</p>
-</section>
-
-<section id="new" class="new">
-  <h2>New in 0.7</h2>
-  <p class="sub">The biggest update yet: a way to start with no game at all, the browser version on phones, a Tools page for looking inside the game, and free mode that starts and races much more like the original.</p>
-  <div class="new-grid">
-    <figure><img src="img/new-demo.jpg" alt="Racing Voodoo Basin from the free MM2 demo with the original graphics" loading="lazy"><figcaption><h3>Start with the free MM2 demo</h3><p>No copy of the game? Press <b>Play the free MM2 demo</b> and OpenMCM2 fetches Microsoft's free 2000 demo from the Internet Archive. Its two tracks play with the original graphics and menus, and the Free Pack opens up every other event, bike and screen.</p></figcaption></figure>
-    <figure><img src="img/new-free-start.jpg" alt="The 30-second board man holding up his board at the start of a free national track" loading="lazy"><figcaption><h3>Free mode, closer to the original</h3><p>The free tracks now start with the 30-second board man, race under the finish arch and flag girl, and use a race display in the original's style. Ten more free tracks: sandy coast, big autumn hills, dunes, moorland and three new stadiums.</p></figcaption></figure>
-    <figure><img src="img/new-phone.jpg" alt="Riding in the browser on a phone with the thumb stick, gas, brake and stunt buttons" loading="lazy"><figcaption><h3>Play on your phone or tablet</h3><p>Touch controls with a thumb stick to steer and lean, gas and brake you can slide between, and stunt buttons. Add it to your Home Screen to play full screen, and once played it starts without the internet.</p></figcaption></figure>
-    <figure><img src="img/new-tools.jpg" alt="A free bike and rider turning in the Tools page's viewer" loading="lazy"><figcaption><h3>The Tools page</h3><p>Look inside the game in any browser: every file with previews, the bikes and riders with all their animations, fly round any track, and paint your own bike or rider skin in 3D. <a href="tools/">Open the Tools</a>.</p></figcaption></figure>
-    <figure><img src="img/new-rebuilt.jpg" alt="Racing Munchberry Farms, one of the demo's tracks rebuilt on new ground" loading="lazy"><figcaption><h3>The demo's other tracks, rebuilt</h3><p>The MM2 demo lists 27 more tracks it won't let you ride. Turn on <b>Rebuilt demo tracks</b> in Extras and each one is rebuilt on new ground the first time you ride it, with its own route, scenery and pictures.</p></figcaption></figure>
-    <figure><img src="img/new-rebuilt-menu.jpg" alt="Picking Bruised Butte (Rebuilt) in the original Nationals menu" loading="lazy"><figcaption><h3>Right in the original menus</h3><p>The rebuilt tracks sit with the demo's own in each event's list, marked "(Rebuilt)", with their original menu pictures.</p></figcaption></figure>
-  </div>
-  <div class="idea-grid">
-    <article><h3>Photo mode</h3><p>Press F in a race to freeze it, hide the display, fly the camera anywhere and save a picture. In Extras, off by default.</p></article>
-    <article><h3>Race the leaderboard ghosts</h3><p>The fastest online lap on each track comes with its ghost, ready to race from the replays screen. In Extras, off by default.</p></article>
-    <article><h3>Smoother everywhere</h3><p>Every preset holds its frame rate, Ultra runs far better on a 4K TV, and the computer riders stay smooth when frames drop.</p></article>
-    <article><h3>Little touches</h3><p>Wrecks tumble like the original, pads rumble in the browser, the free 125 gets a real idle, and riding off the edge of a free track gets a slide whistle.</p></article>
-  </div>
-  <div class="cta"><a class="btn primary" href="https://github.com/crspytopgn/openmcm2/releases/latest">Download <span class="ver">0.4.0</span></a> <a class="btn" href="play/">Play in your browser</a> <a class="btn" href="tools/">Open the Tools</a></div>
-</section>
-
-<section id="builder" class="video">
-  <h2>Build your own tracks</h2>
-  <p class="sub">The new Course Builder is right there on the main menu. Draw a line, drop in jumps, whoops and rhythm sections, paint the ground with sand or mud, add bales and tents, then hit Ride it and you're racing your own track. Hit Surprise me for a whole track in one click, or start from a copy of any track you already have. It's free, it works with either set of graphics, and it runs in the browser too.</p>
-  <div class="video-frame">
-    <video src="img/course-builder.mp4" poster="img/course-builder-poster.jpg" controls muted playsinline loop preload="none" aria-label="The Course Builder: drawing a track, adding jumps and riding it"></video>
-  </div>
-</section>
-
-<section id="free" class="free">
-  <h2>No copy of MM2? Play with the free graphics</h2>
-  <p class="sub">The Free Pack is a full set of new art made for OpenMCM2: bikes and riders, a supercross stadium with lights for night races, 38 new tracks across every event, skies, trees, trucks and planes. Everything in it is ours or openly licensed, so anyone can download it and ride. Already have the game? Pick MM2 graphics or free graphics each time you play. With no MM2 files at all you still get the whole game: every menu, single races on the free tracks, a Pro Circuit career, and the Course Builder.</p>
-  <div class="strip three-up">
-    <figure><img src="img/free-sx-night.jpg" alt="The free supercross stadium at night under its lights" loading="lazy"><figcaption>Supercross under the lights</figcaption></figure>
-    <figure><img src="img/free-national.jpg" alt="Racing on Copper Ridge, a free national track" loading="lazy"><figcaption>A new national track</figcaption></figure>
-    <figure><img src="img/free-bike.jpg" alt="The free Ridgeback bike and rider kit" loading="lazy"><figcaption>New bikes and rider kit</figcaption></figure>
-  </div>
-  <div class="cta"><a class="btn primary" href="play/">Play free in your browser</a> <a class="btn" href="https://github.com/crspytopgn/openmcm2/releases/latest">Download for Mac, Windows, Linux</a></div>
-</section>
-
-<section class="intro">
-  <div class="three">
-    <article>
-      <h3>Written from scratch</h3>
-      <p>The game's formats, physics, sound and menus were worked out from the original and written again in Rust, then tested ride by ride against it. It's one fan's project, made with the help of an AI coding assistant (<a href="https://claude.com/claude-code">Claude Code</a>). Reviews and contributions are very welcome.</p>
+<section id="play">
+  <h2>Pick how you play</h2>
+  <div class="ways">
+    <article class="tip" tabindex="0" data-tip="Your CD, a CD image (.iso, .bin/.cue, .img, .mdf, .nrg), the installed game folder, or a .zip of any of these. Files are read on your own device and never uploaded.">
+      <img src="img/nat-battle.jpg" alt="" loading="lazy">
+      <h3>Your own MM2</h3><p>Point it at your CD or game folder.</p>
     </article>
-    <article>
-      <h3>Runs natively everywhere</h3>
-      <p>It draws with <a href="https://wgpu.rs">wgpu</a>: Metal on Mac, Vulkan on Linux, DirectX&nbsp;12 or Vulkan on Windows, and WebGPU in a browser. It works at any resolution and frame rate, with no compatibility layers.</p>
+    <article class="tip" tabindex="0" data-tip="Press Play the free MM2 demo and it fetches Microsoft's 2000 demo from the Internet Archive. Its tracks play with the original graphics and menus.">
+      <img src="img/new-demo.jpg" alt="" loading="lazy">
+      <h3>The free MM2 demo</h3><p>No copy? We fetch the demo for you.</p>
     </article>
-    <article>
-      <h3>Your game, shared code</h3>
-      <p>As with <a href="https://openmw.org">OpenMW</a>, the project ships no game files. Bring your own copy, or play with the free graphics. The code is MIT or Apache-2.0, so you can use it however you like.</p>
+    <article class="tip" tabindex="0" data-tip="The Free Pack: new bikes, riders, a night supercross stadium and 38 tracks, all ours or openly licensed. Every menu and event works with no MM2 files at all.">
+      <img src="img/free-sx-night.jpg" alt="" loading="lazy">
+      <h3>Free graphics</h3><p>Our own bikes and tracks.</p>
     </article>
   </div>
-</section>
-
-<section id="support">
- <div class="support">
-  <div>
-    <h2>Help keep it going</h2>
-    <p>OpenMCM2 is free and always will be. Making it has real monthly costs, though. If you enjoy it, a small donation helps cover them and pays for future updates: more fixes, more tracks and more of the original game brought back.</p>
+  <div class="cta">
+    <a class="btn primary" href="play/">Play in your browser</a>
+    <a class="btn" href="https://github.com/crspytopgn/openmcm2/releases/latest">Download for Mac, Windows, Linux</a>
+    <a class="btn" href="more/#install">Setup help</a>
   </div>
-  <div class="support-btns">
-    <a class="btn primary" href="https://ko-fi.com/crspytopgn"><span aria-hidden="true">♥</span> Buy me a coffee on Ko-fi</a>
-    <a class="btn" href="https://github.com/sponsors/crspytopgn">Sponsor on GitHub</a>
+  <p class="note">The browser version needs Chrome, Edge or Safari&nbsp;26. It works on phones too.</p>
+</section>
+
+<section id="features">
+  <h2>What's in it</h2>
+  <div class="feat-grid">
+    <article class="tip" tabindex="0" data-tip="All 17 supercross stadiums, Nationals, Baja, Enduro, Stunt Quarry, Pro Circuit, Moto-Tag, tricks, taunts, ghosts, replays and network races."><h3>The whole game</h3><p>Every track, bike, mode and menu.</p></article>
+    <article class="tip" tabindex="0" data-tip="The original's own bike model and computer riders, checked ride by ride against the original. Same feel at 30 fps, 144 fps or uncapped."><h3>Rides like MM2</h3><p>The original's physics, at any frame rate.</p></article>
+    <article class="tip" tabindex="0" data-tip="On the main menu. Draw a line, add jumps, whoops and bales, paint the ground, then ride it. Surprise me makes a whole track in one click. Tracks also save for the original game."><h3><a href="img/course-builder.mp4">Course Builder</a></h3><p>Draw a track and ride it in seconds.</p></article>
+    <article class="tip" tabindex="0" data-tip="Soft shadows, swaying trees, ruts that build up, rounder riders and stadium floodlights. Kept close to the original's colours. Press F3 to switch while you ride."><h3>Original or Enhanced</h3><p>The 2000 look, or a gentle remaster.</p></article>
+    <article class="tip" tabindex="0" data-tip="Race friends with a race code or invite link, set lap records on the online boards and race the fastest lap's ghost."><h3>Race online</h3><p>Race codes, leaderboards and ghosts.</p></article>
+    <article class="tip" tabindex="0" data-tip="Xbox and PlayStation pads, flight sticks with a throttle lever, every button rebindable. Plays nicely on a Steam Deck, and phones get touch controls."><h3>Pads, sticks, phones</h3><p>Plug in and ride. Steam Deck too.</p></article>
+    <article class="tip" tabindex="0" data-tip="In Extras. Press V next to a car, truck, train, plane or helicopter to jump in. Each one has its own weight, springs and engine sound."><h3>Drive the scenery</h3><p>A hidden extra: take the planes for a spin.</p></article>
+    <article class="tip" tabindex="0" data-tip="Every file with previews, every bike and rider in 3D with all their animations, fly round any track, and paint your own skins. Runs in the browser and nothing is uploaded."><h3><a href="tools/">The Tools</a></h3><p>Look inside the game in your browser.</p></article>
+    <article class="tip" tabindex="0" data-tip="Every original screen, redrawn in a new workshop style. Pick New look or Original menus on the Play page."><h3>A new look for the menus</h3><p>Or keep the originals.</p></article>
+    <article class="tip" tabindex="0" data-tip="Press F in a race to freeze it, fly the camera anywhere and save a picture. In Extras."><h3>Photo mode</h3><p>Freeze a race and grab a shot.</p></article>
+    <article class="tip" tabindex="0" data-tip="Fetch player-made tracks from MDX Racing in the launcher, or share your own tracks, bike paints and rider suits."><h3>Tracks and skins</h3><p>Thousands of player tracks, one click.</p></article>
+    <article class="tip" tabindex="0" data-tip="Tune grip, power, suspension and more, then share your setup as a code. The default stays exactly like the original."><h3>Physics Studio</h3><p>Tweak how the bikes ride.</p></article>
   </div>
- </div>
-</section>
-
-<section id="video" class="video">
-  <h2>See it in action</h2>
-  <p class="sub">A short tour of OpenMCM2 running on a Mac.</p>
-  <div class="video-frame">
-    <iframe src="https://www.youtube-nocookie.com/embed/rP0TEnWLzNo" title="OpenMCM2 showcase video" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>
-  </div>
-  <p class="note">Or watch it <a href="https://youtu.be/rP0TEnWLzNo">on YouTube</a>.</p>
-</section>
-
-<section id="tour" class="feature">
-  <figure><img src="img/sx-air.jpg" alt="A rider in the air over a supercross triple" loading="lazy"></figure>
-  <div class="text">
-    <h2>Supercross</h2>
-    <p>All 17 stadiums, with their whoops, triples, banners and crowds. Your bike runs the game's own physics model: a rigid body with two tyres on shocks, an engine and a gearbox.</p>
-  </div>
-</section>
-
-<section class="feature flip">
-  <figure><img src="img/nat-battle.jpg" alt="Two riders racing on a sandy national track" loading="lazy"></figure>
-  <div class="text">
-    <h2>Nationals, Baja and Enduro</h2>
-    <p>The outdoor tracks are all here, with their hills, trains and planes. The computer riders use the original's AI and racing lines, so they race, crash and pull tricks much as they always did.</p>
-  </div>
-</section>
-
-<section class="feature">
-  <figure><img src="img/sx-crash.jpg" alt="A rider thrown from the bike after a crash" loading="lazy"></figure>
-  <div class="text">
-    <h2>And the crashes</h2>
-    <p>Wrecks, tricks, taunts, the Kahuna, ghost races, replays, the Pro Circuit career, Moto-Tag and network races are all in.</p>
-  </div>
-</section>
-
-<section class="strip">
-  <figure><img src="img/baja-desert.jpg" alt="Desert baja course with cacti" loading="lazy"><figcaption>Baja</figcaption></figure>
-  <figure><img src="img/enduro-snow.jpg" alt="Snowy enduro course by a ski lodge" loading="lazy"><figcaption>Enduro</figcaption></figure>
-  <figure><img src="img/quarry.jpg" alt="Stunt quarry with tall dirt walls" loading="lazy"><figcaption>Stunt Quarry</figcaption></figure>
-  <figure><img src="img/enduro-airfield.jpg" alt="Enduro gate beside a crashed plane" loading="lazy"><figcaption>Enduro gates</figcaption></figure>
-</section>
-
-<section id="looks">
-  <h2>Original look, or a gentle remaster</h2>
-  <p class="sub">By default it looks the way the 2000 game did. Pick Enhanced in the launcher (or add <code>--enhanced</code>) for soft sun shadows, HDR, more detailed ground, photo materials on buildings and vehicles, trees that sway in the wind, wear along the racing line, rounder bikes and riders, and floodlights in the stadiums. Press F3 to switch between the two while you ride. Every effect can be turned off on its own, and the physics are the same either way. Drag the slider to compare.</p>
   <div class="compare" id="compare" style="--pos:50%">
     <img src="img/cmp-enhanced.jpg" alt="Supercross start, enhanced look" loading="lazy">
     <img class="top-img" src="img/cmp-original.jpg" alt="Supercross start, original look" loading="lazy">
@@ -217,140 +97,77 @@
   </div>
 </section>
 
-<section class="feature flip">
-  <figure><img src="img/enhanced-national.jpg" alt="The start of a national track in the enhanced look, with soft shadows and trees" loading="lazy"></figure>
-  <div class="text">
-    <h2>New in the enhanced look</h2>
-    <p>Version 0.4 adds photo materials on every track's buildings, fences and vehicles, and trees and bushes that sway with the wind. Shadows now soften as they fall further from what casts them. The racing line packs down darker lap after lap, and the bikes and riders are shaded rounder. Supercross stadiums get floodlights.</p>
-    <p>It all stays close to the original's colours, and the original look is still exactly as it was.</p>
-  </div>
-</section>
-
-<section class="pads">
-  <h2>Pads and flight sticks</h2>
-  <p class="sub">Plug in an Xbox or PlayStation controller, or a flight stick like back in the day. Steering, lean, gas and brake work straight away, triggers included, and every button can be rebound in Options &gt; Controls. A flight stick's throttle lever can work the gas. Every action has a pad button out of the box, the Controls page shows your own controller's button names, and the pad drives the menus and the launcher too. It plays nicely on a Steam Deck.</p>
-</section>
-
-<section id="new-look" class="menus">
-  <h2>A new look for the menus</h2>
-  <p class="sub">Every screen and button from the original, in the same places and doing the same things, redrawn in a new workshop style. It's how the free graphics play, and if you own the game you can pick it too: choose New look or Original menus on the launcher's Play page or the browser page. With your own MM2 graphics only the menus download, not the whole Free Pack. Tracks you build get their own preview picture, so you can tell them apart at a glance.</p>
-  <div class="menu-grid">
-    <figure><img src="img/new-menu-main.jpg" alt="The main menu in the new look, with Builder, Donate, Help and Credits on the right" loading="lazy"></figure>
-    <figure><img src="img/new-menu-event.jpg" alt="Picking a free national track, with its preview picture" loading="lazy"></figure>
-    <figure><img src="img/new-menu-bike.jpg" alt="Bike and rider with a free bike and outfit" loading="lazy"></figure>
-    <figure><img src="img/new-menu-career.jpg" alt="A Pro Circuit career on the free tracks" loading="lazy"></figure>
-  </div>
-  <div class="cta"><a class="btn primary" href="play/">Try it in your browser</a></div>
-</section>
-
-<section class="menus">
-  <h2>The menus you remember</h2>
-  <p class="sub">The profile screen, Bike &amp; Rider, the garage, options and the Pro Circuit career are all drawn from the game's own menu files and laid out the way the original lays them out.</p>
-  <div class="menu-grid">
-    <figure><img src="img/menu-main.jpg" alt="Main menu" loading="lazy"></figure>
-    <figure><img src="img/menu-bike.jpg" alt="Bike and rider selection" loading="lazy"></figure>
-    <figure><img src="img/menu-career.jpg" alt="Pro Circuit career screen" loading="lazy"></figure>
-    <figure><img src="img/menu-garage.jpg" alt="Garage options with engine curves" loading="lazy"></figure>
-  </div>
-</section>
-
-<section id="ideas" class="ideas">
-  <h2>What a full rewrite makes possible</h2>
-  <p class="sub">Every part of the game is now readable, modern code, so it can be changed in ways a patched exe never could. Here are some ideas we'd love to see, from us or from you:</p>
-  <div class="idea-grid">
-    <article><h3>Custom tracks and bikes</h3><p>Load community tracks such as those from MDX Racing without any installers. Add new bikes and skins, or build a track editor on top of the format readers in <code>mm2-formats</code>.</p></article>
-    <article><h3>Online play that works today</h3><p>The network code is ours, so it could have dedicated servers, a server browser and better netcode for bigger fields.</p></article>
-    <article><h3>More handhelds and screens</h3><p>It already runs on the Steam Deck, in the browser and on phones. Rust and wgpu build almost anywhere, so ARM laptops, TV boxes and other handhelds are within reach.</p></article>
-    <article><h3>Ultrawide, high refresh, VR</h3><p>The renderer isn't tied to 2000-era limits: think proper ultrawide, 144&nbsp;Hz and beyond, or even a VR camera.</p></article>
-    <article><h3>Ghosts, telemetry and replays</h3><p>Leaderboard ghosts are in. Next could be exporting a ride's speed and suspension data, or a replay editor. The physics state is all there to read.</p></article>
-    <article><h3>Controllers and accessibility</h3><p>Steering wheels, adaptive controllers, remappable everything, colour-blind friendly HUDs, adjustable assists.</p></article>
-    <article><h3>Physics and AI experiments</h3><p>Tweak the bike model, train smarter AI riders, or use the documented physics as a reference for your own projects.</p></article>
-    <article><h3>Tools for the game's files</h3><p>The archive, terrain, model and texture readers are a plain Rust library. Use them for converters, viewers, archival projects, or anything else.</p></article>
-  </div>
-</section>
-
-<section class="yours">
-  <h2>Yours to use</h2>
-  <p>OpenMCM2 is licensed MIT or Apache-2.0, so you can fork it, mod it, port it, or take pieces for something else entirely. You don't need to ask. If you build something, we'd love to see it. Issues and pull requests are welcome on <a href="https://github.com/crspytopgn/openmcm2">GitHub</a>.</p>
-  <ul class="crates">
-    <li><code>mm2-formats</code> reads every file format in the game</li>
-    <li><code>mm2-physics</code> holds the bike, tyre, crash and AI models</li>
-    <li><code>mm2-viewer</code> is the game itself: renderer, menus, sound and races</li>
-    <li><code>mm2-launcher</code> handles setup from your own CD or ISO, plus settings</li>
-    <li><code>mm2-tools</code> is a command-line tool to unpack and inspect the game's files</li>
-    <li><code>docs/</code> has notes on how the original's physics and sound work</li>
-  </ul>
-</section>
-
-<section class="gallery">
+<section id="gallery" class="gallery">
   <h2>Gallery</h2>
-  <p class="sub">Every picture is a frame from OpenMCM2, made from the original game's data. Click one to see it full size.</p>
-  <div class="masonry">
-    <a href="img/sx-whoops.jpg"><img src="img/sx-whoops.jpg" alt="Supercross whoops section" loading="lazy"></a>
-    <a href="img/nat-palms.jpg"><img src="img/nat-palms.jpg" alt="National track lined with palm trees" loading="lazy"></a>
-    <a href="img/rain.jpg"><img src="img/rain.jpg" alt="A national track in the rain" loading="lazy"></a>
-    <a href="img/baja-dusk.jpg"><img src="img/baja-dusk.jpg" alt="Baja forest course at dusk" loading="lazy"></a>
-    <a href="img/sx-stadium.jpg"><img src="img/sx-stadium.jpg" alt="Supercross stadium with crowd stands" loading="lazy"></a>
-    <a href="img/ruts.jpg"><img src="img/ruts.jpg" alt="Tyre marks and ruts worn into Bruised Butte by the third lap" loading="lazy"></a>
-    <a href="img/nat-butte.jpg"><img src="img/nat-butte.jpg" alt="Three riders on a national track" loading="lazy"></a>
+  <p class="sub">Every picture is a frame from OpenMCM2. Click to see it full size. <a href="https://youtu.be/rP0TEnWLzNo">Watch the video</a>.</p>
+  <div class="thumbs">
+    <a href="img/sx-air.jpg"><img src="img/sx-air.jpg" alt="Big air in supercross" loading="lazy"><span>Big air in supercross</span></a>
+    <a href="img/nat-palms.jpg"><img src="img/nat-palms.jpg" alt="Nationals among the palms" loading="lazy"><span>Nationals among the palms</span></a>
+    <a href="img/sx-crash.jpg"><img src="img/sx-crash.jpg" alt="And the crashes" loading="lazy"><span>And the crashes</span></a>
+    <a href="img/baja-desert.jpg"><img src="img/baja-desert.jpg" alt="Baja in the desert" loading="lazy"><span>Baja in the desert</span></a>
+    <a href="img/enduro-snow.jpg"><img src="img/enduro-snow.jpg" alt="Enduro in the snow" loading="lazy"><span>Enduro in the snow</span></a>
+    <a href="img/quarry.jpg"><img src="img/quarry.jpg" alt="Stunt Quarry" loading="lazy"><span>Stunt Quarry</span></a>
+    <a href="img/enduro-airfield.jpg"><img src="img/enduro-airfield.jpg" alt="Enduro gates" loading="lazy"><span>Enduro gates</span></a>
+    <a href="img/sx-whoops.jpg"><img src="img/sx-whoops.jpg" alt="Supercross whoops" loading="lazy"><span>Supercross whoops</span></a>
+    <a href="img/rain.jpg"><img src="img/rain.jpg" alt="Racing in the rain" loading="lazy"><span>Racing in the rain</span></a>
+    <a href="img/baja-dusk.jpg"><img src="img/baja-dusk.jpg" alt="Baja at dusk" loading="lazy"><span>Baja at dusk</span></a>
+    <a href="img/sx-stadium.jpg"><img src="img/sx-stadium.jpg" alt="The stadium crowds" loading="lazy"><span>The stadium crowds</span></a>
+    <a href="img/ruts.jpg"><img src="img/ruts.jpg" alt="Ruts that build up" loading="lazy"><span>Ruts that build up</span></a>
+    <a href="img/nat-butte.jpg"><img src="img/nat-butte.jpg" alt="Three-way battle" loading="lazy"><span>Three-way battle</span></a>
+    <a href="img/enhanced-national.jpg"><img src="img/enhanced-national.jpg" alt="The Enhanced look" loading="lazy"><span>The Enhanced look</span></a>
+    <a href="img/drive-heli.jpg"><img src="img/drive-heli.jpg" alt="Drive the scenery: the helicopter" loading="lazy"><span>Drive the scenery: the helicopter</span></a>
+    <a href="img/drive-plane.jpg"><img src="img/drive-plane.jpg" alt="Drive the scenery: the Super Cub" loading="lazy"><span>Drive the scenery: the Super Cub</span></a>
+    <a href="img/drive-train.jpg"><img src="img/drive-train.jpg" alt="Drive the scenery: the train" loading="lazy"><span>Drive the scenery: the train</span></a>
+    <a href="img/drive-car.jpg"><img src="img/drive-car.jpg" alt="Drive the scenery: off-road" loading="lazy"><span>Drive the scenery: off-road</span></a>
+    <a href="img/free-national.jpg"><img src="img/free-national.jpg" alt="Free graphics: Copper Ridge" loading="lazy"><span>Free graphics: Copper Ridge</span></a>
+    <a href="img/free-bike.jpg"><img src="img/free-bike.jpg" alt="Free graphics: new bike and kit" loading="lazy"><span>Free graphics: new bike and kit</span></a>
+    <a href="img/new-free-start.jpg"><img src="img/new-free-start.jpg" alt="Free graphics: the start board" loading="lazy"><span>Free graphics: the start board</span></a>
+    <a href="img/new-phone.jpg"><img src="img/new-phone.jpg" alt="Touch controls on a phone" loading="lazy"><span>Touch controls on a phone</span></a>
+    <a href="img/tools-garage.jpg"><img src="img/tools-garage.jpg" alt="Tools: bikes and riders in 3D" loading="lazy"><span>Tools: bikes and riders in 3D</span></a>
+    <a href="img/tools-track.jpg"><img src="img/tools-track.jpg" alt="Tools: fly round any track" loading="lazy"><span>Tools: fly round any track</span></a>
+    <a href="img/tools-paint.jpg"><img src="img/tools-paint.jpg" alt="Tools: the skin painter" loading="lazy"><span>Tools: the skin painter</span></a>
+    <a href="img/course-builder-poster.jpg"><img src="img/course-builder-poster.jpg" alt="The Course Builder" loading="lazy"><span>The Course Builder</span></a>
+    <a href="img/tools-builder.jpg"><img src="img/tools-builder.jpg" alt="The quick Course Builder" loading="lazy"><span>The quick Course Builder</span></a>
+    <a href="img/menu-main.jpg"><img src="img/menu-main.jpg" alt="The original menus" loading="lazy"><span>The original menus</span></a>
+    <a href="img/menu-bike.jpg"><img src="img/menu-bike.jpg" alt="Bike and rider" loading="lazy"><span>Bike and rider</span></a>
+    <a href="img/menu-garage.jpg"><img src="img/menu-garage.jpg" alt="The garage" loading="lazy"><span>The garage</span></a>
+    <a href="img/new-menu-main.jpg"><img src="img/new-menu-main.jpg" alt="The new-look menus" loading="lazy"><span>The new-look menus</span></a>
+    <a href="img/new-menu-event.jpg"><img src="img/new-menu-event.jpg" alt="New look: picking a track" loading="lazy"><span>New look: picking a track</span></a>
   </div>
-</section>
-
-<section id="status" class="status">
-  <h2>Where it stands</h2>
-  <p class="sub">It's playable from start to finish, and we're still fine-tuning how the bikes ride.</p>
-  <ol class="roadmap">
-    <li class="done"><h3>Game data</h3><p>Archives, terrain, scenes, models, animations, textures, collision, menus and the intro movies.</p></li>
-    <li class="done"><h3>Tracks, bikes and riders</h3><p>Every track type, every bike and outfit, plus tricks and taunts.</p></li>
-    <li class="done"><h3>Menus and game modes</h3><p>The original front end, the career, ghosts, replays, Stunt Quarry, Moto-Tag and network races.</p></li>
-    <li class="done"><h3>Sound</h3><p>Engines, crashes, crowd and track sounds, placed in 3D like the original.</p></li>
-    <li class="wip"><h3>Physics</h3><p>The original's own bike model, checked against recordings of the original game. Most runs match, but a few landings and rough patches still feel different.</p></li>
-    <li class="wip"><h3>Enhanced look</h3><p>Optional, and kept close to the original's palette.</p></li>
-    <li class="wip"><h3>In the browser</h3><p>The whole game in a WebGPU browser, from your own game files or with the free graphics. Touch controls on phones, and it adds to your Home Screen. Race friends over the internet with a race code or an invite link.</p></li>
-  </ol>
-</section>
-
-<section id="play" class="play">
-  <h2>Play it</h2>
-  <ol class="steps">
-    <li><b>1</b><div><h3>Download</h3><p>Get OpenMCM2 for Mac, Windows or Linux from the <a href="https://github.com/crspytopgn/openmcm2/releases">releases page</a> and open it. On a Steam Deck, take the AppImage and see the <a href="https://github.com/crspytopgn/openmcm2/blob/main/docs/steam-deck.md">Steam Deck guide</a>.</p></div></li>
-    <li><b>2</b><div><h3>Add your game</h3><p>Choose your Motocross Madness&nbsp;2 CD image (<code>.iso</code>, <code>.bin</code>/<code>.cue</code>, <code>.img</code>, <code>.mdf</code>/<code>.mds</code>, <code>.nrg</code>), the CD itself, an installed folder, or a <code>.zip</code> of any of these.</p></div></li>
-    <li><b>3</b><div><h3>Pick and play</h3><p>Choose the original or enhanced look, full screen or a window, then press Play.</p></div></li>
-  </ol>
-  <h3 id="browser">Or play in your browser</h3>
-  <p class="sub"><a href="play/">Open the browser version</a> in a recent Chrome or Edge, or Safari&nbsp;26 (it needs WebGPU). No copy of the game? Pick <b>Free graphics</b> and it plays with the Free Pack, downloaded once into that browser. Or pick your installed game folder, your CD, a CD image, or a <code>.zip</code> of any of these. Your files are read on your own device and never uploaded, and the page holds no game data. It remembers your game in that browser for next time, and once played it starts without the internet too.</p>
-  <p class="sub">On a phone or tablet you get touch controls: a thumb stick to steer and lean, gas and brake, stunts and the camera. Add the page to your Home Screen to play full screen. On iPhone and iPad the Home Screen copy keeps its own storage, so you pick your game files or download the Free Pack once more there. If something goes wrong, the page has a button that copies a bug report for you to paste into <a href="https://github.com/crspytopgn/openmcm2/issues">an issue</a>.</p>
-  <h3 id="tools">Tools</h3>
-  <p class="sub">The <a href="tools/">Tools page</a> looks inside the game in any browser: browse every file with previews (and save models as .glb, pictures as .png, sounds as .wav), turn the bikes and riders with all their animations, fly round any track, and paint your own bike or rider skin in 3D. It reads your game, its CD image or the Free Pack right there, and nothing is uploaded.</p>
-  <p class="sub">The launcher copies the game from your own copy and keeps your settings. It never downloads the game. If you like, it can fetch player-made tracks from <a href="https://mdxracing.com">MDX Racing</a>, one at a time when you ask. To build from source you need <a href="https://rustup.rs">Rust</a>:</p>
-<pre><code>git clone https://github.com/crspytopgn/openmcm2
-cd openmcm2
-cargo build --release -p mm2-viewer -p mm2-launcher
-./target/release/mm2-launcher</code></pre>
-  <p class="note">On Linux, install <code>libasound2-dev</code>, <code>libudev-dev</code> and <code>pkg-config</code> first. On a Mac, the app isn't notarised yet, so right-click <code>OpenMCM2.app</code> and choose Open the first time. On Windows, if SmartScreen says the app is unrecognised, click More info, then Run anyway. It isn't signed yet. Only download it from the releases page.</p>
 </section>
 
 <section id="community" class="community">
-  <h2>Community</h2>
-  <p class="sub">OpenMCM2 is made in the open, and players have been keeping Motocross Madness&nbsp;2 alive for over twenty years. Come and say hello.</p>
+  <h2>Join in</h2>
   <div class="idea-grid">
-    <article><h3><a href="live/">Live boards</a></h3><p>Who's riding now, this week's best laps and records, the closest races on the boards and the top player-made tracks.</p></article>
-    <article><h3><a href="https://github.com/crspytopgn/openmcm2/discussions">Discussions</a></h3><p>Questions, ideas, tracks you've built and races you want to set up. The place to chat about OpenMCM2.</p></article>
-    <article><h3><a href="https://github.com/crspytopgn/openmcm2/issues">Bugs and requests</a></h3><p>Something broken, or missing from the original? Open an issue. In the browser, the start page copies a bug report for you.</p></article>
-    <article><h3><a href="https://mdxracing.com">MDX Racing</a></h3><p>Thousands of tracks made by players over the years, each one belonging to the rider who made it. The launcher fetches them for you.</p></article>
-    <article><h3><a href="https://github.com/dwolp/MCM2">Daniel's fork</a></h3><p>Many of the fixes and most of the Extras came from Daniel's fork. Forks like it are how the game keeps getting better.</p></article>
+    <article><h3><a href="live/">Live boards</a></h3><p>Who's riding now and this week's best laps.</p></article>
+    <article><h3><a href="https://github.com/crspytopgn/openmcm2/discussions">Discussions</a></h3><p>Questions, ideas and tracks you've built.</p></article>
+    <article><h3><a href="https://github.com/crspytopgn/openmcm2/issues">Bugs and requests</a></h3><p>Something broken or missing? Tell us.</p></article>
+    <article><h3><a href="https://github.com/crspytopgn/openmcm2">The code</a></h3><p>MIT or Apache-2.0. Fork it, mod it, port it.</p></article>
   </div>
+</section>
+
+<section id="support">
+ <div class="support">
+  <div>
+    <h2>Help keep it going</h2>
+    <p>OpenMCM2 is free and always will be. A small donation helps cover the running costs.</p>
+  </div>
+  <div class="support-btns">
+    <a class="btn primary" href="https://ko-fi.com/crspytopgn"><span aria-hidden="true">♥</span> Ko-fi</a>
+    <a class="btn" href="https://github.com/sponsors/crspytopgn">GitHub Sponsors</a>
+  </div>
+ </div>
 </section>
 
 <section class="credits">
   <h2>Thanks</h2>
-  <p>To Rainbow Studios, for making a game we still want to play. To Andrew Boudreau, whose <a href="https://andrewboudreau.github.io/motocross-madness-2-decomp/">Motocross Madness&nbsp;2 decompilation</a> helped us match the physics, cameras and computer riders to the original. To the <a href="https://openmw.org">OpenMW</a> project, which showed how an engine can be rebuilt in the open around game data its players own. To <a href="https://ffmpeg.org">FFmpeg</a>, whose Indeo&nbsp;5 decoder we ported for the game's movies. And to <a href="https://ambientcg.com">ambientCG</a> for the CC0 ground materials.</p>
+  <p>To Rainbow Studios, for a game we still want to play. To Andrew Boudreau, whose <a href="https://andrewboudreau.github.io/motocross-madness-2-decomp/">MM2 decompilation</a> helped us match the physics, cameras and computer riders. To Daniel, whose <a href="https://github.com/dwolp/MCM2">fork</a> gave us many fixes and most of the Extras. To <a href="https://mdxracing.com">MDX Racing</a>, <a href="https://openmw.org">OpenMW</a>, <a href="https://ffmpeg.org">FFmpeg</a> and <a href="https://ambientcg.com">ambientCG</a>.</p>
+  <p class="note"><b>How it's made:</b> one fan's project, written in Rust with help from <a href="https://claude.com/claude-code">Claude Code</a>. <a href="more/">More details</a>, including setup, building from source and where it stands.</p>
 </section>
 
 </main>
 
 <footer>
-  <p>OpenMCM2 is free and always will be. Development has running costs, so if you enjoy it, a coffee on <a href="https://ko-fi.com/crspytopgn">Ko-fi</a> or a <a href="https://github.com/sponsors/crspytopgn">GitHub Sponsors</a> donation helps fund future updates.</p>
   <p>OpenMCM2 is an independent fan project. It is not affiliated with, endorsed by or sponsored by Microsoft or Rainbow Studios. Motocross Madness is a trademark of Microsoft Corporation, and the game, its data and artwork are © Microsoft. This project contains no game files: you need your own copy of Motocross Madness&nbsp;2. Code licensed MIT or Apache-2.0 (the Indeo decoder LGPL-2.1).</p>
 </footer>
 
@@ -372,7 +189,7 @@ fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
   var r = c.querySelector('input');
   r.addEventListener('input', function () { c.style.setProperty('--pos', r.value + '%'); });
   var lb = document.getElementById('lightbox'), li = lb.querySelector('img');
-  document.querySelectorAll('.masonry a, .strip img, .feature img, .menu-grid img').forEach(function (el) {
+  document.querySelectorAll('.thumbs a').forEach(function (el) {
     el.addEventListener('click', function (e) {
       e.preventDefault();
       var img = el.tagName === 'A' ? el.querySelector('img') : el;
