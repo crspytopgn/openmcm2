@@ -46,10 +46,13 @@ const SWINGARM_PIVOT: Vec3 = Vec3::new(0.0, 1.619, -0.731);
 const HANDLEBARS: Vec3 = Vec3::new(0.0, 3.701, 0.95);
 /// The centre of mass, with the rider on (NullFrame).
 pub const COM: Vec3 = Vec3::new(0.0, 2.5, -0.333);
-/// The tyres' radii, front and rear: the height of each tyre frame's
-/// box (0x518845 stores it from 0x502f30), 1.177 and 1.143 ft on all four
-/// bikes.
-const TYRE_RADII: [f32; 2] = [1.177, 1.143];
+/// The tyres' radii, front and rear, for a bike whose model gives none:
+/// half the height of each tyre frame's box over all the model's levels
+/// of detail (the Tire ctor's GetLocalBounds, 0x518845 from 0x502f30),
+/// the same on every bike of the original. Each bike's own come from its
+/// model ([`Bike::tyre_radii`]); the rear's lowest detail level reaches
+/// a little past the rest, so it is 1.1479, not the 1.143 of the top one.
+const TYRE_RADII: [f32; 2] = [1.177_25, 1.147_869];
 /// How far past the tyre the probe looks for a solid object under it.
 const OBJECT_REACH: f32 = 0.1;
 /// Axle to axle (+0x4ec).
@@ -635,6 +638,18 @@ pub struct Bike {
     /// Steps the bike with the game's own vehicle step followed call for
     /// call (`orig.rs`) rather than the older model.
     pub original: bool,
+    /// The tyres' radii, front and rear, ft: half the height of each tyre
+    /// frame's box over all the model's levels of detail (the Tire ctor's
+    /// GetLocalBounds). [`TYRE_RADII`] until the model gives its own.
+    pub tyre_radii: [f32; 2],
+    /// A rider's weight shift (Bike +0x640) to start the game's step from,
+    /// for a state read from the running game (`set_state`).
+    pub start_shift: Option<f32>,
+    /// And both shocks' cleared lengths (Shock +0x90), front then rear.
+    pub start_cleared: Option<[f32; 2]>,
+    /// And the game's last step time (+0x1e8): a real frame's leftover
+    /// step is often shorter than 0.02 s, and the next step's shocks use it.
+    pub start_last_h: Option<f32>,
     o: orig::Orig,
     /// The Wrecker's probes on the rider's bones (Bike::CreateWrecker,
     /// 0x40c0f0), where the riding motion last put them, in the bike's
@@ -728,6 +743,8 @@ pub struct Bike {
     slide: (f32, f32, i32),
     /// The turn rate, rad/s (+0x43c).
     pub turn_rate: f32,
+    /// Last lean correction's alignment, target and error (MM2_PROBE only).
+    probe_lean: (f32, f32, f32),
     /// Smoothed vertical acceleration (+0x588), and last step's lean.
     lift: f32,
     last_lean: f32,
@@ -792,6 +809,10 @@ impl Bike {
             racing: true,
             fixed_step: false,
             original: false,
+            tyre_radii: TYRE_RADII,
+            start_shift: None,
+            start_cleared: None,
+            start_last_h: None,
             rider_probes: Vec::new(),
             rider_pelvis: orig::riding_pelvis(),
             spawn_guard: SPAWN_GUARD,
@@ -827,6 +848,7 @@ impl Bike {
             drive: 0.0,
             slide: (0.0, 0.0, 0),
             turn_rate: 0.0,
+            probe_lean: (0.0, 0.0, 0.0),
             lift: 0.0,
             last_lean: 0.0,
             last_h: STEP,
@@ -1179,7 +1201,7 @@ impl Bike {
                 return Some(0.0);
             }
             let spin = if i == 1 { spin } else { 0.0 };
-            Some((speed + spin) / TYRE_RADII[i])
+            Some((speed + spin) / self.tyre_radii[i])
         })
     }
 
@@ -1784,7 +1806,7 @@ impl Bike {
         // normal a radius ahead (and toward the lean), so a face is met
         // before the axle is over it; the deeper of the two counts.
         let flat_axle = axle.normalize_or(Vec3::X);
-        let radius = TYRE_RADII[i];
+        let radius = self.tyre_radii[i];
         let rim = |n: Vec3| -> (f32, Vec3, Vec3) {
             let along = n.cross(flat_axle).normalize_or(look);
             let mut down = along.cross(flat_axle).normalize_or(Vec3::NEG_Y);
@@ -2432,6 +2454,9 @@ impl Bike {
                     let Some(c) = ground.crossing(from, to + out) else {
                         break;
                     };
+                    if std::env::var_os("MM2_CRASHDBG").is_some() {
+                        eprintln!("crossing part {part} p {p:?} at {:?} normal {:?} depth {:.4} object {}", c.point, c.normal, c.depth, c.object);
+                    }
                     out += c.normal * c.depth;
                     all.0 += c.point;
                     all.1 += 1;

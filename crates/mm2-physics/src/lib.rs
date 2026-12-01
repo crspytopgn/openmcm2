@@ -13,6 +13,7 @@ pub mod career;
 pub mod collision;
 pub mod computer;
 pub mod drivetrain;
+pub mod fastmath;
 pub mod procedural;
 pub mod race;
 pub mod spec;

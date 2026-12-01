@@ -33,6 +33,11 @@ impl KeyAxis {
             self.plus = 0.0;
         }
         let fresh = (minus && !self.held.0, plus && !self.held.1);
+        // The game's frame time is whole milliseconds times 0.001 in f32
+        // (0x468772), a hair over 0.02 for its 20 ms frame, so the frame
+        // after a press already gets two 0.01 s steps (seen frame by frame
+        // in the original).
+        let dt = dt * 1000.0 * 0.001;
         for (held, fresh, clock, sign) in [
             (minus, fresh.0, &mut self.minus, -1.0),
             (plus, fresh.1, &mut self.plus, 1.0),

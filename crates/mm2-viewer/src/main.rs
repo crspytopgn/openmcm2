@@ -522,6 +522,22 @@ fn main() -> Result<(), BoxError> {
     if tape.is_none() && ghost.is_none() {
         mm1_grid(path, riders, &mut rides);
     }
+    // `--bike MODEL:CC` (`suzuki.mcf:250`): the player's bike, as the
+    // menus would pick it (dev checks against a given original bike).
+    if let Some((model, cc)) = flag("--bike").and_then(|v| v.split_once(':')) {
+        rides.resize(rides.len().max(PLAYER + 1), None);
+        rides[PLAYER] = Some(roster::Ride {
+            bike: roster::BikeChoice {
+                name: model.to_string(),
+                model: model.to_string(),
+                ui_model: format!("ui{model}"),
+                cc: cc.parse().unwrap_or(250),
+                ..Default::default()
+            },
+            outfit: String::new(),
+            plate: 1,
+        });
+    }
     let mut track = load_track(path, course, riders, rides, PLAYER, ghost, random)?;
     if let Some(out) = flag("--screenshot") {
         let (w, h) = flag("--size")
@@ -814,7 +830,7 @@ fn main() -> Result<(), BoxError> {
                     }
                 }
                 // A state from the running game to go on from (`MM2_STATE`:
-                // t|com|velocity|right|up|forward|world spin|squeeze front,rear).
+                // t|com|velocity|right|up|forward|world spin|squeeze front,rear[,cleared front,rear][|shift,last step]).
                 if let Ok(state) = std::env::var("MM2_STATE") {
                     let f: Vec<Vec<f32>> = state
                         .split('|')
@@ -829,6 +845,10 @@ fn main() -> Result<(), BoxError> {
                             p.crash = None;
                             p.wreck = None;
                             p.set_state(v(1), v(2), glam::Mat3::from_cols(v(3), v(4), v(5)), v(6), [f[7][0], f[7][1]]);
+                            // Optional: the rider's weight shift.
+                            p.start_shift = f.get(8).and_then(|x| x.first().copied());
+                            p.start_last_h = f.get(8).and_then(|x| x.get(1).copied());
+                            p.start_cleared = f.get(7).filter(|x| x.len() >= 4).map(|x| [x[2], x[3]]);
                         }
                     }
                 }
@@ -2672,6 +2692,12 @@ async fn load_track_steps(
                     // The player's collision points, from the bike's `.col`.
                     if let Ok(ar) = rs2::Archive::parse(&bytes) {
                         let stem = bike.rsplit_once('.').map_or(bike, |(s, _)| s);
+                        // Its tyres' radii, from its model as the game
+                        // measures them; the default for a bike with none.
+                        race::set_tyres(ar.get(&format!("{stem}.slb")).and_then(|d| mm2_formats::slb::parse(d).ok()).and_then(|m| {
+                            let r = |n: &str| m.frame_half_extent(n).map(|e| e[1]);
+                            Some([r("TireFront")?, r("TireRear")?])
+                        }));
                         let col = ar
                             .get(&format!("{stem}.col"))
                             .or_else(|| ar.get("honda.col"))
