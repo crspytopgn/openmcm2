@@ -610,9 +610,10 @@ impl Launcher {
                 l.settings.game = None;
             }
         }
-        // The sharpened bikes and riders: any new or repainted skins since
-        // (quick when there are none), or what a stopped run left.
-        if l.settings.ai_bikes && l.settings.enhanced && l.settings.game.is_some() && ai_bikes::available() {
+        // The sharpened bikes and riders and signs: any new or repainted
+        // skins since (quick when there are none), or what a stopped run
+        // left.
+        if (l.settings.ai_bikes || l.settings.ai_signs) && l.settings.enhanced && l.settings.game.is_some() && ai_bikes::available() {
             l.ai_job = Some(ai_bikes::start(&l.settings));
         }
         l
@@ -2697,21 +2698,24 @@ impl Launcher {
                 }
             });
             if ai_bikes::available() {
-                look::card(ui, icon::ICON_TWO_WHEELER, "Bikes and riders", |ui| {
+                look::card(ui, icon::ICON_TWO_WHEELER, "AI sharpen (2x)", |ui| {
                     let width = ui.available_width();
-                    let was = s.ai_bikes;
-                    look::switch_row(ui, &mut s.ai_bikes, "AI sharpen (2x)", AI_BIKES_TEXT, width);
+                    let was = (s.ai_bikes, s.ai_signs);
+                    look::switch_row(ui, &mut s.ai_bikes, "Bikes and riders", AI_BIKES_TEXT, width);
+                    look::switch_row(ui, &mut s.ai_signs, "Trackside signs", AI_SIGNS_TEXT, width);
                     let idle = ai_job.as_ref().is_none_or(|j| j.result.lock().unwrap().is_some());
-                    if s.ai_bikes && !was && s.game.is_some() && idle {
+                    let switched_on = (s.ai_bikes && !was.0) || (s.ai_signs && !was.1);
+                    if switched_on && s.game.is_some() && idle {
                         *ai_job = Some(ai_bikes::start(s));
                     }
-                    if !s.ai_bikes {
+                    if !s.ai_bikes && !s.ai_signs {
                         return;
                     }
+                    let made = |on: bool, dir: std::path::PathBuf| !on || dir.join("made.txt").is_file();
                     let (line, bad) = match ai_job.as_deref() {
                         _ if s.game.is_none() => ("Needs your MM2 files or the demo.".to_string(), true),
                         Some(j) => ai_bikes::status(j),
-                        None if settings::ai_bikes_dir().join("made.txt").is_file() => ("Ready.".to_string(), false),
+                        None if made(s.ai_bikes, settings::ai_bikes_dir()) && made(s.ai_signs, settings::ai_signs_dir()) => ("Ready.".to_string(), false),
                         None => ("Made when the launcher next starts.".to_string(), false),
                     };
                     if !idle {
@@ -3370,6 +3374,7 @@ fn look_switch(ui: &mut egui::Ui, s: &mut Settings) -> bool {
 const ENHANCED_TEXT: &str = "The same game with modern light: per-pixel lighting, real shadows, haze, dust, 3D grass and more, kept subtle so it still looks like MM2. Auto fits the effects to your computer; the Graphics page has the quality and every effect. F3 flips back to the original look while racing to compare. The riding is the same.";
 
 /// What the AI bikes and riders switch does, for its hover.
+const AI_SIGNS_TEXT: &str = "Sharpens the stadium walls and their sponsor boards, and the trackside signs, banners, posters and logo hay bales, to twice their size with the same AI upscaler. Separate from the bikes and riders: turn on either or both. It runs once on your computer from your own game files and keeps the result; nothing is uploaded or shared. About two hundred pictures, so it takes a few minutes the first time. With Enhanced only. Desktop only.";
 const AI_BIKES_TEXT: &str = "Sharpens the bike, suit and helmet paints to twice their size with Real-ESRGAN, an open-source AI upscaler. It runs once on your computer from your own game files (your own skins and MM1 bikes too) and keeps the result; nothing is uploaded or shared. The first time downloads the upscaler (45 MB) and needs a graphics card with Vulkan: about a minute on most. With Enhanced only; the number plates and Free Pack bikes stay as they are. Desktop only.";
 
 /// What Enhanced+ is, for its hover.
@@ -3863,7 +3868,9 @@ mod shots {
             // The bikes and riders part-way through sharpening.
             if name == "graphics_ai" {
                 l.settings.ai_bikes = true;
+                l.settings.ai_signs = true;
                 let p = freepack::Progress::default();
+                *p.stage.lock().unwrap() = "Sharpening signs…".into();
                 p.total.store(90, Ordering::Relaxed);
                 p.done.store(12, Ordering::Relaxed);
                 l.ai_job = Some(Arc::new(p));

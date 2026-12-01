@@ -1,9 +1,11 @@
-//! The "AI bikes and riders" switch: fetches the Real-ESRGAN upscaler
-//! (realesrgan-ncnn-vulkan, MIT, with the BSD-3 `realesrgan-x4plus` model)
-//! from its own release page, once, and has the game sharpen the bikes'
-//! and riders' paints from the player's own files with it
-//! (`mm2-viewer --ai-bikes-make`). Nothing of the game's leaves the
-//! computer; the sharpened paints stay in [`settings::ai_bikes_dir`].
+//! The "AI sharpen" switches (bikes and riders, trackside signs): fetches
+//! the Real-ESRGAN upscaler (realesrgan-ncnn-vulkan, MIT, with the BSD-3
+//! `realesrgan-x4plus` model) from its own release page, once, and has the
+//! game sharpen the bikes' and riders' paints, or the stadium walls and
+//! signs, from the player's own files with it (`mm2-viewer
+//! --ai-bikes-make`, `--ai-signs-make`). Nothing of the game's leaves the
+//! computer; the sharpened paints stay in [`settings::ai_bikes_dir`] and
+//! [`settings::ai_signs_dir`].
 
 use crate::freepack::{self, Part, Progress};
 use crate::settings::{self, Settings};
@@ -78,17 +80,49 @@ pub fn fetched() -> bool {
         .all(|f| dir.join(f).is_file())
 }
 
+/// One of the switches' sets: its name for the `mm2-viewer` flag and
+/// progress lines, what to call it while it runs, and its folder.
+struct Job {
+    word: &'static str,
+    stage: &'static str,
+    out: PathBuf,
+}
+
+/// The sets switched on in `s`, in the order they're made.
+fn jobs(s: &Settings) -> Vec<Job> {
+    let mut out = Vec::new();
+    if s.ai_bikes {
+        out.push(Job {
+            word: "bikes",
+            stage: "Sharpening bikes and riders…",
+            out: settings::ai_bikes_dir(),
+        });
+    }
+    if s.ai_signs {
+        out.push(Job {
+            word: "signs",
+            stage: "Sharpening signs…",
+            out: settings::ai_signs_dir(),
+        });
+    }
+    out
+}
+
 /// Fetches the upscaler if it isn't here yet, then sharpens what isn't
-/// sharpened yet, on a thread of its own. The result is the folder of
-/// sharpened paints.
+/// sharpened yet of each set switched on, one after the other, on a
+/// thread of its own.
 pub fn start(s: &Settings) -> Arc<Progress> {
     let p = Arc::new(Progress::default());
     let q = p.clone();
     let game = s.game.clone();
     let more = s.more.args();
+    let jobs = jobs(s);
     std::thread::spawn(move || {
         let r = match game {
-            Some(g) => run(&g, &more, &q),
+            Some(g) => jobs
+                .iter()
+                .try_for_each(|j| run(&g, &more, j, &q))
+                .map(|_| PathBuf::new()),
             None => Err("pick your MM2 files first".into()),
         };
         *q.result.lock().unwrap() = Some(r);
@@ -96,7 +130,7 @@ pub fn start(s: &Settings) -> Arc<Progress> {
     p
 }
 
-fn run(game: &Path, more: &[String], p: &Progress) -> Result<PathBuf, String> {
+fn run(game: &Path, more: &[String], job: &Job, p: &Progress) -> Result<(), String> {
     let Some(r) = RELEASE else {
         return Err("not available on this system".into());
     };
@@ -105,16 +139,15 @@ fn run(game: &Path, more: &[String], p: &Progress) -> Result<PathBuf, String> {
         fetch(BASE, &r, &dir, p)?;
     }
     let viewer = settings::viewer().ok_or("can't find mm2-viewer next to the launcher")?;
-    let out = settings::ai_bikes_dir();
-    *p.stage.lock().unwrap() = "Sharpening bikes and riders…".into();
+    *p.stage.lock().unwrap() = job.stage.into();
     p.done.store(0, Ordering::Relaxed);
     p.total.store(0, Ordering::Relaxed);
     let mut cmd = Command::new(viewer);
-    cmd.arg("--ai-bikes-make")
+    cmd.arg(format!("--ai-{}-make", job.word))
         .arg(game)
         .arg(dir.join(r.files[0]))
         .arg(dir.join("models"))
-        .arg(&out);
+        .arg(&job.out);
     cmd.args(more).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
@@ -132,15 +165,13 @@ fn run(game: &Path, more: &[String], p: &Progress) -> Result<PathBuf, String> {
         }
         err
     });
+    let prefix = format!("ai-{} ", job.word);
     if let Some(stdout) = child.stdout.take() {
         for line in std::io::BufReader::new(stdout)
             .lines()
             .map_while(Result::ok)
         {
-            if let Some((n, m)) = line
-                .strip_prefix("ai-bikes ")
-                .and_then(|t| t.split_once('/'))
-            {
+            if let Some((n, m)) = line.strip_prefix(&prefix).and_then(|t| t.split_once('/')) {
                 p.done
                     .store(n.trim().parse().unwrap_or(0), Ordering::Relaxed);
                 p.total
@@ -151,7 +182,7 @@ fn run(game: &Path, more: &[String], p: &Progress) -> Result<PathBuf, String> {
     let status = child.wait().map_err(|e| e.to_string())?;
     let err = reader.join().unwrap_or_default();
     if status.success() {
-        Ok(out)
+        Ok(())
     } else {
         // The game says why on its last line ("Error: …").
         let why = err
@@ -229,7 +260,7 @@ pub fn status(p: &Progress) -> (String, bool) {
     if let Some(r) = p.result.lock().unwrap().as_ref() {
         return match r {
             Ok(_) => ("Ready. Used next time you play.".into(), false),
-            Err(e) => (format!("Couldn't sharpen them: {e}."), true),
+            Err(e) => (format!("Couldn't sharpen: {e}."), true),
         };
     }
     let stage = p.stage.lock().unwrap().clone();
@@ -243,7 +274,10 @@ pub fn status(p: &Progress) -> (String, bool) {
             false,
         )
     } else if total > 0 {
-        (format!("Sharpening {done} of {total}…"), false)
+        let what = stage
+            .trim_start_matches("Sharpening ")
+            .trim_end_matches('…');
+        (format!("Sharpening {what}: {done} of {total}…"), false)
     } else {
         (
             if stage.is_empty() {
@@ -282,7 +316,8 @@ mod tests {
         let p = Progress::default();
         p.total.store(90, Ordering::Relaxed);
         p.done.store(12, Ordering::Relaxed);
-        assert_eq!(status(&p).0, "Sharpening 12 of 90…");
+        *p.stage.lock().unwrap() = "Sharpening signs…".into();
+        assert_eq!(status(&p).0, "Sharpening signs: 12 of 90…");
         *p.result.lock().unwrap() = Some(Err(
             "this needs a graphics card with Vulkan, and none was found".into(),
         ));

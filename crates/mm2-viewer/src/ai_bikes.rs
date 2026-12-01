@@ -1,20 +1,65 @@
-//! AI-sharpened bikes and riders (Enhanced, `--ai-bikes DIR`): the bike
-//! and rider paints from the player's own `RES/BIKE.RES` (their `BIKES`
-//! and `RIDERS` skins too) and the first game's, upscaled on their own
-//! computer by Real-ESRGAN and kept at twice the size in DIR. Nothing of
-//! the games' is shipped: the launcher fetches the upscaler and has this
-//! program make the set once (`--ai-bikes-make`), and only paints that
-//! are new or changed are made again.
+//! AI-sharpened paints (Enhanced): upscaled on the player's own computer
+//! by Real-ESRGAN and kept at twice the size. Nothing of the games' is
+//! shipped: the launcher fetches the upscaler and has this program make
+//! each set once (`--ai-bikes-make`, `--ai-signs-make`), and only paints
+//! that are new or changed are made again. There are two sets, each with
+//! its own switch:
 //!
-//! The number plates stay the game's (they are painted from its digits),
-//! and so do the Free Pack's bikes and riders, which are already sharp.
+//! - bikes and riders (`--ai-bikes DIR`): the paints from the player's own
+//!   `RES/BIKE.RES` (their `BIKES` and `RIDERS` skins too) and the first
+//!   game's. The number plates stay the game's (they are painted from its
+//!   digits), and so do the Free Pack's bikes and riders, already sharp.
+//! - trackside signs (`--ai-signs DIR`): the stadiums' walls with their
+//!   sponsor boards (the `.TEX` sets) and the signs, banners, posters and
+//!   logo hay bales in `RES/OBJECTS.RES`.
 
 use crate::hires::{self, HiRes, Image};
 use mm2_formats::trn::Texture;
 use std::path::Path;
 use std::sync::OnceLock;
 
-static PACK: OnceLock<HiRes> = OnceLock::new();
+/// One of the sets, each with its own switch and folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Set {
+    Bikes,
+    Signs,
+}
+
+impl Set {
+    /// What it is, for the log.
+    fn what(self) -> &'static str {
+        match self {
+            Set::Bikes => "bike and rider paints",
+            Set::Signs => "trackside signs",
+        }
+    }
+
+    /// The word of the `ai-<word> N/M` lines the launcher reads.
+    pub fn word(self) -> &'static str {
+        match self {
+            Set::Bikes => "bikes",
+            Set::Signs => "signs",
+        }
+    }
+
+    fn pack(self) -> &'static OnceLock<HiRes> {
+        static BIKES: OnceLock<HiRes> = OnceLock::new();
+        static SIGNS: OnceLock<HiRes> = OnceLock::new();
+        match self {
+            Set::Bikes => &BIKES,
+            Set::Signs => &SIGNS,
+        }
+    }
+
+    /// Whether a texture from archive `archive` named `name` is one of
+    /// this set's.
+    fn has(self, archive: &str, name: &str) -> bool {
+        match self {
+            Set::Bikes => is_paint(archive, name),
+            Set::Signs => is_sign(archive, name),
+        }
+    }
+}
 
 /// The upscaler's model, as named in its `models` folder.
 pub const MODEL: &str = "realesrgan-x4plus";
@@ -22,26 +67,24 @@ pub const MODEL: &str = "realesrgan-x4plus";
 /// The list of what was made, and from which paint.
 const MADE: &str = "made.txt";
 
-/// Uses the paints in `dir` for every track and menu from now on.
-pub fn set(dir: &Path) {
+/// Uses the paints of `set` in `dir` for every track and menu from now on.
+pub fn set(set: Set, dir: &Path) {
     match HiRes::open(dir) {
         Ok(pack) => {
             eprintln!(
-                "{}: {} AI-sharpened bike and rider paints",
+                "{}: {} AI-sharpened {}",
                 dir.display(),
-                pack.len()
+                pack.len(),
+                set.what()
             );
-            let _ = PACK.set(pack);
+            let _ = set.pack().set(pack);
         }
         Err(e) => eprintln!(
-            "{}: {e}; the bikes and riders stay as they are",
-            dir.display()
+            "{}: {e}; the {} stay as they are",
+            dir.display(),
+            set.what()
         ),
     }
-}
-
-fn pack() -> Option<&'static HiRes> {
-    PACK.get()
 }
 
 /// Whether a texture from archive `archive` named `name` is one of the
@@ -52,19 +95,36 @@ fn is_paint(archive: &str, name: &str) -> bool {
         && !name.to_ascii_lowercase().starts_with("bikenumbers")
 }
 
+/// Words in the names of `OBJECTS.RES`'s signs: road and shop signs, the
+/// sponsors' banners and posters, the logo hay bales, the finish banner
+/// and arch, the podium and the blimp.
+const SIGN_WORDS: [&str; 7] = [
+    "sign", "logo", "poster", "banner", "archmap", "podium", "blimp",
+];
+
+/// Whether a texture from archive `archive` named `name` is a trackside
+/// sign: a stadium's walls (a `.TEX` set, with its sponsor boards) or one
+/// of the signs in `OBJECTS.RES`.
+fn is_sign(archive: &str, name: &str) -> bool {
+    let archive = archive.to_ascii_lowercase();
+    let name = name.to_ascii_lowercase();
+    archive.ends_with(".tex")
+        || archive == "objects.res" && SIGN_WORDS.iter().any(|w| name.contains(w))
+}
+
 /// The sharpened paint for texture `name` (key `key`) from `archive`, if
 /// there is one.
 pub fn image(archive: &str, name: &str, key: &str, tex: &Texture) -> Option<Image> {
-    if !is_paint(archive, name) {
-        return None;
-    }
-    pack()?.image(key, tex)
+    [Set::Bikes, Set::Signs]
+        .into_iter()
+        .filter(|s| s.has(archive, name))
+        .find_map(|s| s.pack().get()?.image(key, tex))
 }
 
 /// The sharpened first-game paint `name` (`mm1_red_bike04`), as width,
 /// height and RGBA in the paint's own row order.
 pub fn mm1(name: &str) -> Option<(u32, u32, Vec<u8>)> {
-    pack()?.raw(&mm1_key(name))
+    Set::Bikes.pack().get()?.raw(&mm1_key(name))
 }
 
 fn mm1_key(name: &str) -> String {
@@ -101,63 +161,95 @@ impl Source {
     }
 }
 
-/// The paints in `game`'s `BIKE.RES` (with the player's skins) and the
-/// first game's, when its files are there.
-fn sources(game: &Path) -> Vec<Source> {
+/// The textures of archive `file` (called `archive`, as the game names
+/// it) that are `set`'s, added to `out`.
+fn archive_sources(set: Set, file: &Path, archive: &str, out: &mut Vec<Source>) {
+    let bytes = match crate::read_archive(file) {
+        Ok(b) => b,
+        Err(e) => return eprintln!("{}: {e}", file.display()),
+    };
+    let Ok(ar) = mm2_formats::rs2::Archive::parse(&bytes) else {
+        return;
+    };
+    for e in ar.entries() {
+        let lower = e.name.to_ascii_lowercase();
+        if !lower.ends_with(".tga") || !set.has(archive, &e.name) {
+            continue;
+        }
+        let Ok(tex) = mm2_formats::texture::parse(ar.data(e)) else {
+            continue;
+        };
+        // Too small to have anything to sharpen.
+        if tex.size < 16 {
+            continue;
+        }
+        let key = hires::model_key(archive, &e.name);
+        if out.iter().any(|s: &Source| s.key == key) {
+            continue;
+        }
+        let rgba = mm2_formats::hires::export_rgba(&tex);
+        out.push(Source {
+            key,
+            width: tex.size,
+            height: tex.size,
+            rgba,
+        });
+    }
+}
+
+/// `set`'s paints in `game`: for the bikes, its `BIKE.RES` (with the
+/// player's skins) and the first game's, when its files are there; for the
+/// signs, its `OBJECTS.RES` and the stadiums' `.TEX` sets.
+fn sources(set: Set, game: &Path) -> Vec<Source> {
     let mut out = Vec::new();
-    match crate::read_archive(&game.join("RES").join("BIKE.RES")) {
-        Ok(bytes) => {
-            if let Ok(ar) = mm2_formats::rs2::Archive::parse(&bytes) {
-                for e in ar.entries() {
-                    let lower = e.name.to_ascii_lowercase();
-                    if !lower.ends_with(".tga") || !is_paint("BIKE.RES", &e.name) {
-                        continue;
-                    }
-                    let Ok(tex) = mm2_formats::texture::parse(ar.data(e)) else {
-                        continue;
-                    };
-                    // Too small to have anything to sharpen.
-                    if tex.size < 16 {
-                        continue;
-                    }
-                    let key = hires::model_key("BIKE.RES", &e.name);
-                    if out.iter().any(|s: &Source| s.key == key) {
-                        continue;
-                    }
-                    let rgba = mm2_formats::hires::export_rgba(&tex);
+    let res = game.join("RES");
+    match set {
+        Set::Bikes => {
+            archive_sources(set, &res.join("BIKE.RES"), "BIKE.RES", &mut out);
+            let mm1 = crate::mm1_rides::bikes()
+                .into_iter()
+                .chain(crate::mm1_rides::outfits());
+            for (_, paint) in mm1 {
+                if let Some((width, height, rgba)) = crate::mm1_rides::paint(&paint) {
                     out.push(Source {
-                        key,
-                        width: tex.size,
-                        height: tex.size,
+                        key: mm1_key(&paint),
+                        width,
+                        height,
                         rgba,
                     });
                 }
             }
         }
-        Err(e) => eprintln!("{}: {e}", game.display()),
-    }
-    let mm1 = crate::mm1_rides::bikes()
-        .into_iter()
-        .chain(crate::mm1_rides::outfits());
-    for (_, paint) in mm1 {
-        if let Some((width, height, rgba)) = crate::mm1_rides::paint(&paint) {
-            out.push(Source {
-                key: mm1_key(&paint),
-                width,
-                height,
-                rgba,
-            });
+        Set::Signs => {
+            archive_sources(set, &res.join("OBJECTS.RES"), "OBJECTS.RES", &mut out);
+            let mut sets: Vec<_> = std::fs::read_dir(&res)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.to_ascii_lowercase().ends_with(".tex"))
+                .collect();
+            sets.sort();
+            for name in sets {
+                archive_sources(set, &res.join(&name), &name.to_ascii_uppercase(), &mut out);
+            }
         }
     }
     out
 }
 
-/// Makes the sharpened paints for `game` in `out` with the upscaler
+/// Makes `set`'s sharpened paints for `game` in `out` with the upscaler
 /// `upscaler` and its `models` folder: only those not made yet, or whose
-/// paint changed. Prints `ai-bikes N/M` lines as it goes, for the
-/// launcher.
+/// paint changed. Prints `ai-bikes N/M` (or `ai-signs`) lines as it goes,
+/// for the launcher.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn make(game: &Path, upscaler: &Path, models: &Path, out: &Path) -> Result<(), String> {
+pub fn make(
+    set: Set,
+    game: &Path,
+    upscaler: &Path,
+    models: &Path,
+    out: &Path,
+) -> Result<(), String> {
     use std::collections::HashMap;
     use std::io::Write;
     fn io(p: &Path) -> impl Fn(std::io::Error) -> String + '_ {
@@ -173,7 +265,7 @@ pub fn make(game: &Path, upscaler: &Path, models: &Path, out: &Path) -> Result<(
                 .map(|(k, v)| (k.to_string(), v.to_string()))
         })
         .collect();
-    let all = sources(game);
+    let all = sources(set, game);
     let todo: Vec<&Source> = all
         .iter()
         .filter(|s| {
@@ -181,7 +273,7 @@ pub fn make(game: &Path, upscaler: &Path, models: &Path, out: &Path) -> Result<(
         })
         .collect();
     let total = todo.len();
-    println!("ai-bikes 0/{total}");
+    println!("ai-{} 0/{total}", set.word());
     let _ = std::io::stdout().flush();
     if todo.is_empty() {
         return Ok(());
@@ -249,7 +341,7 @@ pub fn make(game: &Path, upscaler: &Path, models: &Path, out: &Path) -> Result<(
             let mut list: Vec<_> = made.iter().map(|(k, v)| format!("{k} {v}\n")).collect();
             list.sort();
             std::fs::write(&made_path, list.concat()).map_err(io(&made_path))?;
-            println!("ai-bikes {done}/{total}");
+            println!("ai-{} {done}/{total}", set.word());
             let _ = std::io::stdout().flush();
         }
         Ok(())
@@ -325,6 +417,19 @@ fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signs_are_the_stadiums_and_signs() {
+        assert!(is_sign("EURO.TEX", "texturePanel52.tga"));
+        assert!(is_sign("OBJECTS.RES", "HayLogos01_08.tga"));
+        assert!(is_sign("objects.res", "Sign_SpeedLmt_07.tga"));
+        assert!(is_sign("OBJECTS.RES", "MtlArchMap_08.tga"));
+        assert!(!is_sign("OBJECTS.RES", "Jeep_08.tga"));
+        assert!(!is_sign("BIKE.RES", "HondaCR250_08.tga"));
+        assert!(!is_sign("MODELS.RES", "Signs_08.tga"));
+        assert!(!Set::Signs.has("BIKE.RES", "HondaCR250_08.tga"));
+        assert!(Set::Bikes.has("BIKE.RES", "HondaCR250_08.tga"));
+    }
 
     #[test]
     fn plates_and_other_archives_are_left_alone() {
