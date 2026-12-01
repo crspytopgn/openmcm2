@@ -1,3 +1,35 @@
+# OpenMCM2 0.9.4
+
+**Riding even closer to the original, Physics Studio, and sharing skins.**
+
+* **Steering and suspension closer to MM2.** We checked the bike frame
+  by frame against the original and found that MM2 works out lengths
+  with a quick lookup table that reads a touch low. That table shapes
+  the steering lock, the shock damping, wheelspin and air drag. The bike
+  now uses the same table, so it turns, leans and settles like MM2 down
+  to the last decimal. Each bike's tyre size also now comes from its own
+  model, and a tap on the steering keys moves the bars exactly as in MM2.
+* **Physics Studio** (Extras, off by default). Change gravity, engine
+  power, grip, springs and more, or pick a preset like Moon, Ice or
+  Monster, and share it with a code. You'll find it in the launcher, the
+  browser page and in the game under Options, Tweaks, Physics. While
+  anything is changed, laps don't go on the leaderboards. Back to the
+  original puts everything back.
+* **Share skins and mods.** Next to the shared Course Builder tracks,
+  you can now share your own bike paints, rider suits and links to mods,
+  and rate the ones others share. Only your own work, please.
+* **Share codes** (Extras, off by default). Copy a short code of your
+  settings, your AI rider line-up or your Practice spawn spots, and
+  paste a friend's.
+* **Your own AI riders** (Extras, off by default). Pick each computer
+  rider's bike, outfit and number for single races.
+* **Practice spawn markers** (Extras, off by default). In Practice, M
+  drops a marker and 1 to 9 puts you back on it.
+* **Checked leaderboard laps and a Live page.** A lap now goes on the
+  board once its ghost matches it. The new Live page on the site shows
+  who's riding, the week's best laps and records.
+* **Smooth slow motion** in trailer mode.
+
 # OpenMCM2 0.9.3
 
 **Smoother Enhanced+, a tidier launcher, and more MM1.**
