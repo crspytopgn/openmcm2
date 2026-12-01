@@ -197,3 +197,9 @@ footer { max-width: 1120px; margin: 72px auto 0; padding: 24px 24px 48px; border
 .thumbs a:hover span { color: var(--fg); }
 @media (max-width: 860px) { .thumbs { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 560px) { .thumbs { grid-template-columns: 1fr 1fr; } }
+.btn.big { font-size: 17px; padding: 15px 22px; }
+.btn.primary.tools { background: transparent; color: var(--accent); border: 2px solid var(--accent); }
+.btn.primary.tools:hover { background: rgba(163,194,74,.12); }
+.small-cta { margin-top: 12px; }
+@media (max-width: 480px) { .btn.big { width: 100%; text-align: center; } }
+@media (min-width: 861px) { .hero { grid-template-columns: 1fr 1fr; } }
