@@ -623,7 +623,9 @@ impl Bike {
         let c = if crashed { Controls::default() } else { controls };
         let prev_lean = self.o.prev_lean;
         self.rider.0 = c.steer.clamp(-1.0, 1.0);
-        self.rider.1 += (c.lean.clamp(-1.0, 1.0) - self.rider.1).clamp(-0.25, 0.25);
+        // ReadControlAxes (0x5289b0): the lean axis as it stands, its own
+        // ease in and a key let go snapping straight back to 0.
+        self.rider.1 = c.lean.clamp(-1.0, 1.0);
         if crashed {
             self.rider = (0.0, 0.0);
         }
