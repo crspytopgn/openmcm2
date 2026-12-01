@@ -477,6 +477,16 @@ impl Bike {
         Frame { origin: self.position - self.orientation * COM, o: self.orientation }
     }
 
+    /// The pose node's frame: the wheels, shocks and centre of mass hang
+    /// on the "Bike" frame, which the cross-up or a trick turns about the
+    /// model's origin (Bike 0x40d540 and the wheel nodes read it).
+    fn posed(&self, f: &Frame) -> Frame {
+        match self.body_turn() {
+            Some(turn) => Frame { origin: f.origin, o: f.o * Mat3::from_quat(turn) },
+            None => *f,
+        }
+    }
+
     fn set_frame(&mut self, f: Frame) {
         self.orientation = f.o;
         self.orthonormalize();
@@ -872,7 +882,7 @@ impl Bike {
             None => Angles::of(f.o.z_axis, f.o.y_axis),
         };
         self.o.saved = saved;
-        let mut center = f.point(COM);
+        let mut center = self.posed(&f).point(COM);
         // Bike::ApplySteerRate (0x40a8d0): the rider steers; once he is
         // thrown the bars swing on their own and take a share of the
         // frame's turn.
@@ -913,7 +923,7 @@ impl Bike {
         if !crashed {
             local_com.x = 0.0;
             local_com.z += (self.o.steer_value - 0.5) * 4.0;
-            center = f.point(local_com);
+            center = self.posed(&f).point(local_com);
         }
         self.o.pivot = local_com;
         self.o.front_lifted = wic > 0 && self.o.wheels[0].cp.penetration < -2.5;
@@ -1289,6 +1299,7 @@ impl Bike {
     /// Tire::UpdateSuspensionProbe (0x519c30): three looks at the ground
     /// under the rim, the deepest kept; then the solid objects.
     fn probe(&mut self, ground: &dyn Ground, i: usize, f: &Frame, saved: &Angles) {
+        let f = &self.posed(f);
         let center = self.wheel_center(i, f);
         let radius = self.tyre_radii[i];
         let (forward, mut side) = if i == 0 {
@@ -1436,7 +1447,7 @@ impl Bike {
     /// its shock against the ground.
     fn wheels_in_contact(&mut self, center: Vec3, w_world: Vec3, lst: f32, crashed: bool, linear: f32) {
         self.o.wheel_point = false;
-        let f = self.frame();
+        let f = self.posed(&self.frame());
         for i in 0..2 {
             if self.o.wheels[i].in_contact {
                 self.contact_patch(i, center, w_world, linear);

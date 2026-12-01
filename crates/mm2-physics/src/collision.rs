@@ -58,6 +58,32 @@ pub struct Crossing {
     pub object: u64,
 }
 
+/// What a hull's sweep against one object found (0x436720, then the
+/// object callback 0x439e10): in world space.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Swept {
+    pub object: u64,
+    /// The push that takes the hull back out (the sweep record's offset,
+    /// negated).
+    pub push: Vec3,
+    /// The crossings' mean place.
+    pub contact: Vec3,
+    /// The distinct face normals crossed.
+    pub normals: Vec<Vec3>,
+    /// How fast the object itself moves.
+    pub velocity: Vec3,
+}
+
+fn swept_world(object: u64, f: crate::sweep::Found, place: (Mat3, Vec3), velocity: Vec3) -> Option<Swept> {
+    (f.count > 0).then(|| Swept {
+        object,
+        push: place.0 * f.push,
+        contact: place.0 * (f.contact / f.count as f32) + place.1,
+        normals: f.normals.iter().map(|&n| place.0 * n).collect(),
+        velocity,
+    })
+}
+
 /// A triangle-tree traversal stack that lives on the caller's stack: a
 /// `.col` tree is only a few levels deep, so the common case allocates
 /// nothing at all. A heap spill holds the rest for a pathologically deep
@@ -299,6 +325,33 @@ impl Solid {
     }
 }
 
+impl Solid {
+    /// The game's sweep of a hull's point tree against this body (see
+    /// [`crate::sweep`]).
+    pub fn sweep(&self, points: &crate::sweep::PointTree, now: (Mat3, Vec3), was: (Mat3, Vec3), centre: Vec3, reach: f32) -> Option<crate::sweep::Found> {
+        use crate::sweep::{key, TriView};
+        if self.nodes.is_empty() {
+            return None;
+        }
+        let swept = self.position.distance(self.was.1);
+        if centre.distance(self.centre) > self.radius + reach + swept {
+            return None;
+        }
+        let tri = |i: usize| match self.nodes[i] {
+            Node::Inner { bounds, right } => {
+                let half = Vec3::from(bounds.half);
+                TriView::Inner { key: key(half), centre: Vec3::from(bounds.center), half, right }
+            }
+            Node::Leaf(t) => TriView::Leaf {
+                normal: Vec3::from(t.normal),
+                d: t.d,
+                corners: t.vertices.map(|v| self.vertices[v as usize]),
+            },
+        };
+        Some(crate::sweep::sweep(points, now, was, (self.rotation, self.position), self.was, &tri))
+    }
+}
+
 /// Whether `p`, on the plane of triangle `abc` with normal `n`, is inside
 /// it (0x4287a0).
 fn inside_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3, n: Vec3) -> bool {
@@ -336,27 +389,52 @@ impl Trunk {
 }
 
 impl Trunk {
-    /// A point moving into the trunk's side from outside (the trunk
-    /// prisms are collision objects like any other, 0x43b180).
+    /// A point moving into the trunk's side from outside. The game's
+    /// trunk is a 16-sided prism (its collision hull, 32 side triangles,
+    /// no caps: corners at every 22.5 degrees from +x round to +z), and a
+    /// segment counts where it first enters a side face from the front
+    /// (SegmentTriangleQuery 0x427c10, 0x4275f0 mode 1).
     pub fn crossing(&self, from: Vec3, to: Vec3) -> Option<Crossing> {
-        if to.y < self.base.y || to.y > self.base.y + self.height {
-            return None;
+        const SIDES: usize = 16;
+        let step = std::f32::consts::TAU / SIDES as f32;
+        let (half_sin, half_cos) = (step * 0.5).sin_cos();
+        let inset = self.radius * half_cos;
+        let half_width = self.radius * half_sin;
+        let a = from - self.base;
+        let b = to - self.base;
+        let dir = b - a;
+        let mut best: Option<(f32, Vec3, f32)> = None;
+        for k in 0..SIDES {
+            let (sin, cos) = (step * (k as f32 + 0.5)).sin_cos();
+            let n = Vec3::new(cos, 0.0, sin);
+            let into = dir.dot(n);
+            if into >= 0.0 {
+                continue;
+            }
+            let t = -(a.dot(n) - inset) / into;
+            if !(0.0..=1.0).contains(&t) || best.is_some_and(|(bt, _, _)| t >= bt) {
+                continue;
+            }
+            let hit = a + dir * t;
+            if hit.y < 0.0 || hit.y > self.height || hit.dot(Vec3::new(-sin, 0.0, cos)).abs() > half_width {
+                continue;
+            }
+            best = Some((t, n, inset - b.dot(n)));
         }
-        let flat = |p: Vec3| Vec3::new(p.x - self.base.x, 0.0, p.z - self.base.z);
-        let (a, b) = (flat(from), flat(to));
-        let (da, db) = (a.length(), b.length());
-        if da < self.radius || db >= self.radius || db < 1e-5 {
-            return None;
-        }
-        let normal = b / db;
+        let (along, normal, depth) = best?;
         Some(Crossing {
             normal,
-            depth: self.radius - db,
-            point: Vec3::new(self.base.x, to.y, self.base.z) + normal * self.radius,
-            along: (da - self.radius) / (da - db).max(1e-5),
+            depth,
+            point: self.base + a + dir * along,
+            along,
             velocity: Vec3::ZERO,
-            object: (1 << 63) | ((self.base.x.to_bits() as u64) << 31) ^ self.base.z.to_bits() as u64,
+            object: self.id(),
         })
+    }
+
+    /// The trunk as an object: by where it stands.
+    pub fn id(&self) -> u64 {
+        (1 << 63) | ((self.base.x.to_bits() as u64) << 31) ^ self.base.z.to_bits() as u64
     }
 }
 
@@ -408,6 +486,26 @@ impl Trunks {
             }
         }
         best
+    }
+
+    /// The trunks whose prisms could reach a sphere, in their cells'
+    /// order.
+    pub fn near(&self, centre: Vec3, radius: f32) -> Vec<Trunk> {
+        let (lo, hi) = (Self::cell(centre - Vec3::splat(radius)), Self::cell(centre + Vec3::splat(radius)));
+        let mut out = Vec::new();
+        for x in lo.0 - 1..=hi.0 + 1 {
+            for z in lo.1 - 1..=hi.1 + 1 {
+                for t in self.cells.get(&(x, z)).into_iter().flatten() {
+                    let flat = Vec3::new(centre.x - t.base.x, 0.0, centre.z - t.base.z).length();
+                    let y = centre.y.clamp(t.base.y, t.base.y + t.height);
+                    let off = Vec3::new(flat, centre.y - y, 0.0).length();
+                    if off <= t.radius + radius {
+                        out.push(*t);
+                    }
+                }
+            }
+        }
+        out
     }
 
     pub fn sphere(&self, centre: Vec3, radius: f32) -> Option<Hit> {
@@ -462,6 +560,35 @@ impl World {
                 .chain(self.trunks.crossing(from, to))
                 .min_by(|a, b| a.along.total_cmp(&b.along))
         })
+    }
+
+    /// The game's sweep of a hull's point tree (placed `now`, and `was` the
+    /// step before) against each solid and trunk within `reach` of
+    /// `centre`, in turn: each object's push moves the hull on for the
+    /// next.
+    pub fn sweep(&self, points: &crate::sweep::PointTree, now: (Mat3, Vec3), was: (Mat3, Vec3), centre: Vec3, reach: f32) -> Vec<Swept> {
+        let mut out: Vec<Swept> = Vec::new();
+        let mut shift = Vec3::ZERO;
+        self.near(centre, reach, |solids| {
+            for (i, s) in solids {
+                let at = (now.0, now.1 + shift);
+                if let Some(hit) = s.sweep(points, at, was, centre + shift, reach).and_then(|f| swept_world(i as u64, f, (s.rotation, s.position), s.velocity)) {
+                    shift += hit.push;
+                    out.push(hit);
+                }
+            }
+        });
+        for t in self.trunks.near(centre, reach) {
+            let tree = crate::sweep::TrunkTree::new(t.radius, t.height);
+            let place = (Mat3::IDENTITY, t.base);
+            let at = (now.0, now.1 + shift);
+            let f = crate::sweep::sweep(points, at, was, place, place, &|i| tree.node(i));
+            if let Some(hit) = swept_world(t.id(), f, place, Vec3::ZERO) {
+                shift += hit.push;
+                out.push(hit);
+            }
+        }
+        out
     }
 
     /// The first face of the solids `keep` keeps (by index), and of the
