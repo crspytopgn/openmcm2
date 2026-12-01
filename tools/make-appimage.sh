@@ -2,11 +2,14 @@
 # Packs the Linux release programs into one OpenMCM2 AppImage, with its
 # icon and menu entry: a single file to download, make executable and
 # start (or add to Steam on a Steam Deck).
-# Usage: sh tools/make-appimage.sh <folder with the programs> <out.AppImage>
+# Usage: sh tools/make-appimage.sh <folder with the programs> <out.AppImage> [<libs folder>]
+# The libs folder (from tools/appimage-libs.sh) goes into usr/lib; AppRun
+# uses it only on systems without their own copy.
 set -e
 bin=$1
 out=$2
-[ -n "$bin" ] && [ -n "$out" ] || { echo "usage: $0 <bin folder> <out.AppImage>" >&2; exit 2; }
+libs=$3
+[ -n "$bin" ] && [ -n "$out" ] || { echo "usage: $0 <bin folder> <out.AppImage> [<libs folder>]" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -16,6 +19,10 @@ mkdir -p "$app/usr/bin" "$app/usr/share/applications" "$app/usr/share/icons/hico
 cp "$bin/mm2-launcher" "$bin/mm2-viewer" "$bin/mm2-tools" "$app/usr/bin/"
 cp "$root/assets/linux/AppRun" "$app/AppRun"
 chmod +x "$app/AppRun" "$app/usr/bin/"*
+if [ -n "$libs" ]; then
+  mkdir -p "$app/usr/lib"
+  cp "$libs"/*.so.* "$app/usr/lib/"
+fi
 cp "$root/assets/linux/openmcm2.desktop" "$app/openmcm2.desktop"
 cp "$root/assets/linux/openmcm2.desktop" "$app/usr/share/applications/"
 cp "$root/assets/icon/icon-256.png" "$app/openmcm2.png"

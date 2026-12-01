@@ -53,8 +53,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           docker run --rm -v "$PWD":/w -w /w -e OPENMCM2_VERSION -e VERSION almalinux:8 \
-            sh tools/linux-build.sh cargo build --release --locked -p mm2-viewer -p mm2-launcher -p mm2-tools --target ${{ matrix.target }}
-          sudo chown -R "$(id -u):$(id -g)" target
+            sh -c 'sh tools/linux-build.sh cargo build --release --locked -p mm2-viewer -p mm2-launcher -p mm2-tools --target ${{ matrix.target }} && sh tools/appimage-libs.sh appimage-libs'
+          sudo chown -R "$(id -u):$(id -g)" target appimage-libs
       - name: Package
         shell: bash
         run: |
@@ -84,7 +84,7 @@ jobs:
               # entry (for the Steam Deck and other Linux handhelds).
               # appimagetool checks the menu entry with desktop-file-validate.
               sudo apt-get install -y -q desktop-file-utils >/dev/null
-              sh tools/make-appimage.sh "$bin" "$dir.AppImage" ;;
+              sh tools/make-appimage.sh "$bin" "$dir.AppImage" appimage-libs ;;
           esac
       - uses: actions/upload-artifact@v4
         with:

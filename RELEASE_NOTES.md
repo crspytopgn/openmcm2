@@ -1,3 +1,12 @@
+# OpenMCM2 0.9.6
+
+**The Linux AppImage starts on more systems.**
+
+* **AppImage fix.** On Linux systems without the libxkbcommon-x11 library
+  (some minimal installs, Wayland-only desktops and containers), the
+  AppImage closed straight away. It now carries its own copy and uses it
+  only when your system has none.
+
 # OpenMCM2 0.9.5
 
 **Trees and fences hit like the original, sharper trackside signs, and a new website.**
