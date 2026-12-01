@@ -203,3 +203,8 @@ footer { max-width: 1120px; margin: 72px auto 0; padding: 24px 24px 48px; border
 .small-cta { margin-top: 12px; }
 @media (max-width: 480px) { .btn.big { width: 100%; text-align: center; } }
 @media (min-width: 861px) { .hero { grid-template-columns: 1fr 1fr; } }
+.os { display: inline-flex; gap: 6px; vertical-align: -0.15em; margin-right: 6px; transform: skewX(12deg); }
+.os i { display: inline-block; width: 1.05em; height: 1.05em; background: currentColor; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+.os-apple { --m: url(img/os-apple.svg); }
+.os-windows { --m: url(img/os-windows.svg); }
+.os-linux { --m: url(img/os-linux.svg); }
