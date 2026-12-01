@@ -16,27 +16,35 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="home">
+<body class="home modern">
 
+<div class="m-announce"><a href="https://github.com/crspytopgn/openmcm2/releases/latest"><span class="m-pill">New</span> Version <span class="ver">0.9.4</span> is out. See what's new <span aria-hidden="true">&rarr;</span></a></div>
 <header class="site-nav"><div class="bar">
   <a class="brand" href=""><img src="img/logo.svg" alt="OpenMCM2" width="191" height="30"></a>
   <nav class="menu" aria-label="Site"><a href="" class=on aria-current=page>Home</a><a href="features/">Features</a><a href="gallery/">Gallery</a><a href="live/"><span class=dot></span>Live</a><a href="community/">Community</a><a href="tools/">Tools</a><a href="https://github.com/crspytopgn/openmcm2">GitHub</a></nav>
   <a class="btn primary nav-play" href="play/">Play</a>
 </div></header>
 
-<section class="big-hero" style="--hero:url(img/hero-dusk.jpg)">
-  <div class="inner">
-    <p class="eyebrow">Version <span class="ver">0.9.4</span> · free and open source</p>
-    <h1>Motocross Madness&nbsp;2,<br>back on track</h1>
-    <p class="lede">A free, open-source engine for the 2000 classic. Play with your own copy or the free demo, on Mac, Windows, Linux or right in your browser.</p>
-    <div class="cta">
-      <a class="btn primary big" href="play/">Play in your browser</a>
-      <a class="btn primary big tools" href="tools/">Open the Tools</a>
-      <a class="btn big dl" href="https://github.com/crspytopgn/openmcm2/releases/latest"><span class="os" aria-hidden="true"><i class="os-apple"></i><i class="os-windows"></i><i class="os-linux"></i></span> Download <span class="ver">0.9.4</span></a>
+
+
+<section class="m-hero" style="--hero:url(img/hero-dusk.jpg)">
+  <div class="m-hero-in">
+    <a class="m-status" id="live-strip" href="live/" hidden><span class="dot"></span><span id="s-riding-wrap"><b id="s-riding">0</b> riding now · </span><b id="s-players">0</b> players · <b id="s-races">0</b> races</a>
+    <h1>Back on<br>track.</h1>
+    <div class="m-hero-foot">
+      <p>Motocross Madness&nbsp;2, free and open source. Play your own copy or the free demo on Mac, Windows, Linux or in your browser.</p>
+      <div class="cta">
+        <a class="btn primary big" href="play/">Play in your browser</a>
+        <a class="btn big dl" href="https://github.com/crspytopgn/openmcm2/releases/latest"><span class="os" aria-hidden="true"><i class="os-apple"></i><i class="os-windows"></i><i class="os-linux"></i></span> Download</a>
+        <a class="m-textlink" href="tools/">Open the Tools &rarr;</a>
+      </div>
     </div>
-    <p class="live-strip" id="live-strip" hidden><a href="live/"><span class="dot"></span><span id="s-riding-wrap"><b id="s-riding">0</b> riding now · </span><b id="s-players">0</b> players · <b id="s-hours">0</b> hours ridden · <b id="s-races">0</b> races</a></p>
   </div>
 </section>
+
+<div class="m-runs" aria-label="Runs on">
+  <span>Runs on</span><b title="Windows 10 and 11">Windows</b><b title="Apple silicon and Intel Macs">macOS</b><b title="AppImage and .deb">Linux</b><b title="Take the AppImage">Steam Deck</b><b title="Chrome, Edge or Safari 26, on a computer, phone or tablet">Your browser</b><span id="s-hours-wrap"><b id="s-hours">0</b> hours ridden</span>
+</div>
 
 <section class="look-band" aria-label="Original or Enhanced">
   <div class="look-cmp" id="lookcmp" style="--pos:50%">
@@ -51,100 +59,93 @@
   <p class="look-note">* Bikes, riders and trackside signs shown with <b>AI sharpen (2x)</b>, built-in options in the launcher under Enhanced. It runs once on your own computer.</p>
 </section>
 
-<main>
+<main class="m-main">
+
 <section id="play">
-  <h2>Pick how you play</h2>
-  <div class="ways">
-    <article class="tip" tabindex="0" data-tip="Your CD, a CD image (.iso, .bin/.cue, .img, .mdf, .nrg), the installed game folder, or a .zip of any of these. Files are read on your own device and never uploaded.">
-      <img src="img/nat-battle.jpg" alt="" loading="lazy">
-      <h3>Your own MM2</h3><p>Point it at your CD, a CD image or your game folder. Everything is read on your own device.</p>
+  <div class="m-head"><p class="m-kicker">Start</p><h2>Pick how you play</h2></div>
+  <div class="m-plans">
+    <article class="m-plan rec tip" tabindex="0" data-tip="Your CD, a CD image (.iso, .bin/.cue, .img, .mdf, .nrg), the installed game folder, or a .zip of any of these. Files are read on your own device and never uploaded.">
+      <span class="m-tag">Best</span>
+      <h3>Your own MM2</h3>
+      <p>The full game, every track and bike.</p>
+      <ul><li>CD, CD image or game folder</li><li>Read on your own device</li><li>Original or Enhanced look</li></ul>
+      <a class="btn primary" href="play/">Play now</a>
     </article>
-    <article class="tip" tabindex="0" data-tip="Press Play the free MM2 demo and it fetches Microsoft's 2000 demo from the Internet Archive. Its tracks play with the original graphics and menus.">
-      <img src="img/new-demo.jpg" alt="" loading="lazy">
-      <h3>The free MM2 demo</h3><p>No copy? We fetch Microsoft's free 2000 demo for you, original graphics and all.</p>
+    <article class="m-plan tip" tabindex="0" data-tip="Press Play the free MM2 demo and it fetches Microsoft's 2000 demo from the Internet Archive. Its tracks play with the original graphics and menus.">
+      <h3>The free MM2 demo</h3>
+      <p>No copy? We fetch Microsoft's free demo.</p>
+      <ul><li>Original graphics and menus</li><li>Nothing to find or buy</li><li>Online races and boards</li></ul>
+      <a class="btn" href="play/">Try the demo</a>
     </article>
-    <article class="tip" tabindex="0" data-tip="The Free Pack: new bikes, riders, a night supercross stadium and 38 tracks, all ours or openly licensed.">
-      <img src="img/free-sx-night.jpg" alt="" loading="lazy">
-      <h3>Free graphics</h3><p>Our own bikes, riders and 38 tracks. The whole game works with no MM2 files at all.</p>
+    <article class="m-plan tip" tabindex="0" data-tip="The Free Pack: new bikes, riders, a night supercross stadium and 38 tracks, all ours or openly licensed.">
+      <h3>Free graphics</h3>
+      <p>Our own art. No MM2 files at all.</p>
+      <ul><li>Open-source bikes and riders</li><li>38 tracks and a night stadium</li><li>Free to share</li></ul>
+      <a class="btn" href="play/">Play free</a>
     </article>
-  </div>
-  <div class="cta">
-    <a class="btn primary" href="play/">Play in your browser</a>
-    <a class="btn dl" href="https://github.com/crspytopgn/openmcm2/releases/latest"><span class="os" aria-hidden="true"><i class="os-apple"></i><i class="os-windows"></i><i class="os-linux"></i></span> Download for Mac, Windows, Linux</a>
-  </div>
-</section>
-<section>
-  <div class="setup">
-    <article><b>1</b><div><h3>Download</h3><p>Get it for Mac, Windows or Linux from the <a href="https://github.com/crspytopgn/openmcm2/releases/latest">releases page</a>. Steam Deck? Take the AppImage.</p></div></article>
-    <article><b>2</b><div><h3>Add your game</h3><p>Pick your CD, a CD image or game folder. Or choose the free demo or free graphics.</p></div></article>
-    <article><b>3</b><div><h3>Ride</h3><p>Pick the original or enhanced look and press Play.</p></div></article>
-    <article><b>?</b><div><h3>In the browser</h3><p>Chrome, Edge or Safari&nbsp;26 on a computer, phone or tablet. <a href="more/#install">Setup help</a>.</p></div></article>
   </div>
 </section>
 
 <section>
-  <div class="sec-head"><h2>Highlights</h2><a href="features/">All features &rarr;</a></div>
-  <div class="fgrid">
-      <article class="fcard"><img src="img/course-builder-poster.jpg" alt="" loading="lazy"><div><h3><a href="img/course-builder.mp4">Course Builder</a></h3><p>Draw a line, add jumps, whoops and bales, paint the ground, then ride it. Surprise me builds a whole track in one click, and tracks save for the original MM2 too.</p></div></article>
-      <article class="fcard"><img src="img/tools-garage.jpg" alt="" loading="lazy"><div><h3><a href="tools/">The Tools</a></h3><p>Every file, bike and rider in 3D with all their animations. Fly round any track and paint your own skins. In your browser, nothing uploaded.</p></div></article>
-      <article class="fcard"><img src="img/drive-heli.jpg" alt="" loading="lazy"><div><h3>Drive the scenery</h3><p>A hidden extra in Extras. Press V by a car, train, plane or helicopter to jump in. Each one has its own weight, springs and engine sound.</p></div></article>
-      <article class="fcard"><img src="img/nat-butte.jpg" alt="" loading="lazy"><div><h3><a href="#live">Online boards and ghosts</a></h3><p>Every checked lap goes on the online boards. Race the fastest lap's ghost, or race friends with a race code or invite link.</p></div></article>
+  <div class="m-head"><p class="m-kicker">What's in it</p><h2>More than a port</h2><a class="m-more" href="features/">All features &rarr;</a></div>
+  <div class="m-bento">
+    <a class="m-cell big" href="img/course-builder.mp4" style="--bg:url(img/course-builder-poster.jpg)"><div><h3>Course Builder</h3><p>Draw a line, add jumps, ride it. Saves for the original MM2 too.</p></div></a>
+    <a class="m-cell" href="tools/" style="--bg:url(img/tools-garage.jpg)"><div><h3>The Tools</h3><p>Bikes, riders and tracks in 3D. Paint skins.</p></div></a>
+    <a class="m-cell" href="live/" style="--bg:url(img/nat-butte.jpg)"><div><h3>Online boards</h3><p>Checked laps, ghosts and race codes.</p></div></a>
+    <a class="m-cell" href="features/" style="--bg:url(img/drive-heli.jpg)"><div><h3>Drive the scenery</h3><p>Press V by a car, train, plane or chopper.</p></div></a>
+    <a class="m-cell" href="features/" style="--bg:url(img/free-sx-night.jpg)"><div><h3>Free Pack</h3><p>Our own bikes, riders and tracks.</p></div></a>
   </div>
 </section>
 
-<section class="gallery">
-  <div class="sec-head"><h2>Gallery</h2><a href="gallery/">All 32 pictures &rarr;</a></div>
-  <div class="thumbs strip8">
-    <a href="img/sx-air.jpg"><img src="img/sx-air.jpg" alt="Big air in supercross" loading="lazy"><span>Big air in supercross</span></a>
-    <a href="img/nat-palms.jpg"><img src="img/nat-palms.jpg" alt="Nationals among the palms" loading="lazy"><span>Nationals among the palms</span></a>
-    <a href="img/sx-crash.jpg"><img src="img/sx-crash.jpg" alt="And the crashes" loading="lazy"><span>And the crashes</span></a>
-    <a href="img/baja-desert.jpg"><img src="img/baja-desert.jpg" alt="Baja in the desert" loading="lazy"><span>Baja in the desert</span></a>
-    <a href="img/enduro-snow.jpg"><img src="img/enduro-snow.jpg" alt="Enduro in the snow" loading="lazy"><span>Enduro in the snow</span></a>
-    <a href="img/quarry.jpg"><img src="img/quarry.jpg" alt="Stunt Quarry" loading="lazy"><span>Stunt Quarry</span></a>
-    <a href="img/enduro-airfield.jpg"><img src="img/enduro-airfield.jpg" alt="Enduro gates" loading="lazy"><span>Enduro gates</span></a>
-    <a href="img/sx-whoops.jpg"><img src="img/sx-whoops.jpg" alt="Supercross whoops" loading="lazy"><span>Supercross whoops</span></a>
+<section id="live">
+  <div class="m-head"><p class="m-kicker"><span class="dot"></span> Live</p><h2>On the boards</h2><a class="m-more" href="live/">Leaderboards &rarr;</a></div>
+  <div class="m-stats">
+    <div title="Riders in the free roam rooms and in open races now"><b id="t-riding">–</b><span>riding now</span></div>
+    <div title="New best laps set in the last 7 days"><b id="t-laps">–</b><span>best laps this week</span></div>
+    <div title="Players who share their playtime (it's anonymous)"><b id="t-players">–</b><span>players</span></div>
+    <div title="Hours ridden by players who share their playtime"><b id="t-hours">–</b><span>hours ridden</span></div>
+    <div title="Races started by players who share their playtime"><b id="t-races">–</b><span>races</span></div>
   </div>
-</section>
-
-<section>
-  <div class="sec-head"><h2>Live</h2><a href="live/">Leaderboards &rarr;</a></div>
-  <div class="tiles">
-    <div class="tile live" title="Riders in the free roam rooms and in open races now"><b id="t-riding">–</b><span>riding now</span></div>
-    <div class="tile" title="New best laps set in the last 7 days"><b id="t-laps">–</b><span>best laps this week</span></div>
-    <div class="tile" title="Players who share their playtime (it's anonymous)"><b id="t-players">–</b><span>players</span></div>
-    <div class="tile" title="Hours ridden by players who share their playtime"><b id="t-hours">–</b><span>hours ridden</span></div>
-    <div class="tile" title="Races started by players who share their playtime"><b id="t-races">–</b><span>races</span></div>
-  </div>
-  <div class="cols3" style="margin-top:28px">
+  <div class="m-lists">
     <div><h3 class="small">Latest best laps</h3><ul class="list" id="recent"><li class="empty">Loading…</li></ul></div>
     <div><h3 class="small" title="Who holds 1st place on the most boards">Most records</h3><ul class="list" id="kings"><li class="empty">Loading…</li></ul></div>
     <div><h3 class="small" title="Boards where 2nd place is closest to 1st">Closest records</h3><ul class="list" id="closest"><li class="empty">Loading…</li></ul></div>
   </div>
 </section>
 
-<section id="support">
- <div class="support">
-  <div>
-    <h2>Help keep it going</h2>
-    <p>OpenMCM2 is free and always will be. A small donation helps cover the running costs and pays for more updates.</p>
+<section class="gallery">
+  <div class="m-head"><p class="m-kicker">Gallery</p><h2>Every kind of race</h2><a class="m-more" href="gallery/">All 32 pictures &rarr;</a></div>
+  <div class="thumbs m-rail">
+    <a href="img/sx-air.jpg"><img src="img/sx-air.jpg" alt="Big air in supercross" loading="lazy"><span>Big air in supercross</span></a>
+    <a href="img/nat-palms.jpg"><img src="img/nat-palms.jpg" alt="Nationals among the palms" loading="lazy"><span>Nationals among the palms</span></a>
+    <a href="img/baja-desert.jpg"><img src="img/baja-desert.jpg" alt="Baja in the desert" loading="lazy"><span>Baja in the desert</span></a>
+    <a href="img/enduro-snow.jpg"><img src="img/enduro-snow.jpg" alt="Enduro in the snow" loading="lazy"><span>Enduro in the snow</span></a>
+    <a href="img/quarry.jpg"><img src="img/quarry.jpg" alt="Stunt Quarry" loading="lazy"><span>Stunt Quarry</span></a>
+    <a href="img/sx-crash.jpg"><img src="img/sx-crash.jpg" alt="And the crashes" loading="lazy"><span>And the crashes</span></a>
+    <a href="img/enduro-airfield.jpg"><img src="img/enduro-airfield.jpg" alt="Enduro gates" loading="lazy"><span>Enduro gates</span></a>
+    <a href="img/sx-whoops.jpg"><img src="img/sx-whoops.jpg" alt="Supercross whoops" loading="lazy"><span>Supercross whoops</span></a>
   </div>
-  <div class="support-btns">
-    <a class="btn primary" href="https://ko-fi.com/crspytopgn"><span aria-hidden="true">♥</span> Ko-fi</a>
-    <a class="btn" href="https://github.com/sponsors/crspytopgn">GitHub Sponsors</a>
-  </div>
- </div>
 </section>
 
-
-<section class="credits">
-  <h2>Thanks</h2>
-  <p>To Rainbow Studios, for a game we still want to play. To Andrew Boudreau, whose <a href="https://andrewboudreau.github.io/motocross-madness-2-decomp/">MM2 decompilation</a> helped us match the physics, cameras and computer riders. To Daniel, whose <a href="https://github.com/dwolp/MCM2">fork</a> gave us many fixes and most of the Extras. To <a href="https://mdxracing.com">MDX Racing</a>, <a href="https://openmw.org">OpenMW</a>, <a href="https://ffmpeg.org">FFmpeg</a> and <a href="https://ambientcg.com">ambientCG</a>.</p>
-  <p class="note"><b>How it's made:</b> one fan's project, written in Rust with help from <a href="https://claude.com/claude-code">Claude Code</a>. <a href="more/">More details</a>.</p>
+<section class="m-duo">
+  <div class="m-card" id="support">
+    <p class="m-kicker">Support</p>
+    <h2>Help keep it going</h2>
+    <p>OpenMCM2 is free and always will be. A small donation covers the running costs and pays for more updates.</p>
+    <div class="cta"><a class="btn primary" href="https://ko-fi.com/crspytopgn"><span aria-hidden="true">♥</span> Ko-fi</a><a class="btn" href="https://github.com/sponsors/crspytopgn">GitHub Sponsors</a></div>
+  </div>
+  <div class="m-card credits">
+    <p class="m-kicker">Thanks</p>
+    <p>To Rainbow Studios, for a game we still want to play. To Andrew Boudreau, whose <a href="https://andrewboudreau.github.io/motocross-madness-2-decomp/">MM2 decompilation</a> helped us match the physics, cameras and computer riders. To Daniel, whose <a href="https://github.com/dwolp/MCM2">fork</a> gave us many fixes and most of the Extras. To <a href="https://mdxracing.com">MDX Racing</a>, <a href="https://openmw.org">OpenMW</a>, <a href="https://ffmpeg.org">FFmpeg</a> and <a href="https://ambientcg.com">ambientCG</a>.</p>
+    <p class="note"><b>How it's made:</b> one fan's project, written in Rust with help from <a href="https://claude.com/claude-code">Claude Code</a>. <a href="more/">More details</a>.</p>
+  </div>
 </section>
 
 </main>
 
-<footer>
+<footer class="m-foot">
+  <div class="m-foot-links"><a href="features/">Features</a><a href="gallery/">Gallery</a><a href="live/">Live</a><a href="community/">Community</a><a href="tools/">Tools</a><a href="help/">Help</a><a href="more/">More</a><a href="https://github.com/crspytopgn/openmcm2">GitHub</a></div>
+  <p class="m-word" aria-hidden="true">OPENMCM2</p>
   <p>OpenMCM2 is an independent fan project. It is not affiliated with, endorsed by or sponsored by Microsoft or Rainbow Studios. Motocross Madness is a trademark of Microsoft Corporation, and the game, its data and artwork are © Microsoft. This project contains no game files: you need your own copy of Motocross Madness&nbsp;2. Code licensed MIT or Apache-2.0 (the Indeo decoder LGPL-2.1).</p>
 </footer>
 

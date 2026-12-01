@@ -12,8 +12,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../style.css">
 </head>
-<body>
+<body class="modern">
 
+<div class="m-announce"><a href="https://github.com/crspytopgn/openmcm2/releases/latest"><span class="m-pill">New</span> Version <span class="ver">0.9.4</span> is out. See what's new <span aria-hidden="true">&rarr;</span></a></div>
 <header class="site-nav"><div class="bar">
   <a class="brand" href="../"><img src="../img/logo.svg" alt="OpenMCM2" width="191" height="30"></a>
   <nav class="menu" aria-label="Site"><a href="../">Home</a><a href="../features/">Features</a><a href="../gallery/">Gallery</a><a href="../live/"><span class=dot></span>Live</a><a href="../community/">Community</a><a href="../tools/">Tools</a><a href="https://github.com/crspytopgn/openmcm2">GitHub</a></nav>
@@ -86,8 +87,11 @@ cargo build --release -p mm2-viewer -p mm2-launcher
 
 </main>
 
-<footer>
-  <p>OpenMCM2 is an independent fan project. It is not affiliated with, endorsed by or sponsored by Microsoft or Rainbow Studios. Motocross Madness is a trademark of Microsoft Corporation, and the game, its data and artwork are © Microsoft. This project contains no game files. Code licensed MIT or Apache-2.0 (the Indeo decoder LGPL-2.1).</p>
+<footer class="m-foot">
+  <div class="m-foot-links"><a href="../features/">Features</a><a href="../gallery/">Gallery</a><a href="../live/">Live</a><a href="../community/">Community</a><a href="../tools/">Tools</a><a href="../help/">Help</a><a href="../more/">More</a><a href="https://github.com/crspytopgn/openmcm2">GitHub</a></div>
+  <p class="m-word" aria-hidden="true">OPENMCM2</p>
+  <p>OpenMCM2 is an independent fan project. It is not affiliated with, endorsed by or sponsored by Microsoft or Rainbow Studios. Motocross Madness is a trademark of Microsoft Corporation, and the game, its data and artwork are © Microsoft. This project contains no game files: you need your own copy of Motocross Madness&nbsp;2. Code licensed MIT or Apache-2.0 (the Indeo decoder LGPL-2.1).</p>
 </footer>
+<script>fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest').then(function(r){return r.ok?r.json():null}).then(function(r){var v=r&&/^v?(\d+\.\d+\.\d+)$/.exec(r.tag_name||'');if(v)document.querySelectorAll('.ver').forEach(function(e){e.textContent=v[1]})}).catch(function(){});</script>
 </body>
 </html>
