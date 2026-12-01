@@ -81,7 +81,7 @@ export async function mount(app, panel) {
     box.replaceChildren();
     if (!listTracks()) {
       box.append(
-        el("p", { className: "hint", textContent: "No tracks here yet. Pick your game, or add a track's .zip or .env (from MDX Racing, say) at the top of the page." }),
+        el("p", { className: "hint", textContent: "No tracks here yet. Pick your game above, or add a track (.zip or .env)." }),
         el("p", { className: "hint", textContent: "The Free Pack download doesn't hold its tracks. Pick the Free Pack .zip from the desktop version to see them." })
       );
       return;

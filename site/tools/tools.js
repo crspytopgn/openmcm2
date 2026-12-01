@@ -21,7 +21,8 @@ function describe() {
   if (lib.has("game")) parts.push(`your game (${lib.files("game").length} files)`);
   if (lib.has("pack")) parts.push(`the Free Pack ${lib.packVersion || ""} (each file comes down when you open it)`.replace("  ", " "));
   if (lib.has("mine")) parts.push(`${lib.files("mine").length} of your own tracks`);
-  status(parts.length ? "Looking at " + parts.join(", ") + "." : "Nothing picked yet. Pick your game, or use the Free Pack if you don't have the game.");
+  status(parts.length ? "Looking at " + parts.join(", ") + "." : "Pick your game, or the free graphics if you don't have it.");
+  $("sources").classList.toggle("need", !parts.length);
 }
 lib.onChange(describe);
 
@@ -87,17 +88,31 @@ const loaders = {
   paint: () => import("./paint.js"),
   builder: () => import("./builder.js"),
 };
+// No tool picked: the list of tools. A tool: its tab, with the file picker
+// above it (the Course Builder brings its own).
 app.show = async (name) => {
+  const home = !loaders[name];
+  $("toolpick").hidden = !home;
+  $("tooltabs").hidden = home;
+  $("sources").hidden = home || name === "builder";
   for (const b of document.querySelectorAll(".tabs button[data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
-  for (const p of document.querySelectorAll(".panel")) p.hidden = p.id !== "tab-" + name;
-  if (!app.tabs[name]) {
-    const mod = await loaders[name]();
-    app.tabs[name] = await mod.mount(app, $("tab-" + name));
+  for (const p of document.querySelectorAll(".panel")) p.hidden = home || p.id !== "tab-" + name;
+  if (home) {
+    if (location.href.includes("#")) history.replaceState(null, "", location.pathname + location.search);
+    return null;
   }
-  history.replaceState(null, "", "#" + name);
-  return app.tabs[name];
+  if (location.hash !== "#" + name) history.pushState(null, "", "#" + name);
+  mounting[name] ??= loaders[name]().then((mod) => mod.mount(app, $("tab-" + name)));
+  return (app.tabs[name] = await mounting[name]);
 };
+const mounting = {};
 for (const b of document.querySelectorAll(".tabs button[data-tab]")) b.addEventListener("click", () => app.show(b.dataset.tab));
+// In-page links (#b-full) aren't tools: leave those alone.
+const fromHash = (first) => {
+  const h = location.hash.slice(1);
+  if (!h || loaders[h] || first === true) app.show(h);
+};
+window.addEventListener("hashchange", fromHash);
 
 // Expand: the open tool fills the browser tab (the Course Builder has its
 // own button over its view).
@@ -125,4 +140,4 @@ function fullScreen(on) {
 $("fullscreen").addEventListener("click", () => fullScreen(true));
 exitBtn.addEventListener("click", () => fullScreen(false));
 document.addEventListener("keydown", (e) => e.key === "Escape" && fsBox && fullScreen(false));
-app.show(loaders[location.hash.slice(1)] ? location.hash.slice(1) : "files");
+fromHash(true);

@@ -163,3 +163,23 @@ h3.small { font-size: 14px; margin: 14px 0 4px; }
 .fsmax .preview { max-height: none; }
 .fsexit { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 51; }
 @media (max-width: 760px) { .fsmax.side { grid-template-columns: 1fr; grid-template-rows: 40% 60%; } }
+
+/* The list of tools (no tool open yet). */
+.toolpick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 8px 0 24px; }
+.toolpick[hidden], .tabs[hidden], .sources[hidden] { display: none; }
+.tcard { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; color: var(--fg); text-decoration: none; transition: border-color .15s, transform .15s; }
+.tcard:hover, .tcard:focus-visible { border-color: var(--accent); transform: translateY(-2px); }
+.tcard img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: 100% 50%; display: block; background: #1b1a17; }
+.tcard span { padding: 12px 14px 14px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.tcard b { display: block; color: var(--fg); font-size: 18px; margin-bottom: 2px; }
+.tcard.slim { grid-column: 1 / -1; flex-direction: row; align-items: center; }
+.tcard.slim span { padding: 14px 16px; }
+.tcard.slim b { display: inline; font-size: 16px; margin-right: 10px; }
+.tabs .alltools { align-self: center; color: var(--muted); font-weight: 600; font-size: 14px; text-decoration: none; padding: 8px 14px 8px 2px; margin-right: 6px; border-right: 1px solid var(--line); white-space: nowrap; }
+.tabs .alltools:hover { color: var(--accent); }
+/* File picker: stands out until something is picked, then sits quietly. */
+.sources .have-only, .sources.need .need-only { display: inline; }
+.sources .need-only, .sources.need .have-only { display: none; }
+.sources.need { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+@media (max-width: 900px) { .toolpick { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 520px) { .toolpick { grid-template-columns: 1fr; } }

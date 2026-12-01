@@ -27,37 +27,49 @@
   <a class="btn primary nav-play" href="../play/">Play</a>
 </div></header>
 
-<div class="page-head"><div class="inner"><h1>Tools</h1><p>Look through the game's files, turn the bikes and riders, fly round the tracks and paint your own skins.
-      It all runs here in your browser, on the same file readers as the game. Your files are read on your own computer and never uploaded.</p></div></div>
-
+<div class="page-head"><div class="inner"><h1>Tools</h1><p>Look at the bikes, riders and tracks in 3D, paint your own skins and build tracks. All in your browser, nothing to install.</p></div></div>
 <main class="tools">
 
-  <section class="sources" aria-label="Your files">
-    <h2 class="small">1. Pick what to look at</h2>
-    <div class="pick">
-      <label class="tbtn" for="folder" title="Your installed Motocross Madness 2 folder (the one with RES, TERAFORM and UI in it), or your game CD. The files are read here and never uploaded.">Choose your game folder</label>
-      <input id="folder" type="file" webkitdirectory multiple hidden>
-      <label class="tbtn" for="file" title="Your game CD's image (.iso, .bin, .img, .mdf or .nrg), or a .zip of the game folder, of a CD image, or of the Free Pack. Read here, never uploaded.">Choose a CD image or .zip</label>
-      <input id="file" type="file" multiple accept=".zip,.iso,.bin,.img,.mdf,.nrg,application/zip" hidden>
-      <button class="tbtn" id="kept" hidden title="Use the game this browser keeps for the browser version, so you don't have to pick it again.">Use the game kept in this browser</button>
-      <button class="tbtn" id="pack" title="Our own free graphics: bikes, riders, scenery, sounds and menus. Only the list of files comes down now; each file downloads when you open it. You don't need the original game for this.">Use the Free Pack</button>
-      <label class="tbtn" for="trackfile" title="A track made by a player, as its .zip or .env (from MDX Racing, say). It shows under Your tracks and in the track viewer. It stays on this page only.">Add a track (.zip or .env)</label>
-      <input id="trackfile" type="file" multiple accept=".zip,.env,application/zip" hidden>
-    </div>
-    <p id="status" class="hint" aria-live="polite">Nothing picked yet. Pick your game, or use the Free Pack if you don't have the game.</p>
+  <section class="toolpick" id="toolpick" aria-label="Pick a tool">
+    <a class="tcard" href="#garage" title="The bikes and riders in 3D, with their paints and outfits and every animation the game has. Save them as .glb or a picture.">
+      <img src="../img/tools-garage.jpg" alt="" loading="lazy"><span><b>Bikes &amp; riders</b>Turn them round in 3D and play every move.</span></a>
+    <a class="tcard" href="#track" title="Any track in 3D: its ground, objects, trees and the racing line. Fly round it freely.">
+      <img src="../img/tools-track.jpg" alt="" loading="lazy"><span><b>Tracks</b>Fly round any track.</span></a>
+    <a class="tcard" href="#paint" title="Paint a bike or a rider in 3D and save it as a skin the game picks up.">
+      <img src="../img/tools-paint.jpg" alt="" loading="lazy"><span><b>Skin painter</b>Paint your own bike or rider.</span></a>
+    <a class="tcard" href="#builder" title="Make your own track: a quick builder right here, and the full Course Builder of the game on the same track. No game files needed to start.">
+      <img src="../img/tools-builder.jpg" alt="" loading="lazy"><span><b>Course Builder</b>Make your own track.</span></a>
+    <a class="tcard slim" href="#files" title="Every file in the game, the Free Pack and your tracks, with previews of models, pictures and sounds, and saving as .glb, .png or .wav.">
+      <span><b>File browser</b>Look through every file and save models, pictures and sounds.</span></a>
   </section>
 
-  <nav class="tabs" role="tablist" aria-label="Tools">
-    <button role="tab" data-tab="files" aria-selected="true" title="Every file in the game, the Free Pack and your tracks, with previews of models, pictures and sounds, and saving as .glb, .png or .wav.">Files</button>
+  <section class="sources need" id="sources" aria-label="Your files" hidden>
+    <h2 class="small"><span class="need-only">First, pick your files</span><span class="have-only">Your files</span></h2>
+    <div class="pick">
+      <label class="tbtn" for="folder" title="Your installed Motocross Madness 2 folder (the one with RES, TERAFORM and UI in it), or your game CD. The files are read here and never uploaded.">My MM2 game folder</label>
+      <input id="folder" type="file" webkitdirectory multiple hidden>
+      <label class="tbtn" for="file" title="Your game CD's image (.iso, .bin, .img, .mdf or .nrg), or a .zip of the game folder, of a CD image, or of the Free Pack. Read here, never uploaded.">CD image or .zip</label>
+      <input id="file" type="file" multiple accept=".zip,.iso,.bin,.img,.mdf,.nrg,application/zip" hidden>
+      <button class="tbtn" id="kept" hidden title="Use the game this browser keeps for the browser version, so you don't have to pick it again.">My game saved in this browser</button>
+      <button class="tbtn" id="pack" title="Our own free graphics: bikes, riders, scenery, sounds and menus. Only the list of files comes down now; each file downloads when you open it. You don't need the original game for this.">Free graphics (no game needed)</button>
+      <label class="tbtn" for="trackfile" title="A track made by a player, as its .zip or .env (from MDX Racing, say). It shows under Your tracks and in the track viewer. It stays on this page only.">Add a track</label>
+      <input id="trackfile" type="file" multiple accept=".zip,.env,application/zip" hidden>
+    </div>
+    <p id="status" class="hint" aria-live="polite">Pick your game, or the free graphics if you don't have it.</p>
+  </section>
+
+  <nav class="tabs" id="tooltabs" role="tablist" aria-label="Tools" hidden>
+    <a class="alltools" href="#" title="Back to the list of tools.">&larr; All tools</a>
     <button role="tab" data-tab="garage" title="The bikes and riders in 3D, with their paints and outfits and every animation the game has.">Bikes &amp; riders</button>
     <button role="tab" data-tab="track" title="Any track in 3D: its ground, objects, trees and the racing line. Fly round it freely.">Tracks</button>
     <button role="tab" data-tab="paint" title="Paint a bike or a rider in 3D and save it as a skin the game picks up.">Skin painter</button>
     <button role="tab" data-tab="builder" title="Make your own track: a quick builder right here, and the full Course Builder of the game on the same track.">Course Builder</button>
-      <button type="button" id="fullscreen" class="tabfs" title="This tool fills the browser tab: the controls down the side, the view filling the rest. Esc or the Back to the page button comes back.">Expand</button>
+    <button role="tab" data-tab="files" title="Every file in the game, the Free Pack and your tracks, with previews of models, pictures and sounds, and saving as .glb, .png or .wav.">File browser</button>
+    <button type="button" id="fullscreen" class="tabfs" title="This tool fills the browser tab: the controls down the side, the view filling the rest. Esc or the Back to the page button comes back.">Full screen</button>
   </nav>
 
   <!-- Files -->
-  <section class="panel" id="tab-files" role="tabpanel">
+  <section class="panel" id="tab-files" role="tabpanel" hidden>
     <div class="split">
       <aside class="tree-wrap">
         <input id="filter" type="search" placeholder="Find a file…" title="Shows only the files whose name has this in it, inside the archives too once they're open.">
@@ -72,7 +84,7 @@
   <!-- Bikes & riders -->
   <section class="panel" id="tab-garage" role="tabpanel" hidden>
     <div class="side">
-      <div class="controls" id="garage-controls"><p class="hint">Pick your game or the Free Pack first.</p></div>
+      <div class="controls" id="garage-controls"><p class="hint">Pick your files above first.</p></div>
       <div class="view"><canvas id="garage-view" tabindex="0" aria-label="Bike and rider"></canvas>
         <p class="viewhint">Drag to turn, scroll or pinch to zoom, right-drag to move.</p></div>
     </div>
@@ -81,7 +93,7 @@
   <!-- Tracks -->
   <section class="panel" id="tab-track" role="tabpanel" hidden>
     <div class="side">
-      <div class="controls" id="track-controls"><p class="hint">Pick your game, the Free Pack or add a track first.</p></div>
+      <div class="controls" id="track-controls"><p class="hint">Pick your files above first.</p></div>
       <div class="view"><canvas id="track-view" tabindex="0" aria-label="Track"></canvas>
         <div class="flypad" id="flypad" hidden>
           <button data-k="KeyW" title="Fly forward">▲</button><button data-k="KeyS" title="Fly back">▼</button>
@@ -95,7 +107,7 @@
   <!-- Skin painter -->
   <section class="panel" id="tab-paint" role="tabpanel" hidden>
     <div class="side">
-      <div class="controls" id="paint-controls"><p class="hint">Pick your game or the Free Pack first.</p></div>
+      <div class="controls" id="paint-controls"><p class="hint">Pick your files above first.</p></div>
       <div class="view"><canvas id="paint-view" tabindex="0" aria-label="Painting"></canvas>
         <p class="viewhint" id="paint-hint">Paint by dragging on the model. Hold Space (or switch to Turn) to turn it.</p></div>
     </div>
