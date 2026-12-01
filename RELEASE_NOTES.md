@@ -1,3 +1,26 @@
+# OpenMCM2 0.9.5
+
+**Trees and fences hit like the original, sharper trackside signs, and a new website.**
+
+* **Trees and fences hit like MM2.** The bike now meets trees and fences
+  the same way the original does, step by step: tree trunks have the
+  game's own shape, and the rider's knees and pegs turn with the bike in
+  a cross-up. A hit now takes off as much speed as it does in MM2, so you
+  may find yourself crashing into trees a bit more often than in 0.9.4.
+  That's the original's feel.
+* **Lean like MM2.** Let go of the lean keys and the rider sits straight
+  up again right away, as in the original.
+* **AI sharpen for trackside signs** (Enhanced, off by default). The AI
+  sharpen card now has a second switch that sharpens the stadium boards,
+  signs, banners and logo hay bales to twice the detail. Like the bikes
+  and riders switch, it runs on your own computer from your own files.
+  Nothing is uploaded.
+* **A new website.** A cleaner look with a top menu, separate pages,
+  live boards and a slider to compare the Original and Enhanced looks.
+
+Thanks as always to Andrew Boudreau, whose Motocross Madness 2
+decompilation helps us match the original.
+
 # OpenMCM2 0.9.4
 
 **Riding even closer to the original, Physics Studio, and sharing skins.**
