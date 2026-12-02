@@ -155,7 +155,7 @@ export function setIntroStore(store) {
 
 /// Phones and tablets: `touch` shows the light mode's switch, and `phone`
 /// has it on unless turned off (the page sets these from web/touch.js).
-let device = { touch: false, phone: false };
+let device = { touch: false, phone: false, anyTouch: false };
 export function setDevice(d) {
   device = d;
 }
@@ -164,6 +164,14 @@ export function setDevice(d) {
 /// enhanced look under Auto, the Low effects.
 export const LIGHT_PIXELS = 1280 * 720;
 const ABOUT_LIGHT = "For phones and smaller tablets: the game draws its picture at about 720p and the screen stretches it, instead of the three million or more pixels of a phone's sharp screen, so it runs smoother, cooler and longer on a charge. In the enhanced look with Auto quality it also uses the Low effects. The riding is the same. On unless you untick it on a phone.";
+/// Touch steering: how far a thumb slides for full lock and how quickly
+/// the bars turn (web/touch.js). 100 is the stick as it first was.
+export const TOUCH_STEER_DEFAULT = 60;
+const ABOUT_TOUCH_STEER = "How sharp the on-screen stick steers. Lower: a longer slide for full lock, and the bars turn over a moment, so a small slip of the thumb is a small turn. Higher: a short slide steers hard, at once. 100% is the stick as it was before. 60% suits most tablets and phones. The riding itself is the same.";
+export function touchSteer(s) {
+  const n = Number(s.touch_steer);
+  return Number.isFinite(n) ? n : TOUCH_STEER_DEFAULT;
+}
 export function light(s) {
   return s.light ?? device.phone;
 }
@@ -582,6 +590,11 @@ export function render(lookBox, box, s, changed) {
     }
   }
   extras.append(physicsBox(s, set, () => (back.disabled = isOriginal(s))));
+  if (device.touch || device.anyTouch) {
+    extras.append(el("h3", { textContent: "Touch" }));
+    const [r, out] = slider(25, 150, 5, "%", touchSteer(s), (v) => set("touch_steer", v), ABOUT_TOUCH_STEER);
+    extras.append(el("label", { className: "range", title: ABOUT_TOUCH_STEER }, "Touch steering ", r, out));
+  }
   extras.append(el("h3", { textContent: "Screen" }));
   extras.append(checkbox("Show frame rate", "The frames a second at the bottom left (F2 too).", s.show_fps, (on) => set("show_fps", on)));
   extras.append(el("p", { className: "hint", textContent: "Many of these thanks to Daniel (dwolp).", title: "Thanks to Daniel (github.com/dwolp) for many of these, and for the fixes that came with them." }));

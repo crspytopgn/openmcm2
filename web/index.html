@@ -952,7 +952,7 @@ if (NativeAudio) {
 // "?enhanced" in the address picks the enhanced look.
 const settings = await import(fresh("./settings.js"));
 // Phones and tablets: the light mode's switch (and on a phone, the light mode).
-settings.setDevice({ touch: touch.wanted(), phone: touch.phone() });
+settings.setDevice({ touch: touch.wanted(), phone: touch.phone(), anyTouch: touch.any() });
 const params = new URLSearchParams(location.search);
 const s = settings.load();
 if ([...params.keys()].some((k) => k.startsWith("enhanced"))) s.enhanced = true;
@@ -1393,6 +1393,7 @@ globalThis.mm2page = {
   // A race started or ended: the touch buttons come and go with it.
   racing(on) {
     racingNow = on;
+    if (on) pad?.steering(settings.touchSteer(s));
     pad?.show(on && !gamepad.found());
     // On a touch screen the faded corner buttons would catch the thumbs.
     if (touch.wanted()) document.body.classList.toggle("riding", on);

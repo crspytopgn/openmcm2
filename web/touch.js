@@ -38,6 +38,19 @@ const BUTTONS = [
 const STEER_AT = 0.28;
 const LEAN_AT = 0.5;
 
+/// Touch steering (the page's setting, 25 to 150, 100 the old feel): how
+/// far the thumb goes for full lock, and how quickly the bars get there.
+/// At 100 full lock is the ring's edge and the bars follow the thumb at
+/// once. Lower takes a longer slide (twice the ring's reach at 50) and
+/// eases the bars over a moment (a tenth of a second to full lock at 60),
+/// so a small slip of the thumb is a small turn, not a swerve. Only what
+/// the stick sends changes; the riding is the game's own.
+export const STEER_DEFAULT = 60;
+const STEER_MIN = 25;
+const STEER_MAX = 150;
+// Below this share of full lock the thumb's wobble steers nothing.
+const STEER_DEAD = 0.05;
+
 const CSS = `
 #touch { position: fixed; inset: 0; pointer-events: none; user-select: none;
   -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none;
@@ -269,34 +282,93 @@ export function setup(canvas, { hidden = false } = {}) {
     back: key("KeyS", "s"),
   };
   let thumb = null; // { id, x, y } where it landed
+  let feel = STEER_DEFAULT;
+  // What the stick asks for, and what it sends (eased towards it).
+  let want = { x: 0, y: 0 };
+  let sent = 0;
+  let easing = 0;
+  let lastTick = 0;
   const rest = () => {
     stick.style.left = stick.style.top = "";
     knob.style.transform = "";
     stick.classList.remove("held");
   };
+  // Seconds to swing from the middle to full lock (0 at 100 and over).
+  const swing = () => Math.max(0, (100 - feel) / 100) * 0.25;
+  const push = () => {
+    if (analog) analog.set(sent, want.y);
+  };
+  // Each frame until the bars have caught up with the thumb: towards
+  // more lock at the swing's pace, back towards the middle twice as fast.
+  const ease = (now) => {
+    const dt = Math.min(0.05, Math.max(0, (now - lastTick) / 1000));
+    lastTick = now;
+    const t = swing();
+    const gap = want.x - sent;
+    const back = Math.abs(want.x) < Math.abs(sent) || Math.sign(want.x) !== Math.sign(sent);
+    const step = t > 0 ? (dt / t) * (back ? 2 : 1) : 2;
+    sent = Math.abs(gap) <= step ? want.x : sent + Math.sign(gap) * step;
+    push();
+    easing = sent === want.x ? 0 : requestAnimationFrame(ease);
+  };
   const steer = (dx, dy) => {
     const reach = stick.offsetWidth / 2 || 60;
-    let x = dx / reach;
-    let y = dy / reach;
-    const len = Math.hypot(x, y);
-    if (len > 1) (x /= len), (y /= len);
-    knob.style.transform = `translate(${x * reach}px, ${y * reach}px)`;
+    // Full lock this far from where the thumb landed.
+    const full = reach * (100 / feel);
+    // A thumb slid past full lock (or full lean) drags the stick's middle
+    // along, so coming back steers back at once.
+    if (thumb) {
+      if (Math.abs(dx) > full) {
+        thumb.x += dx - Math.sign(dx) * full;
+        dx = Math.sign(dx) * full;
+      }
+      if (Math.abs(dy) > reach) {
+        thumb.y += dy - Math.sign(dy) * reach;
+        dy = Math.sign(dy) * reach;
+      }
+      stick.style.left = thumb.x + "px";
+      stick.style.top = thumb.y + "px";
+    }
+    let x = Math.max(-1, Math.min(1, dx / full));
+    const y = Math.max(-1, Math.min(1, dy / reach));
+    // The knob shows the share of lock (and lean) asked for.
+    let kx = x;
+    let ky = y;
+    const len = Math.hypot(kx, ky);
+    if (len > 1) (kx /= len), (ky /= len);
+    knob.style.transform = `translate(${kx * reach}px, ${ky * reach}px)`;
+    if (feel < 100) x = Math.abs(x) <= STEER_DEAD ? 0 : Math.sign(x) * ((Math.abs(x) - STEER_DEAD) / (1 - STEER_DEAD));
+    want = { x, y };
     if (analog) {
-      // The whole reach is the stick's whole travel; the game has its own
-      // dead zone and steering curve, as for any pad.
-      analog.set(x, y);
+      // The game has its own dead zone and steering curve on top, as for
+      // any pad.
+      if (swing() > 0) {
+        push();
+        if (!easing && sent !== x) {
+          lastTick = performance.now();
+          easing = requestAnimationFrame(ease);
+        }
+      } else {
+        sent = x;
+        push();
+      }
       return;
     }
-    const want = { left: x < -STEER_AT, right: x > STEER_AT, fwd: y < -LEAN_AT, back: y > LEAN_AT };
+    const press = { left: x < -STEER_AT, right: x > STEER_AT, fwd: y < -LEAN_AT, back: y > LEAN_AT };
     for (const [d, k] of Object.entries(dirs)) {
-      if (want[d] && !k.down) {
+      if (press[d] && !k.down) {
         k.press("stick");
         buzz();
-      } else if (!want[d] && k.down) k.release("stick");
+      } else if (!press[d] && k.down) k.release("stick");
     }
   };
   const letGo = () => {
     thumb = null;
+    // A thumb lifted lets the bars go straight, as a pad's stick springs back.
+    if (easing) cancelAnimationFrame(easing);
+    easing = 0;
+    want = { x: 0, y: 0 };
+    sent = 0;
     analog?.set(0, 0);
     for (const k of Object.values(dirs)) k.clear();
     rest();
@@ -502,6 +574,11 @@ export function setup(canvas, { hidden = false } = {}) {
   addEventListener("blur", releaseAll);
   document.addEventListener("visibilitychange", () => document.hidden && releaseAll());
   return {
+    // Touch steering, 25 to 150 (100 the stick as it was).
+    steering(v) {
+      const n = Number(v);
+      feel = Number.isFinite(n) ? Math.max(STEER_MIN, Math.min(STEER_MAX, n)) : STEER_DEFAULT;
+    },
     show(on) {
       pad.hidden = !on;
       riding = on;
