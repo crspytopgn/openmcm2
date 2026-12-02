@@ -942,7 +942,7 @@ fn main() -> Result<(), BoxError> {
                 }
                 if let (Some(out), race::Bike::Player(p)) = (&mut csv, &r.racers[r.player].bike) {
                     use std::fmt::Write as _;
-                    let (pos, v, m) = (p.position, p.velocity, p.rotation());
+                    let (pos, v, m) = (p.posed_centre(), p.velocity, p.rotation());
                     let f = m.z_axis;
                     let _ = writeln!(
                         out,

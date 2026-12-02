@@ -19,6 +19,7 @@ pub mod race;
 pub mod spec;
 pub mod stunt;
 pub mod sweep;
+pub mod terrain;
 mod thrust;
 pub mod tune;
 pub mod wreck;

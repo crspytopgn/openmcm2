@@ -26,9 +26,7 @@ impl TrackGround<'_> {
     /// surface type's low 3 bits (0x51a710).
     pub fn zone(&self, at: Vec3) -> scn::Zone {
         let t = self.terrain;
-        let last = t.size - 1;
-        let x = ((at.x / t.scale).max(0.0).round() as usize).min(last);
-        let z = ((at.z / t.scale).max(0.0).round() as usize).min(last);
+        let (x, z) = mm2_physics::terrain::nearest_sample(t, at.x, at.z);
         self.zones[(t.surfaces[z * t.size + x] & 7) as usize]
     }
 }
