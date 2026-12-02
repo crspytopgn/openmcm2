@@ -1187,31 +1187,13 @@ impl Chase {
 /// The terrain cell under game `x`, `z` and the offset into it, in
 /// terrain units.
 fn cell(terrain: &Terrain, x: f32, z: f32) -> (usize, usize, f32, f32) {
-    let last = terrain.size.saturating_sub(2) as f32;
-    let (tx, tz) = ((x / terrain.scale).max(0.0), (z / terrain.scale).max(0.0));
-    let (cx, cz) = (tx.floor().min(last), tz.floor().min(last));
-    (cx as usize, cz as usize, tx - cx, tz - cz)
+    mm2_physics::terrain::cell(terrain, x, z)
 }
 
-/// Terrain height in game units at game `x`, `z` (0x50d3b0). Each cell is
-/// two triangles, split from (x, z) to (x+1, z+1) on cells where x + z is
-/// even and from (x+1, z) to (x, z+1) where it is odd.
+/// Terrain height in game units at game `x`, `z` (0x507c10, to the bit:
+/// `mm2_physics::terrain::height`).
 pub fn ground(terrain: &Terrain, x: f32, z: f32) -> f32 {
-    let (cx, cz, fx, fz) = cell(terrain, x, z);
-    let h = |dx: usize, dz: usize| terrain.height(cx + dx, cz + dz);
-    let (h00, h10, h01, h11) = (h(0, 0), h(1, 0), h(0, 1), h(1, 1));
-    let y = if (cx ^ cz) & 1 == 0 {
-        if fx <= fz {
-            (h11 - h01) * fx + (h00 - h01) * (1.0 - fz) + h01
-        } else {
-            (h10 - h00) * fx + (h11 - h10) * fz + h00
-        }
-    } else if fx + fz >= 1.0 {
-        (h11 - h01) * fx + (h10 - h11) * (1.0 - fz) + h01
-    } else {
-        (h10 - h00) * fx + (h01 - h00) * fz + h00
-    };
-    y * terrain.scale
+    mm2_physics::terrain::height(terrain, x, z)
 }
 
 #[cfg(test)]

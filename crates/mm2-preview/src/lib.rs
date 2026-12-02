@@ -54,9 +54,7 @@ struct Track {
 impl Track {
     fn zone_index(&self, at: Vec3) -> u8 {
         let t = &self.terrain;
-        let last = t.size - 1;
-        let x = ((at.x / t.scale).max(0.0).round() as usize).min(last);
-        let z = ((at.z / t.scale).max(0.0).round() as usize).min(last);
+        let (x, z) = mm2_physics::terrain::nearest_sample(t, at.x, at.z);
         t.surfaces[z * t.size + x] & 7
     }
 
@@ -66,29 +64,12 @@ impl Track {
 }
 
 fn cell(t: &Terrain, x: f32, z: f32) -> (usize, usize, f32, f32) {
-    let last = t.size.saturating_sub(2) as f32;
-    let (tx, tz) = ((x / t.scale).max(0.0), (z / t.scale).max(0.0));
-    let (cx, cz) = (tx.floor().min(last), tz.floor().min(last));
-    (cx as usize, cz as usize, tx - cx, tz - cz)
+    mm2_physics::terrain::cell(t, x, z)
 }
 
-/// Terrain height (0x50d3b0), as `mm2-viewer`'s `ride::ground`.
+/// Terrain height (0x507c10), as `mm2-viewer`'s `ride::ground`.
 fn height(t: &Terrain, x: f32, z: f32) -> f32 {
-    let (cx, cz, fx, fz) = cell(t, x, z);
-    let h = |dx: usize, dz: usize| t.height(cx + dx, cz + dz);
-    let (h00, h10, h01, h11) = (h(0, 0), h(1, 0), h(0, 1), h(1, 1));
-    let y = if (cx ^ cz) & 1 == 0 {
-        if fx <= fz {
-            (h11 - h01) * fx + (h00 - h01) * (1.0 - fz) + h01
-        } else {
-            (h10 - h00) * fx + (h11 - h10) * fz + h00
-        }
-    } else if fx + fz >= 1.0 {
-        (h11 - h01) * fx + (h10 - h11) * (1.0 - fz) + h01
-    } else {
-        (h10 - h00) * fx + (h01 - h00) * fz + h00
-    };
-    y * t.scale
+    mm2_physics::terrain::height(t, x, z)
 }
 
 /// The surface normal (0x50d3b0), as `mm2-viewer`'s `ride::normal`.

@@ -752,6 +752,11 @@ pub struct Bike {
     /// The drawn "Bike" frame's turn in model space, when the caller
     /// hands it over (see [`Bike::set_pose_turn`]).
     pub pose_turn: Option<Quat>,
+    /// The body turn as it stood just before the last step's pose change
+    /// (SelectRiderPose): the game saves the body angles (UpdateAngles
+    /// 0x495e50, from the posed "Bike" frame) before it changes the pose,
+    /// so the next step's wheels look along the old pose.
+    pub(crate) turn_before_pose: Option<Option<Quat>>,
     pending: f32,
     /// This step's length: 0.02 s, or the whole frame when frames come
     /// faster than that (0x506b20).
@@ -868,6 +873,7 @@ impl Bike {
             seed: 0x2545_f491,
             stunting: false,
             pose_turn: None,
+            turn_before_pose: None,
             pending: 0.0,
             h: STEP,
             gas_gyro: false,
@@ -912,6 +918,7 @@ impl Bike {
     /// static sag; any crash is over.
     pub fn reset(&mut self, ground: &dyn Ground, origin: Vec3, direction: Vec3) {
         self.spawn_guard = SPAWN_GUARD;
+        self.turn_before_pose = None;
         self.touched = false;
         self.edge_clear = false;
         self.edge_flight = 0.0;

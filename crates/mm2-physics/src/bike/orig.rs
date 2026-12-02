@@ -487,6 +487,28 @@ impl Bike {
         }
     }
 
+    /// The centre of mass as the game holds it (the bike's +0x18): on the
+    /// posed "Bike" frame, so it swings with the cross-up while that
+    /// plays. For comparison runs.
+    pub fn posed_centre(&self) -> Vec3 {
+        self.posed(&self.frame()).point(COM)
+    }
+
+    /// The crash's start (0x40a0c0) ends the cross-up or trick pose
+    /// (vtable +0xa4, 0x40cbd0): the bike takes the turn the pose had
+    /// drawn it at, as when the pose ends in the air.
+    fn end_pose_on_crash(&mut self, turn: Option<Quat>) {
+        // The physics frame turns about its own origin (SetOrientation
+        // 0x4fc050 on the model's frame), so the centre of mass moves.
+        if let Some(turn) = turn {
+            let mut f = self.frame();
+            f.o *= Mat3::from_quat(turn);
+            self.set_frame(f);
+            self.update_angles();
+        }
+        self.air_pose = false;
+    }
+
     fn set_frame(&mut self, f: Frame) {
         self.orientation = f.o;
         self.orthonormalize();
@@ -877,7 +899,8 @@ impl Bike {
         self.o.prev_speed = prev_speed;
         let mut linear = prev_speed;
         let mut f = self.frame();
-        let saved = match self.body_turn() {
+        let turn = self.turn_before_pose.take().unwrap_or_else(|| self.body_turn());
+        let saved = match turn {
             Some(turn) => {
                 let posed = f.o * Mat3::from_quat(turn);
                 Angles::of(posed.z_axis, posed.y_axis)
@@ -1178,7 +1201,9 @@ impl Bike {
                     eprintln!("crash {:?} speed {:.1} prev {:.1} roll {:.2} fwd {:.2?} align {:.2} lc {:.2} rs {:.2}", why, linear, prev_speed, saved.roll, saved.forward, alignment, self.o.lean_cos, self.o.wheels[1].tangent_sin);
                 }
                 let time = if why == Crash::Edge { CRASH_TIME } else { self.crash_time };
+                let turn = self.body_turn();
                 self.crash = Some((why, time));
+                self.end_pose_on_crash(turn);
                 self.wreck = Some(self.throw(why));
                 crashed_now = true;
             }
@@ -1187,6 +1212,7 @@ impl Bike {
         // cross-up air pose starts or ends.
         if !crashed && !crashed_now && steps == 1 && (self.fixed_step || self.pending <= 1e-4) {
             self.sync_tyres();
+            self.turn_before_pose = Some(self.body_turn());
             self.pose(self.o.frame);
         }
         // ResolveSubstepCollisions (0x52fc60): the solid objects.
@@ -1204,7 +1230,9 @@ impl Bike {
             let step = if h < STEP { (STEP * 0.8).max(h) } else { h };
             let forgiven = if self.forgiving_landings && self.lands_level() { FORGIVING } else { 1.0 };
             if after < before && after - prev_speed < (self.crash_tolerance * self.tune.toughness) * forgiven * -CRASH_DROP * step {
+                let turn = self.body_turn();
                 self.crash = Some((Crash::Impact, self.crash_time));
+                self.end_pose_on_crash(turn);
                 self.wreck = Some(self.throw(Crash::Impact));
                 crashed_now = true;
             }

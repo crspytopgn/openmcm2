@@ -232,6 +232,28 @@ impl Course {
         self.speeds.iter().any(Option::is_some)
     }
 
+    /// The point after `to` once `p` (flat) is past `to`: ahead of it
+    /// along the leg it starts, and not far off that leg.
+    fn past(&self, to: usize, p: Vec3) -> Option<usize> {
+        let here = self.points[to];
+        let next = self.points[self.next[to]];
+        let along = flat(next - here);
+        ((p - flat(here)).dot(along) >= 0.0 && (p - flat(next)).length() <= along.length() + 40.0).then_some(self.next[to])
+    }
+
+    /// The course target for `at`, moving on from `to` past every point
+    /// `at` is past (at most once round).
+    fn advance(&self, mut to: usize, at: Vec3) -> usize {
+        let p = flat(at);
+        for _ in 0..self.points.len() {
+            match self.past(to, p) {
+                Some(n) => to = n,
+                None => break,
+            }
+        }
+        to
+    }
+
     /// The point before `i` along the course.
     fn previous(&self, i: usize) -> usize {
         self.next.iter().position(|&n| n == i).unwrap_or(i)
@@ -1290,6 +1312,9 @@ pub struct Racer {
     start: (Vec3, Vec3),
     /// The course point being ridden towards.
     target: usize,
+    /// The course target at the player's last upright spot, moved on from
+    /// spot to spot whatever the frame rate, for the crash restart place.
+    upright_target: Option<usize>,
     /// Course points passed this lap.
     passed: usize,
     pub laps: u32,
@@ -1436,6 +1461,7 @@ impl Racer {
             object,
             start: (position, direction),
             target: 0,
+            upright_target: None,
             passed: 0,
             laps: 0,
             finished: None,
@@ -2144,16 +2170,8 @@ impl Racer {
     fn track(&mut self, course: &Course, clock: f32, laps: u32, gates: bool) {
         let p = flat(self.bike.position());
         for _ in 0..course.points.len() {
-            let here = course.points[self.target];
-            let next = course.points[course.next[self.target]];
-            let along = flat(next - here);
-            // Past this point once ahead of it along the leg it starts.
-            if (p - flat(here)).dot(along) < 0.0
-                || (p - flat(next)).length() > along.length() + 40.0
-            {
-                break;
-            }
-            self.target = course.next[self.target];
+            let Some(next) = course.past(self.target, p) else { break };
+            self.target = next;
             self.passed += 1;
             self.lap_gap.mark(self.target, clock - self.lap_start);
         }
@@ -2474,6 +2492,7 @@ impl Race {
             r.lap_gap = old.lap_gap.restarted();
             if let Some(c) = &self.course {
                 r.target = c.nearest(r.bike.position());
+                r.upright_target = None;
                 r.probe = Vec3::ZERO;
             }
         }
@@ -2563,6 +2582,7 @@ impl Race {
         r.probe = Vec3::ZERO;
         if let Some(c) = &self.course {
             r.target = c.nearest(at);
+            r.upright_target = None;
             r.place = c.facing(at + way * 3.5, way).or(r.place);
         }
         r.off_course = 0.0;
@@ -2697,12 +2717,25 @@ impl Race {
                             // and the rider posed for it.
                             let feel = &mut self.feel;
                             let start = frame_start;
+                            // The crash restart place from the last upright
+                            // spot before each step, not once a frame, so a
+                            // crash late in a frame of several steps comes
+                            // back to the same place at any frame rate.
+                            let spot = self.course.as_ref().filter(|_| self.gates.is_empty() && self.wreck_reset);
+                            let (upright_target, target) = (&mut r.upright_target, r.target);
                             c = b.step_each(
                                 ground,
                                 dt,
                                 &mut |b, t, h| {
                                     if let Some(f) = feel.as_mut() {
                                         f.feel(b, trick, taunt, h, start + t);
+                                    }
+                                    if let Some(course) = spot {
+                                        let to = course.advance(upright_target.unwrap_or(target), b.upright_at);
+                                        *upright_target = Some(to);
+                                        if let Some(place) = course.place(b.upright_at, to) {
+                                            b.reset_to = Some(place);
+                                        }
                                     }
                                     input.at(t, h)
                                 },
@@ -2811,7 +2844,18 @@ impl Race {
                     };
                     let upright = upright.filter(|_| self.gates.is_empty() && (self.wreck_reset || i != self.player));
                     if let Some(at) = upright {
-                        if let Some(place) = course.place(at, r.target) {
+                        // The player's target follows the upright spot, not
+                        // the sliding wreck sampled once per step, so the
+                        // restart place is the same at any frame rate.
+                        let to = match &r.bike {
+                            Bike::Player(_) => {
+                                let to = course.advance(r.upright_target.unwrap_or(r.target), at);
+                                r.upright_target = Some(to);
+                                to
+                            }
+                            _ => r.target,
+                        };
+                        if let Some(place) = course.place(at, to) {
                             if let Bike::Player(b) = &mut r.bike {
                                 b.reset_to = Some(place);
                             }
