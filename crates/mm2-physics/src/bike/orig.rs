@@ -842,9 +842,11 @@ impl Bike {
         let h = self.h;
         let lst = self.last_h;
         let crashed = self.crash.is_some();
-        // Mass: once the rider is thrown (the Wrecker running, IsWrecking)
-        // the bike's weight alone (UpdateMass(0), 0x52ffb0's crashed branch).
-        let rider = if crashed { 0.0 } else { RIDER };
+        // Mass: the rider's weight stays on the bike through a crash (the
+        // running game's +0x24 holds 1/12.267 slug from first to last
+        // frame of a crash, checked in mid-air, tree and full-lock ones);
+        // only the spin resistance changes, to the bike's own box.
+        let rider = RIDER;
         // The Physics Studio's weight (×1, the original's).
         let bike_weight = self.spec.weight * self.tune.weight;
         let weight = bike_weight + rider;
@@ -852,7 +854,7 @@ impl Bike {
         let inv_mass = 1.0 / mass;
         let suspension_mass = (SUSPENSION_SHARE * bike_weight + rider) * 0.031_055_9;
         let inv_inertia = if crashed {
-            Vec3::ONE / (CRASHED_INERTIA * (bike_weight * 0.031_055_9) / 12.0)
+            Vec3::ONE / (CRASHED_INERTIA * mass / 12.0)
         } else {
             Vec3::ONE / (INERTIA * mass / 12.0)
         };
