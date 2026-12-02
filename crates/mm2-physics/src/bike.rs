@@ -59,12 +59,13 @@ const OBJECT_REACH: f32 = 0.1;
 const WHEELBASE: f32 = FRONT_AXLE.z - REAR_AXLE.z;
 /// The rotational inertia's box sizes squared, ft², about the pitch, yaw
 /// and roll axes; the inertia is the mass / 12 times these. Read from the
-/// running game (f_e4..f_ec = 1/96.76, 1/60.49, 1/48.72 slug·ft² at 395 lb).
-pub const INERTIA: Vec3 = Vec3::new(94.66, 59.18, 47.66);
+/// running game (f_e4..f_ec = 0.010335038, 0.016532503, 0.020525251
+/// slug⁻¹·ft⁻² at 395 lb, 1/12.267 slug).
+pub const INERTIA: Vec3 = Vec3::new(94.6516, 59.17, 47.6597);
 /// The same for the crashed bike (f_f0..f_f8, which 0x496c60 and 0x52bb10
 /// take once f_444 is set): the bike's own box, read from the running
-/// game as 1/41.90, 1/35.83, 1/14.54 slug·ft² at the unchanged 395 lb.
-const CRASHED_INERTIA: Vec3 = Vec3::new(40.990, 35.050, 14.219);
+/// game as 0.023866586, 0.027911512, 0.068798207 at the unchanged 395 lb.
+const CRASHED_INERTIA: Vec3 = Vec3::new(40.987_34, 35.047_47, 14.2188);
 
 /// Front fork travel (InlineShock, length 1) and the swingarm's swing
 /// (RotatingShock, 0.5585 rad), from the Bike ctor (0x4087e0).
