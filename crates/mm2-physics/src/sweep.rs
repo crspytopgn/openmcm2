@@ -308,77 +308,174 @@ fn inside(p: Vec3, [a, b, c]: [Vec3; 3], n: Vec3) -> bool {
     (x >= 0.0 && y >= 0.0 && z >= 0.0) || (x <= 0.0 && y <= 0.0 && z <= 0.0)
 }
 
-/// The game's trunk (a 16-sided prism, sides only): its triangle tree's
-/// shape, pre-order, an inner node by its right child's index and a leaf
-/// by its corners (0 to 15 round the top from +x towards +z, 16 to 31 the
-/// same round the bottom). Read off the game's own tree.
-const TRUNK_TREE: [(i32, [u8; 3]); 63] = {
-    const I: [u8; 3] = [0; 3];
-    [
-        (16, I), (9, I), (6, I), (5, I), (-1, [3, 4, 20]), (-1, [3, 20, 19]), (8, I), (-1, [4, 5, 21]),
-        (-1, [4, 21, 20]), (13, I), (12, I), (-1, [2, 3, 19]), (-1, [2, 19, 18]), (15, I), (-1, [5, 6, 22]),
-        (-1, [5, 22, 21]), (48, I), (33, I), (26, I), (23, I), (22, I), (-1, [0, 1, 17]), (-1, [0, 17, 16]),
-        (25, I), (-1, [15, 0, 16]), (-1, [15, 16, 31]), (30, I), (29, I), (-1, [1, 2, 18]), (-1, [1, 18, 17]),
-        (32, I), (-1, [14, 15, 31]), (-1, [14, 31, 30]), (41, I), (38, I), (37, I), (-1, [6, 7, 23]),
-        (-1, [6, 23, 22]), (40, I), (-1, [9, 10, 26]), (-1, [9, 26, 25]), (45, I), (44, I), (-1, [7, 8, 24]),
-        (-1, [7, 24, 23]), (47, I), (-1, [8, 9, 25]), (-1, [8, 25, 24]), (56, I), (53, I), (52, I),
-        (-1, [13, 14, 30]), (-1, [13, 30, 29]), (55, I), (-1, [10, 11, 27]), (-1, [10, 27, 26]), (60, I),
-        (59, I), (-1, [12, 13, 29]), (-1, [12, 29, 28]), (62, I), (-1, [11, 12, 28]), (-1, [11, 28, 27]),
-    ]
-};
-
 /// A trunk's triangle tree for its radius and height, in its own space
 /// (the base at the origin).
+///
+/// The game builds each trunk size's tree when the track loads, from a
+/// 16-sided prism (sides only): corner k at k times 2π/16 (that step a
+/// float, the product not rounded) round from +x towards +z, `r cos` and
+/// `r sin` rounded to floats, 0 to 15 round the top and 16 to 31 the same
+/// round the bottom; face k is the triangles (k, k+1, 16+k+1) and
+/// (k, 16+k+1, 16+k). The tree over them is the game's own builder's
+/// (see [`build_triangle_tree`]). On a round trunk the best cut is a tie
+/// between the four sides, settled by the last bits of the sizes, so each
+/// height comes out ordered its own way (13 and 20 ft trunks start with
+/// the faces either side of +x, 17 ft ones with those either side of +z,
+/// as read off the running game), and that order decides which faces a
+/// fast hull meets first.
 #[derive(Debug, Clone)]
 pub struct TrunkTree {
     nodes: Vec<TriView>,
 }
 
 impl TrunkTree {
+    /// The tree for a trunk of this size, built once and kept: a course
+    /// only has a handful of trunk sizes.
+    pub fn shared(radius: f32, height: f32) -> std::rc::Rc<TrunkTree> {
+        thread_local! {
+            static BUILT: std::cell::RefCell<Vec<((u32, u32), std::rc::Rc<TrunkTree>)>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        let key = (radius.to_bits(), height.to_bits());
+        BUILT.with(|b| {
+            let mut b = b.borrow_mut();
+            if let Some((_, t)) = b.iter().find(|(k, _)| *k == key) {
+                return t.clone();
+            }
+            let t = std::rc::Rc::new(TrunkTree::new(radius, height));
+            b.push((key, t.clone()));
+            t
+        })
+    }
+
     pub fn new(radius: f32, height: f32) -> Self {
-        let step = std::f32::consts::TAU / 16.0;
-        let corner = |i: u8| {
-            let k = (i % 16) as f32;
-            let (s, c) = (step * k).sin_cos();
-            Vec3::new(radius * c, if i < 16 { height } else { 0.0 }, radius * s)
-        };
-        let mut nodes: Vec<TriView> = TRUNK_TREE
-            .iter()
-            .map(|&(right, v)| {
-                if right < 0 {
-                    let [a, b, c] = v.map(corner);
-                    let mut normal = (b - a).cross(c - a).normalize();
-                    if normal.dot(a + b + c) < 0.0 {
-                        normal = -normal;
-                    }
-                    TriView::Leaf { normal, d: -normal.dot(a), corners: [a, b, c] }
-                } else {
-                    TriView::Inner { key: 0.0, centre: Vec3::ZERO, half: Vec3::ZERO, right: right as u32 }
-                }
+        let step = (std::f32::consts::TAU / 16.0) as f64;
+        let corners: Vec<Vec3> = (0..32u32)
+            .map(|i| {
+                let a = (i % 16) as f64 * step;
+                let r = radius as f64;
+                Vec3::new((r * a.cos()) as f32, if i < 16 { height } else { 0.0 }, (r * a.sin()) as f32)
             })
             .collect();
-        fn refit(nodes: &mut [TriView], i: usize) -> (Vec3, Vec3) {
-            match nodes[i] {
-                TriView::Leaf { corners, .. } => corners
-                    .iter()
-                    .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), &c| (lo.min(c), hi.max(c))),
-                TriView::Inner { right, .. } => {
-                    let (alo, ahi) = refit(nodes, i + 1);
-                    let (blo, bhi) = refit(nodes, right as usize);
-                    let (lo, hi) = (alo.min(blo), ahi.max(bhi));
-                    let half = (hi - lo) * 0.5;
-                    nodes[i] = TriView::Inner { key: key(half), centre: (lo + hi) * 0.5, half, right };
-                    (lo, hi)
-                }
-            }
+        let mut tris = Vec::with_capacity(32);
+        for k in 0..16u16 {
+            let n = (k + 1) % 16;
+            tris.push([k, n, 16 + n]);
+            tris.push([k, 16 + n, 16 + k]);
         }
-        refit(&mut nodes, 0);
-        TrunkTree { nodes }
+        TrunkTree { nodes: build_triangle_tree(&corners, &tris) }
     }
 
     pub fn node(&self, i: usize) -> TriView {
         self.nodes[i]
     }
+}
+
+/// The game's triangle tree builder, for a mesh's corners and triangles:
+/// nodes in pre-order, an inner one by its right child's index.
+///
+/// Each node boxes its triangles' corners and cuts them in two by their
+/// middles (the mean of the three corners): one of 18 cuts along each
+/// axis, at 1/20 to 18/20 of the middles' spread, with the first guess
+/// the largest spread's 4/20. The cut kept has the smallest summed volume
+/// of the two halves' boxes (a flat side counted 0.01 thick); a later cut
+/// replaces it only when strictly smaller, x, y and z tried in turn at
+/// each step. Each box's volume is a float, their sum is not rounded, and
+/// the best is kept as a float, as the game's code has them: on a
+/// symmetric mesh those last bits are what choose between equal cuts. The
+/// first child holds the triangles whose middles are past the cut (in
+/// their order), the second the rest; a cut leaving either side empty
+/// halves the list instead.
+pub fn build_triangle_tree(corners: &[Vec3], tris: &[[u16; 3]]) -> Vec<TriView> {
+    fn bounds(corners: &[Vec3], tris: &[[u16; 3]]) -> (Vec3, Vec3) {
+        tris.iter()
+            .flat_map(|t| t.iter().map(|&i| corners[i as usize]))
+            .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), c| (lo.min(c), hi.max(c)))
+    }
+    fn edge(h: f32) -> f32 {
+        let e = (2.0 * h).abs();
+        if e <= 0.01 {
+            0.01
+        } else {
+            e
+        }
+    }
+    fn volume(half: Vec3) -> f32 {
+        edge(half.x) * edge(half.y) * edge(half.z)
+    }
+    fn box_volume(corners: &[Vec3], tris: &[[u16; 3]]) -> f32 {
+        let (lo, hi) = bounds(corners, tris);
+        volume((hi - lo) * 0.5)
+    }
+    fn middle(corners: &[Vec3], t: &[u16; 3]) -> Vec3 {
+        (corners[t[0] as usize] + corners[t[1] as usize] + corners[t[2] as usize]) * (1.0 / 3.0)
+    }
+    fn split(corners: &[Vec3], tris: &[[u16; 3]], axis: usize, at: f32) -> (Vec<[u16; 3]>, Vec<[u16; 3]>) {
+        let (past, rest): (Vec<_>, Vec<_>) = tris.iter().partition(|t| middle(corners, t)[axis] > at);
+        if past.is_empty() || rest.is_empty() {
+            let m = tris.len() / 2;
+            return (tris[..m].to_vec(), tris[m..].to_vec());
+        }
+        (past, rest)
+    }
+    fn node(corners: &[Vec3], tris: &[[u16; 3]], out: &mut Vec<TriView>) {
+        if tris.len() == 1 {
+            let [a, b, c] = tris[0].map(|i| corners[i as usize]);
+            let mut normal = (b - a).cross(c - a).normalize();
+            if normal.dot(a + b + c) < 0.0 {
+                normal = -normal;
+            }
+            out.push(TriView::Leaf { normal, d: -normal.dot(a), corners: [a, b, c] });
+            return;
+        }
+        let (lo, hi) = bounds(corners, tris);
+        let half = (hi - lo) * 0.5;
+        let (mut mn, mut mx) = (middle(corners, &tris[0]), middle(corners, &tris[0]));
+        for t in tris {
+            let m = middle(corners, t);
+            mn = mn.min(m);
+            mx = mx.max(m);
+        }
+        let spread = mx - mn;
+        let mut axis = 0;
+        let mut widest = 0.0;
+        for a in 0..3 {
+            if spread[a] > widest {
+                widest = spread[a];
+                axis = a;
+            }
+        }
+        let at = |a: usize, step: usize| spread[a] / 20.0 * (step + 1) as f32 + mn[a];
+        let cost = |a: usize, step: usize| {
+            let (past, rest) = split(corners, tris, a, at(a, step));
+            box_volume(corners, &rest) as f64 + box_volume(corners, &past) as f64
+        };
+        let (mut best_axis, mut best_step) = (axis, 3);
+        let mut best = cost(axis, 3) as f32;
+        for step in 0..18 {
+            for a in 0..3 {
+                let c = cost(a, step);
+                if c < best as f64 {
+                    best = c as f32;
+                    best_axis = a;
+                    best_step = step;
+                }
+            }
+        }
+        let (past, rest) = split(corners, tris, best_axis, at(best_axis, best_step));
+        let me = out.len();
+        out.push(TriView::Inner { key: volume(half), centre: (lo + hi) * 0.5, half, right: 0 });
+        node(corners, &past, out);
+        let right = out.len() as u32;
+        if let TriView::Inner { right: r, .. } = &mut out[me] {
+            *r = right;
+        }
+        node(corners, &rest, out);
+    }
+    let mut out = Vec::new();
+    if !tris.is_empty() {
+        node(corners, tris, &mut out);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -387,20 +484,38 @@ mod tests {
 
     #[test]
     fn trunk_tree_is_the_game_s() {
-        let t = TrunkTree::new(0.5, 17.0);
-        let TriView::Inner { key, centre, half, .. } = t.node(0) else { panic!() };
-        assert_eq!(key, 17.0);
-        assert!(centre.distance(Vec3::new(0.0, 8.5, 0.0)) < 1e-5 && half.distance(Vec3::new(0.5, 8.5, 0.5)) < 1e-5);
-        let TriView::Inner { key, half, .. } = t.node(1) else { panic!() };
-        assert!((key - 1.7604).abs() < 1e-3, "{key}");
-        assert!(half.distance(Vec3::new(0.3536, 8.5, 0.0732)) < 1e-3, "{half:?}");
-        // [3, 4, 20] faces 78.75 degrees round from +x.
-        let TriView::Leaf { normal, d, .. } = t.node(4) else { panic!() };
-        assert!(normal.distance(Vec3::new(0.1951, 0.0, 0.9808)) < 1e-3, "{normal:?}");
-        assert!((d + 0.4904).abs() < 1e-3);
-        // [15, 0, 16] faces -11.25 degrees.
-        let TriView::Leaf { normal, .. } = t.node(24) else { panic!() };
-        assert!(normal.distance(Vec3::new(0.9808, 0.0, -0.1951)) < 1e-3, "{normal:?}");
+        // Each trunk size's tree as the running game built it (Voodoo
+        // Basin's 13, 17 and 20 ft trunks): its faces in tree order, by
+        // corner, and the root's two children's keys.
+        const XFIRST: [[u16; 3]; 32] = [
+            [0, 1, 17], [0, 17, 16], [15, 0, 16], [15, 16, 31], [1, 2, 18], [1, 18, 17], [14, 15, 31], [14, 31, 30],
+            [3, 4, 20], [3, 20, 19], [4, 5, 21], [4, 21, 20], [2, 3, 19], [2, 19, 18], [5, 6, 22], [5, 22, 21],
+            [13, 14, 30], [13, 30, 29], [10, 11, 27], [10, 27, 26], [12, 13, 29], [12, 29, 28], [11, 12, 28], [11, 28, 27],
+            [6, 7, 23], [6, 23, 22], [9, 10, 26], [9, 26, 25], [7, 8, 24], [7, 24, 23], [8, 9, 25], [8, 25, 24],
+        ];
+        const ZFIRST: [[u16; 3]; 32] = [
+            [3, 4, 20], [3, 20, 19], [4, 5, 21], [4, 21, 20], [2, 3, 19], [2, 19, 18], [5, 6, 22], [5, 22, 21],
+            [0, 1, 17], [0, 17, 16], [15, 0, 16], [15, 16, 31], [1, 2, 18], [1, 18, 17], [14, 15, 31], [14, 31, 30],
+            [6, 7, 23], [6, 23, 22], [9, 10, 26], [9, 26, 25], [7, 8, 24], [7, 24, 23], [8, 9, 25], [8, 25, 24],
+            [13, 14, 30], [13, 30, 29], [10, 11, 27], [10, 27, 26], [12, 13, 29], [12, 29, 28], [11, 12, 28], [11, 28, 27],
+        ];
+        for (height, order, keys) in [(13.0, &XFIRST, [1.34619, 11.0962]), (17.0, &ZFIRST, [1.76041, 14.5104]), (20.0, &XFIRST, [2.07107, 17.0711])] {
+            let t = TrunkTree::new(0.5, height);
+            let step = (std::f32::consts::TAU / 16.0) as f64;
+            let corner = |i: u16| {
+                let a = (i % 16) as f64 * step;
+                Vec3::new((0.5 * a.cos()) as f32, if i < 16 { height } else { 0.0 }, (0.5 * a.sin()) as f32)
+            };
+            let leaves: Vec<[Vec3; 3]> = t.nodes.iter().filter_map(|n| if let TriView::Leaf { corners, .. } = n { Some(*corners) } else { None }).collect();
+            assert_eq!(leaves.len(), 32);
+            for (got, want) in leaves.iter().zip(order.iter()) {
+                assert_eq!(*got, want.map(corner), "{height} ft trunk");
+            }
+            let TriView::Inner { key, right, .. } = t.node(0) else { panic!() };
+            assert_eq!(key, height);
+            let (TriView::Inner { key: a, .. }, TriView::Inner { key: b, .. }) = (t.node(1), t.node(right as usize)) else { panic!() };
+            assert!((a - keys[0]).abs() < 1e-4 && (b - keys[1]).abs() < 1e-3, "{height}: {a} {b}");
+        }
     }
 
     #[test]

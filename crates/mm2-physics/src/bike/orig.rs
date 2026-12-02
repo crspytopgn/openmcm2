@@ -650,6 +650,7 @@ impl Bike {
         }
         loop {
             let crashed_now = self.tick_original(ground, c, steps);
+            self.mark_upright();
             if crashed_now {
                 steps = 1;
                 self.pending = 0.0;
