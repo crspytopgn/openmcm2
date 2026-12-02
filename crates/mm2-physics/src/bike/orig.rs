@@ -1955,7 +1955,7 @@ impl Bike {
                 w.cp.friction_mag = 0.0;
                 w.cp.friction_force = Vec3::ZERO;
             } else {
-                let rc = w.cp.friction_dir.dot(w.roll).abs().min(1.0);
+                let rc = dot_yxz(w.cp.friction_dir, w.roll).abs().min(1.0);
                 w.tangent_cos = rc;
                 w.tangent_sin = (1.0 - rc * rc).sqrt();
                 let n = w.cp.normal_load;
@@ -2453,4 +2453,10 @@ mod tests {
             assert!(pelvis.transform_point3(upper).y > 1.0, "{upper:?}");
         }
     }
+}
+
+/// A dot product summed in the game's order, y then x then z (0x515ba2):
+/// near a cosine of 1 the last bit decides the side grip's sine.
+fn dot_yxz(a: Vec3, b: Vec3) -> f32 {
+    a.y * b.y + a.x * b.x + a.z * b.z
 }
