@@ -166,6 +166,35 @@ pub struct Enhanced {
     /// colours (post.wgsl `dither_8bit`), so a smooth sky or haze shows
     /// no bands.
     pub deband: bool,
+    /// The ground's photo textures laid in little hexagons, each turned
+    /// and shifted its own way and blended at their edges (hex tiling,
+    /// terrain.wgsl `hex_sample`), so no repeat shows across a field.
+    pub hex_tiling: bool,
+    /// Hills shading the land beyond the reach of the shadow maps, from a
+    /// map of the land's own shadow worked out on the processor for the
+    /// sun's way (crate::skylight::far_shadow).
+    pub hill_shade: bool,
+    /// The scene drawn smaller stretched to the screen by Qualcomm's
+    /// Snapdragon Game Super Resolution (fsr.wgsl `fs_sgsr`): one light
+    /// pass in place of FSR 1's two. Low and the browser.
+    pub sgsr: bool,
+    /// `sgsr` or `no-sgsr` was asked for, so the browser keeps it.
+    pub sgsr_asked: bool,
+    /// A fallen rider and bike gouge the dirt where they slide (the ruts'
+    /// map, crate::ruts).
+    pub gouges: bool,
+    /// The dirt, stones and ruts near the eye given depth by stepping
+    /// through their heights (relief mapping, terrain.wgsl `relief`).
+    pub relief: bool,
+    /// The far trees drawn from pictures of their own model taken from
+    /// many sides (crate::impostors), in place of the one flat card.
+    pub impostors: bool,
+    /// Now and then a flash of lightning in a rain race (enhance.rs
+    /// `lightning`).
+    pub lightning: bool,
+    /// The air over each bike's exhaust shimmering with its heat, a
+    /// faint ripple of what is behind (post.wgsl `heat_shimmer`).
+    pub heat: bool,
     /// The original game's menu art scaled up with an edge-aware
     /// pixel-art filter as it loads (mm2_formats::xbr): smooth edges on a
     /// big screen, no new art. Cheap, so on unless turned off.
@@ -301,6 +330,15 @@ impl Default for Enhanced {
             grime: true,
             cloud_shadows: true,
             deband: true,
+            hex_tiling: true,
+            hill_shade: true,
+            sgsr: false,
+            sgsr_asked: false,
+            gouges: true,
+            relief: true,
+            impostors: true,
+            lightning: true,
+            heat: true,
             smaa: false,
             settle: true,
             menus: true,
@@ -333,6 +371,9 @@ fn preset(e: &mut Enhanced, name: &str) -> Result<(), String> {
             // SMAA's crisp edges for about half a millisecond on a
             // laptop's graphics, where MSAA would cost several.
             e.smaa = true;
+            // The lighter of the two upscalers, and no relief steps.
+            e.sgsr = true;
+            e.relief = false;
             e.ao = false;
             e.shafts = false;
             e.smooth = false;
@@ -363,6 +404,7 @@ fn preset(e: &mut Enhanced, name: &str) -> Result<(), String> {
             e.bounce = e.bounce || e.settle;
             e.ssr = false;
             e.lit_air = false;
+            e.relief = false;
             e.dust_amount = 0.75;
             e.pixels = Some(1920 * 1080);
         }
@@ -630,6 +672,17 @@ impl Enhanced {
                 "bounce" | "gi" => e.bounce = on,
                 "cloudshade" => e.cloud_shadows = on,
                 "deband" => e.deband = on,
+                "tiling" | "hex" => e.hex_tiling = on,
+                "hillshade" | "hill-shadows" => e.hill_shade = on,
+                "sgsr" => {
+                    e.sgsr = on;
+                    e.sgsr_asked = true;
+                }
+                "gouges" | "crash-marks" => e.gouges = on,
+                "relief" | "parallax" => e.relief = on,
+                "impostors" | "far-trees" => e.impostors = on,
+                "lightning" => e.lightning = on,
+                "heat" | "shimmer" => e.heat = on,
                 "fsr" | "upscaling" => e.fsr = on,
                 "closeup" | "close-up" => e.close_up = on,
                 "wind" => e.wind = on,
@@ -637,7 +690,7 @@ impl Enhanced {
                 "menus" | "sharp-menus" => e.menus = on,
                 _ => {
                     return Err(format!(
-                        "unknown upgrade {item:?}: try no-msaa, no-lighting, no-shadows, no-distance, no-bloom, no-ao, no-sky, no-grade, no-ground, no-grass, no-clouds, no-ruts, no-dust, no-roost, no-bikes, no-shafts, no-cinematic, no-mud, no-grime, no-smooth, no-scenery, no-surfaces, no-trees, no-soft, no-wear, no-round, no-curves, no-floodlights, no-nightlights, no-gtao, no-contact, no-ssr, no-skylight, no-pbr, no-filmic, no-air, no-closeup, no-wind, no-litair, no-menus, no-dynamic, raytracing, taa, smaa, supersample, far, bounce, fsr, no-cloudshade, no-deband, no-reuse, mud=0.5, detail=0.5, msaa=8, quality=low/medium/high/raytraced/ultra/max/nextgen, look=warm, resolution=1080p or 85%, weather=rain or time=dusk"
+                        "unknown upgrade {item:?}: try no-msaa, no-lighting, no-shadows, no-distance, no-bloom, no-ao, no-sky, no-grade, no-ground, no-grass, no-clouds, no-ruts, no-dust, no-roost, no-bikes, no-shafts, no-cinematic, no-mud, no-grime, no-smooth, no-scenery, no-surfaces, no-trees, no-soft, no-wear, no-round, no-curves, no-floodlights, no-nightlights, no-gtao, no-contact, no-ssr, no-skylight, no-pbr, no-filmic, no-air, no-closeup, no-wind, no-litair, no-menus, no-dynamic, raytracing, taa, smaa, supersample, far, bounce, fsr, no-cloudshade, no-deband, no-reuse, no-tiling, no-hillshade, sgsr, no-gouges, no-relief, no-impostors, no-lightning, no-heat, mud=0.5, detail=0.5, msaa=8, quality=low/medium/high/raytraced/ultra/max/nextgen, look=warm, resolution=1080p or 85%, weather=rain or time=dusk"
                     ))
                 }
             }
@@ -951,6 +1004,12 @@ impl Enhanced {
         self.shadow_side = self.shadow_side.min(crate::enhance::SHADOW_SIDE);
         self.supersample = false;
         self.far = false;
+        // The lighter upscaler (a browser draws below 1080p and stretches)
+        // and no relief steps, unless Enhanced+.
+        if !self.nextgen {
+            self.sgsr = self.sgsr || !self.sgsr_asked;
+            self.relief = false;
+        }
         self
     }
 }

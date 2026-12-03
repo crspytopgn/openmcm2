@@ -45,6 +45,14 @@ export const UPGRADES = [
   ["cloudshade", "Cloud shadows", true, "Soft, faint shadows of clouds drift slowly across the land on open-air tracks, as on a real summer day: the sun dims a little where one passes over, hills and riders alike. Fainter when it's overcast, none at night or indoors. Costs next to nothing."],
   ["reuse", "Smarter shading (reuses frames)", true, "Ambient occlusion and bounce light are worked out a part at a time, each frame finishing what the last one started, and blended over a few frames. Looks the same, costs a third as much, so laptops and the browser get the better ambient occlusion and bounce light too. Works with TAA (used in the browser and on Medium); without it the full shading is drawn. Costs nothing: it saves frame rate."],
   ["deband", "Smooth sky gradients", true, "Smooths out the faint stripes (banding) you can see in a clear sky, haze or dark shade, by adding noise far too fine to notice before the picture goes to the screen. Costs nothing."],
+  ["tiling", "No repeating ground", true, "Grass, dirt and rock no longer show the same pattern repeating across a field. The texture is laid in small patches, each turned and shifted its own way and blended at the edges. Costs next to nothing."],
+  ["hillshade", "Shadows from far hills", true, "Hills shade the land past where the normal shadows reach, so at sunrise and sunset whole valleys sit in the shade of the hills round them. Worked out once as the track loads (and again if the sun moves), so it costs next to nothing while you ride."],
+  ["sgsr", "Faster upscaling (SGSR)", false, "Qualcomm's Snapdragon Game Super Resolution: when the 3D scene is drawn smaller than the screen, it stretches it back up along its edges in one light pass, in place of FSR's two. A little less sharp than FSR, faster on laptops. On with Low and in the browser."],
+  ["gouges", "Crash marks in the dirt", true, "A rider and bike that go down leave a scuffed groove in the dirt where they slide, as tyres leave ruts. Needs Tyre marks and ruts. Costs next to nothing."],
+  ["relief", "Deeper dirt up close", true, "The dirt, stones and ruts near the bike get real depth: they hide behind each other as you look across them, instead of looking painted flat. Only close to the camera. Costs a little, so High and up. Not in a browser except with Enhanced+."],
+  ["impostors", "Better far trees", true, "Far-off trees are drawn from pictures of their own 3D model taken from many sides, so they still look round and solid from any angle instead of a flat card. Pictures taken once as the track loads. Can even save frame rate."],
+  ["heat", "Heat shimmer over exhausts", true, "Hot air rippling just above each bike's exhaust, as on a warm day: what is behind it wobbles very slightly. Only near the camera, fainter in the rain. Costs next to nothing."],
+  ["lightning", "Lightning in the rain", true, "In a rain race, now and then a flash of lightning lights up the sky and the track for a moment. Only when it rains, on open-air tracks. Costs nothing."],
   ["menus", "Sharper menu art", true, "The original menus' pictures, icons and lettering (from your own MM2 files or the demo) scaled up as they load with an edge-aware pixel-art filter (xBR), so their stair-stepped edges come out smooth on a big screen instead of blocky. Nothing is redrawn or downloaded and the colours stay the same: only the edges are rounded off. Costs nothing while you play. The new look menus are already sharp and don't change."],
 ];
 
@@ -59,11 +67,11 @@ const QUALITIES = [["auto", "Auto (picks for your computer)"], ["low", "Low"], [
 // The effects under Advanced, in groups, by their names in UPGRADES (the
 // launcher's EFFECT_GROUPS). The colour grade is the colour look's.
 const GROUPS = [
-  ["Light and shadow", ["lighting", "shadows", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic"]],
-  ["Ground and grass", ["ground", "closeup", "smooth", "grass", "wind", "ruts", "distance"]],
-  ["Dirt and mud", ["dust", "roost", "mud"]],
+  ["Light and shadow", ["lighting", "shadows", "hillshade", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic", "lightning"]],
+  ["Ground and grass", ["ground", "closeup", "tiling", "smooth", "grass", "wind", "ruts", "gouges", "distance", "impostors"]],
+  ["Dirt and mud", ["dust", "roost", "mud", "heat"]],
   ["Bikes and scenery", ["bikes", "curves", "scenery", "cinematic"]],
-  ["Speed and sharpness", ["fsr", "menus"]],
+  ["Speed and sharpness", ["fsr", "sgsr", "menus"]],
 ];
 // Pairs that do one job, shown as one choice of three: off, the first
 // alone, or both (the launcher's PAIRS).
@@ -74,8 +82,10 @@ const PAIRS = {
 // Whether a quality preset keeps an upgrade on (Quality::has).
 function presetHas(quality, name) {
   if (quality === "auto") quality = "low"; // browsers seldom name the graphics card
-  const off = { low: ["ao", "shafts", "smooth", "cinematic", "grass", "gtao", "contact", "ssr", "bounce", "litair"], medium: ["shafts", "smooth", "ssr", "litair"] }[quality] || [];
+  const off = { low: ["ao", "shafts", "smooth", "cinematic", "grass", "gtao", "contact", "ssr", "bounce", "litair", "relief"], medium: ["shafts", "smooth", "ssr", "litair", "relief"] }[quality] || [];
   if (quality === "nextgen" && ["bounce", "bloom", "bikes"].includes(name)) return true;
+  // The lighter upscaler in a browser unless Enhanced+ (Enhanced::for_browser).
+  if (name === "sgsr") return quality !== "nextgen";
   return !off.includes(name) && UPGRADES.some(([n, , on]) => n === name && on);
 }
 

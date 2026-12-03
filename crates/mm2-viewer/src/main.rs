@@ -102,6 +102,7 @@ mod online;
 mod playclock;
 mod polish;
 mod smaa;
+mod impostor;
 mod post;
 mod finish;
 mod podium;
@@ -1706,6 +1707,28 @@ fn drawn_ends(place: Mat4) -> [Vec3; 2] {
 }
 
 fn tyre_places(race: &Race, ground: &TrackGround) -> Vec<([Option<Vec3>; 2], dust::Kick)> {
+    tyre_places_only(race, ground)
+        .into_iter()
+        .zip(&race.racers)
+        .map(|((at, mut kick), r)| {
+            // A fallen bike down on the ground (not tumbling through the
+            // air) gouges it as it slides.
+            if r.bike.crashed() {
+                let p = r.bike.position();
+                if p.y - ride::ground(ground.terrain, p.x, p.z) < SLIDE_ABOVE {
+                    kick.slide = Some(p);
+                }
+            }
+            (at, kick)
+        })
+        .collect()
+}
+
+/// How far above the ground a fallen bike's origin may be and still
+/// gouge it, ft.
+const SLIDE_ABOVE: f32 = 1.5;
+
+fn tyre_places_only(race: &Race, ground: &TrackGround) -> Vec<([Option<Vec3>; 2], dust::Kick)> {
     // Whether the ground here raises dust, as the game's own trail asks.
     let dusty = |at: Option<(Vec3, bool)>| at.is_some_and(|(at, on)| if on { ground.zones[7].dust } else { ground.zone(at).dust });
     // And whether it is dirt that flies off a spinning tyre.
@@ -1720,6 +1743,7 @@ fn tyre_places(race: &Race, ground: &TrackGround) -> Vec<([Option<Vec3>; 2], dus
                     spin: b.roost().1,
                     dirt: at[1].is_some_and(|(p, on)| !on && dirt(Some(p))),
                     crashed: b.crash.is_some(),
+                    slide: None,
                 };
                 (at.map(|t| t.map(|(at, _)| at)), kick)
             }
@@ -1734,6 +1758,7 @@ fn tyre_places(race: &Race, ground: &TrackGround) -> Vec<([Option<Vec3>; 2], dus
                         spin: 0.0,
                         dirt: dirt(at[1]),
                         crashed: false,
+                        slide: None,
                     };
                     (at, kick)
                 }
@@ -1747,6 +1772,7 @@ fn tyre_places(race: &Race, ground: &TrackGround) -> Vec<([Option<Vec3>; 2], dus
                     spin: 0.0,
                     dirt: dirt(at[1]),
                     crashed: b.crashed(),
+                    slide: None,
                 };
                 (at, kick)
             }

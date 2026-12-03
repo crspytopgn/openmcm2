@@ -92,6 +92,9 @@ pub struct Kick {
     /// The rider is down (for the dirt it leaves on bike and rider,
     /// crate::grime).
     pub crashed: bool,
+    /// A fallen bike's place (game coordinates) while it lies or slides
+    /// on the ground, for the groove it leaves (crate::ruts `gouges`).
+    pub slide: Option<Vec3>,
 }
 
 /// What the dust and dirt may do, from the graphics settings.
@@ -995,7 +998,7 @@ mod tests {
     /// spinning by `spin`.
     fn ride(d: &mut Cloud, k: usize, speed: f32, spin: f32) {
         let at = Vec3::new(0.0, 0.0, k as f32 * speed * 0.02);
-        let kick = Kick { dusty: true, spin, dirt: true, crashed: false };
+        let kick = Kick { dusty: true, spin, dirt: true, crashed: false, slide: None };
         let budget = Budget { dust: true, roost: true, amount: 1.0 };
         d.step(&[([Some(at), Some(at - Vec3::Z * 4.5)], kick)], 0.02, false, budget);
     }

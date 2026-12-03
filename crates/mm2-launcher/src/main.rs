@@ -3398,11 +3398,11 @@ fn set_preset(s: &mut Settings, q: Quality) {
 /// [`PAIRS`] shows with the first. Any switch in none shows in the last
 /// group (see [`grouped`]).
 const EFFECT_GROUPS: [(&str, &[&str]); 5] = [
-    ("Light and shadow", &["raytracing", "lighting", "shadows", "cloudshade", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic"]),
-    ("Ground and grass", &["ground", "closeup", "smooth", "grass", "wind", "ruts", "distance", "far"]),
-    ("Dirt and mud", &["dust", "roost", "mud"]),
+    ("Light and shadow", &["raytracing", "lighting", "shadows", "hillshade", "cloudshade", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic", "lightning"]),
+    ("Ground and grass", &["ground", "closeup", "tiling", "relief", "smooth", "grass", "wind", "ruts", "gouges", "distance", "far", "impostors"]),
+    ("Dirt and mud", &["dust", "roost", "mud", "heat"]),
     ("Bikes and scenery", &["bikes", "curves", "scenery", "cinematic"]),
-    ("Speed and sharpness", &["dynamic", "reuse", "fsr", "supersample", "deband", "menus"]),
+    ("Speed and sharpness", &["dynamic", "reuse", "fsr", "sgsr", "supersample", "deband", "menus"]),
 ];
 
 /// Two switches doing one job, shown as one choice of three: off, the
@@ -3590,6 +3590,14 @@ fn effect_about(name: &str) -> &'static str {
         "reuse" => "Ambient occlusion and bounce light are worked out a part at a time, each frame finishing what the last one started, and blended over a few frames. Looks the same, costs a third as much, so laptops and the browser get the better ambient occlusion and bounce light too. Works with TAA (used in the browser and on Medium); without it the full shading is drawn. Costs nothing: it saves frame rate.",
         "deband" => "Smooths out the faint stripes (banding) you can see in a clear sky, haze or dark shade, by adding noise far too fine to notice before the picture goes to the screen. Costs nothing.",
         "menus" => "The original menus' pictures, icons and lettering (from your own MM2 files or the demo) scaled up as they load with an edge-aware pixel-art filter (xBR), so their stair-stepped edges come out smooth on a big screen instead of blocky. Nothing is redrawn or downloaded and the colours stay the same: only the edges are rounded off. Costs nothing while you play. The new look menus are already sharp and don't change.",
+        "tiling" => "Grass, dirt and rock no longer show the same pattern repeating across a field. The texture is laid in small patches, each turned and shifted its own way and blended at the edges. Costs next to nothing.",
+        "hillshade" => "Hills shade the land past where the normal shadows reach, so at sunrise and sunset whole valleys sit in the shade of the hills round them. Worked out once as the track loads (and again if the sun moves), so it costs next to nothing while you ride.",
+        "sgsr" => "Qualcomm's Snapdragon Game Super Resolution: when the 3D scene is drawn smaller than the screen, it stretches it back up along its edges in one light pass, in place of FSR's two. A little less sharp than FSR, faster on laptops. On with Low and in the browser.",
+        "gouges" => "A rider and bike that go down leave a scuffed groove in the dirt where they slide, as tyres leave ruts. Needs Tyre marks and ruts. Costs next to nothing.",
+        "relief" => "The dirt, stones and ruts near the bike get real depth: they hide behind each other as you look across them, instead of looking painted flat. Only close to the camera. Costs a little, so High and up.",
+        "impostors" => "Far-off trees are drawn from pictures of their own 3D model taken from many sides, so they still look round and solid from any angle instead of a flat card. Pictures taken once as the track loads. Can even save frame rate.",
+        "heat" => "Hot air rippling just above each bike's exhaust, as on a warm day: what is behind it wobbles very slightly. Only near the camera, fainter in the rain. Costs next to nothing.",
+        "lightning" => "In a rain race, now and then a flash of lightning lights up the sky and the track for a moment. Only when it rains, on open-air tracks. Costs nothing.",
         "grime" => "Dirt builds up very slowly on the bikes and riders through a race, the colour of the track you ride: a light dust on the wheels and lower bike first, creeping up the boots and legs lap by lap. Riding in another rider's roost spatters your front, a crash scuffs dirt up your side, and wet tracks cake on mud much faster. Takes the place of the quicker mud caking. Looks only, light on frame rate.",
         "bikes" => "Shiny paint and metal, and smoother riders.",
         "shafts" => "Beams of sunlight past hills, trees and riders.",

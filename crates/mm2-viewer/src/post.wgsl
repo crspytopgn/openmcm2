@@ -59,7 +59,46 @@ struct Post {
     modern: vec4<f32>,
     // From this frame's camera space to the last frame's screen (clip).
     settle_before: mat4x4<f32>,
+    // The exhausts' heat shimmer: each one's place on the screen (0 to 1),
+    // its size (of the screen's height) and strength; x how many, y the
+    // clock (s).
+    heat: array<vec4<f32>, 8>,
+    heat_info: vec4<f32>,
 };
+
+// How far the air over the exhausts bends what is behind it at `uv`, in
+// uv: a soft plume rising a little from each, rippling as hot air does;
+// a pixel or so at most, so it reads as heat, not as a smear.
+fn heat_shimmer(uv: vec2<f32>) -> vec2<f32> {
+    let n = i32(post.heat_info.x);
+    if (n <= 0) {
+        return vec2<f32>(0.0);
+    }
+    let aspect = post.size.x * post.size.w;
+    let t = post.heat_info.y;
+    var off = vec2<f32>(0.0);
+    for (var i = 0; i < min(n, 8); i++) {
+        let h = post.heat[i];
+        // In screen heights, the plume rising above and drifting behind
+        // the pipe's end; taller than wide.
+        var d = vec2<f32>((uv.x - h.x) * aspect, uv.y - h.y + h.z * 0.6);
+        d = d / vec2<f32>(h.z, h.z * 1.6);
+        let r2 = dot(d, d);
+        if (r2 >= 1.0) {
+            continue;
+        }
+        let fall = (1.0 - r2) * (1.0 - r2);
+        // Ripples climbing the plume, faster near the pipe.
+        let q = d * 9.0;
+        let wave = vec2<f32>(
+            sin(q.y * 2.3 + t * 19.0 + sin(q.x * 1.7 + t * 7.0)),
+            cos(q.x * 2.1 - t * 15.0 + sin(q.y * 1.3 - t * 5.0)),
+        );
+        off += wave * fall * h.w;
+    }
+    // A pixel and a half of the screen at most.
+    return off * 1.5 * post.size.zw;
+}
 
 @group(0) @binding(0) var<uniform> post: Post;
 @group(0) @binding(1) var depth_tex: DEPTH_TEXTURE;
@@ -719,10 +758,15 @@ fn fs_composite(in: Out) -> @location(0) vec4<f32> {
                 + textureSampleLevel(hdr_tex, smooth_sampler, in.uv + vec2<f32>(-q.x, q.y), 0.0).rgb
                 + textureSampleLevel(hdr_tex, smooth_sampler, in.uv + vec2<f32>(q.x, q.y), 0.0).rgb);
         } else {
-            c = textureSampleLevel(hdr_tex, smooth_sampler, in.uv, 0.0).rgb;
+            c = textureSampleLevel(hdr_tex, smooth_sampler, in.uv + heat_shimmer(in.uv), 0.0).rgb;
         }
     } else {
-        c = textureLoad(hdr_tex, p, 0).rgb;
+        let bent = heat_shimmer(in.uv);
+        if (any(bent != vec2<f32>(0.0))) {
+            c = textureSampleLevel(hdr_tex, smooth_sampler, in.uv + bent, 0.0).rgb;
+        } else {
+            c = textureLoad(hdr_tex, p, 0).rgb;
+        }
     }
     // After temporal anti-aliasing (which softens a little), sharpened
     // back: away from the pixels round about, within them, so no halo.

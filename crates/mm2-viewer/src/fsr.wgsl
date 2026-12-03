@@ -204,3 +204,108 @@ fn fs_rcas(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let lin = max(pix, vec3<f32>(0.0)) * max(pix, vec3<f32>(0.0));
     return vec4<f32>(lin, 1.0);
 }
+
+// ---- Snapdragon Game Super Resolution 1 (SGSR 1) ----
+// In place of EASU and RCAS where a lighter stretch is wanted (Low, the
+// browser): one pass, a bilinear stretch with the edges rebuilt by a
+// 12-tap Lanczos-like filter along the green channel, only where the
+// picture has an edge. Ported to WGSL from Qualcomm's
+// sgsr1_shader_mobile.frag (RGBA mode), its texture gathers as loads of
+// the same twelve texels.
+//
+// Copyright (c) 2025, Qualcomm Innovation Center, Inc. All rights reserved.
+// SPDX-License-Identifier: BSD-3-Clause
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met: 1. Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+// 2. Redistributions in binary form must reproduce the above copyright
+// notice, this list of conditions and the following disclaimer in the
+// documentation and/or other materials provided with the distribution.
+// 3. Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+// IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+// TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+// PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+// TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+// PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+// LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+// NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+// SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+const SGSR_EDGE_THRESHOLD: f32 = 8.0 / 255.0;
+const SGSR_EDGE_SHARPNESS: f32 = 2.0;
+
+fn sgsr_lanczos2(x: f32) -> f32 {
+    var wa = x - 4.0;
+    let wb = x * wa - wa;
+    wa *= wa;
+    return wb * wa;
+}
+
+fn sgsr_weight(dx: f32, dy: f32, c: f32, spread: f32) -> vec2<f32> {
+    let x = (dx * dx + dy * dy) * 0.55 + clamp(abs(c) * spread, 0.0, 1.0);
+    let w = sgsr_lanczos2(x);
+    return vec2<f32>(w, w * c);
+}
+
+fn sgsr_g(base: vec2<i32>, x: i32, y: i32) -> f32 {
+    return tap(base + vec2<i32>(x, y)).g;
+}
+
+@fragment
+fn fs_sgsr(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    // The pixel's place in the input's texels (their centres at k + 0.5),
+    // the texel up and left of it, and how far past that it lies.
+    let p = at.xy * fsr.input.xy * fsr.output.zw;
+    let fb = floor(p - 0.5);
+    let base = vec2<i32>(fb);
+    let pl = p - 0.5 - fb;
+    // The bilinear stretch, from the four texels round it.
+    let c00 = tap(base);
+    let c10 = tap(base + vec2<i32>(1, 0));
+    let c01 = tap(base + vec2<i32>(0, 1));
+    let c11 = tap(base + vec2<i32>(1, 1));
+    var colour = mix(mix(c00, c10, pl.x), mix(c01, c11, pl.x), pl.y);
+    // SGSR's names: left.y the texel below the corner, left.z the corner.
+    let ly = c01.g;
+    let lz = c00.g;
+    let vote = abs(lz - ly) + abs(colour.g - ly) + abs(colour.g - lz);
+    if (vote > SGSR_EDGE_THRESHOLD) {
+        let rx = c11.g;
+        let rw = c10.g;
+        let mean = (ly + lz + rx + rw) * 0.25;
+        let left = vec4<f32>(sgsr_g(base, -1, 1), ly, lz, sgsr_g(base, -1, 0)) - mean;
+        let right = vec4<f32>(rx, sgsr_g(base, 2, 1), sgsr_g(base, 2, 0), rw) - mean;
+        let ud = vec4<f32>(sgsr_g(base, 0, -1), sgsr_g(base, 1, -1), sgsr_g(base, 1, 2), sgsr_g(base, 0, 2)) - mean;
+        let cw = colour.g - mean;
+        let sum = abs(left.x) + abs(left.y) + abs(left.z) + abs(left.w)
+            + abs(right.x) + abs(right.y) + abs(right.z) + abs(right.w)
+            + abs(ud.x) + abs(ud.y) + abs(ud.z) + abs(ud.w);
+        let spread = 2.181818 / max(sum, 1e-6);
+        var a = sgsr_weight(pl.x, pl.y + 1.0, ud.x, spread);
+        a += sgsr_weight(pl.x - 1.0, pl.y + 1.0, ud.y, spread);
+        a += sgsr_weight(pl.x - 1.0, pl.y - 2.0, ud.z, spread);
+        a += sgsr_weight(pl.x, pl.y - 2.0, ud.w, spread);
+        a += sgsr_weight(pl.x + 1.0, pl.y - 1.0, left.x, spread);
+        a += sgsr_weight(pl.x, pl.y - 1.0, left.y, spread);
+        a += sgsr_weight(pl.x, pl.y, left.z, spread);
+        a += sgsr_weight(pl.x + 1.0, pl.y, left.w, spread);
+        a += sgsr_weight(pl.x - 1.0, pl.y - 1.0, right.x, spread);
+        a += sgsr_weight(pl.x - 2.0, pl.y - 1.0, right.y, spread);
+        a += sgsr_weight(pl.x - 2.0, pl.y, right.z, spread);
+        a += sgsr_weight(pl.x - 1.0, pl.y, right.w, spread);
+        var y = a.y / a.x;
+        let hi = max(max(left.y, left.z), max(right.x, right.w));
+        let lo = min(min(left.y, left.z), min(right.x, right.w));
+        y = clamp(SGSR_EDGE_SHARPNESS * y, lo, hi);
+        let delta = clamp(y - cw, -23.0 / 255.0, 23.0 / 255.0);
+        colour = clamp(colour + vec3<f32>(delta), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    // Out of gamma 2, as RCAS does.
+    return vec4<f32>(colour * colour, 1.0);
+}
