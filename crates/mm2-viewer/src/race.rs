@@ -63,6 +63,10 @@ pub const OFF_COURSE_RESET: f32 = 6.0;
 /// A computer rider off the course this long is put back by its own
 /// controller (bike +0x11b4 in 0x415170, single-player races), s.
 pub const AI_OFF_COURSE_RESET: f32 = 5.0;
+/// How far ahead of and behind a rider's place in the race order the
+/// course is searched (0x572988, 0x57298c).
+const RACE_AHEAD: f32 = 100.0;
+const RACE_BEHIND: f32 = 50.0;
 /// After the finish of a Baja or Enduro, a computer rider pulls off to
 /// the side at 40 ft/s for this long, then stops (bike +0x80c, 0x415170).
 const GATE_PULL_OFF: f32 = 2.0;
@@ -123,6 +127,9 @@ pub struct Course {
     /// place itself (0x4eb170; the emulator puts every rider's first
     /// line point exactly there).
     start: Option<Place>,
+    /// The finish line's place, as the race order measures to it
+    /// (0x4e5f40).
+    finish_place: Option<Place>,
 }
 
 impl Course {
@@ -208,6 +215,7 @@ impl Course {
             lap,
             finish,
             start: None,
+            finish_place: None,
         };
         if let Some(line) = def.start_line() {
             let way = Vec3::from(line.direction);
@@ -220,6 +228,12 @@ impl Course {
                     t: p.t,
                 });
         }
+        let way = Vec3::from(course.finish.direction);
+        course.finish_place = course
+            .places(Vec3::from(course.finish.position))
+            .into_iter()
+            .max_by(|a, b| course.way(*a).dot(way).total_cmp(&course.way(*b).dot(way)))
+            .or_else(|| course.nearest_place(Vec3::from(course.finish.position)));
         Some(course)
     }
 
@@ -514,6 +528,33 @@ impl Course {
             *confirmed = Some(p);
         }
         Some(p)
+    }
+
+    /// How far on along the course `to` is from `from`, round the lap if
+    /// it has to be; -1 when the course never gets there (0x517da0).
+    fn distance(&self, from: Place, to: Place) -> f32 {
+        self.along(from, to, f32::INFINITY).unwrap_or(-1.0)
+    }
+
+    /// The race order's place for `probe` (0x517340, 100 ft ahead of
+    /// `from` and 50 ft behind): whether it is on the course near `from`,
+    /// and the place, `from` itself when none is. Measured the game's way,
+    /// a place just behind `from` is nearly a lap ahead of it, so one
+    /// behind wins over one ahead.
+    fn place_near(&self, probe: Vec3, from: Place) -> (bool, Place) {
+        let (mut found, mut out, mut best) = (false, from, -RACE_BEHIND);
+        // The game finds them in course order and tries them last first.
+        for c in self.places(probe).into_iter().rev() {
+            let (ahead, behind) = (self.distance(from, c), self.distance(c, from));
+            if (0.0..=RACE_AHEAD).contains(&ahead) || (0.0..=RACE_BEHIND).contains(&behind) {
+                found = true;
+                if ahead > best || -behind > best {
+                    out = c;
+                    best = if ahead > best { ahead } else { -behind };
+                }
+            }
+        }
+        (found, out)
     }
 }
 
@@ -1381,6 +1422,8 @@ pub struct Racer {
     pull_off: f32,
     on_course: bool,
     off_course: f32,
+    /// The rider's entry in the lap race's order (0x4e63e0).
+    status: LapStatus,
     /// Where a computer rider with no course is heading (the quarries).
     wander: mm2_physics::ai::Wander,
     /// The game's race clock for this rider: crossings, best lap, splits
@@ -1506,6 +1549,7 @@ impl Racer {
             pull_off: 0.0,
             on_course: true,
             off_course: 0.0,
+            status: LapStatus::default(),
             timing: Timing::new(false),
             last: position,
             trick_wait: 0.0,
@@ -1768,9 +1812,33 @@ impl Racer {
         }
     }
 
+    /// Puts a computer rider where a tape has it mid race, keeping its
+    /// place on the course and its timing (dev checks).
+    pub fn force_computer(&mut self, position: Vec3, velocity: Vec3, look: Vec3, up: Vec3, spin: Vec3) {
+        if let Bike::Computer(c) = &mut self.bike {
+            // The tape's place, not a wreck of this model's own.
+            c.wreck = None;
+            let r = &mut c.rider;
+            r.position = position;
+            r.velocity = velocity;
+            r.look = look;
+            r.up = up;
+            r.spin = spin;
+            r.speed = velocity.length();
+            r.last_speed = r.speed;
+            r.reset_spin_axes();
+        }
+    }
+
     /// The line a computer rider last planned (dev checks).
     pub fn line(&self) -> Option<&mm2_physics::ai::Path> {
         self.line.as_ref()
+    }
+
+    /// Whether the lap race's tracker found the rider on the course this
+    /// step (+0x78c), and how long it has been off it (+0x76c).
+    pub fn lap_on(&self) -> (bool, f32) {
+        (self.status.on || self.status.placed.is_none(), self.status.off)
     }
 
     /// Whether the race tracker last found a computer rider on the course.
@@ -2231,8 +2299,36 @@ impl Racer {
     }
 }
 
+/// A rider's entry in a lap race's order (the game's race status node,
+/// 0x4e63e0): where it has got to round the lap, where the tracker
+/// found it this frame, and how far that is from the finish.
+#[derive(Debug, Clone, Default)]
+struct LapStatus {
+    /// How far round it has got (+0x44): moves on to where it is found
+    /// when that is under 100 ft on.
+    progress: Option<Place>,
+    /// Where it was found this frame (+0x50), or `progress` when it
+    /// wasn't.
+    placed: Option<Place>,
+    /// How far on it was found last (+0x60).
+    step: f32,
+    /// How far on round the lap the finish is (+0x68).
+    to_finish: f32,
+    /// One lap less while it stands just short of the finish with its
+    /// progress already over it (+0x6c).
+    lap_offset: i32,
+    /// Laps already moved on past the finish.
+    laps: u32,
+    on: bool,
+    off: f32,
+}
+
 pub struct Race {
     pub racers: Vec<Racer>,
+    /// The lap race's order (the game's race status list, 0x4e5f40): kept
+    /// from frame to frame, and only ever moved on by a rider getting
+    /// ahead of another.
+    lap_order: Vec<usize>,
     /// Which racer the player rides.
     pub player: usize,
     /// The computer rides for the player too.
@@ -2455,6 +2551,7 @@ impl Race {
             })
             .collect();
         let mut race = Race {
+            lap_order: Vec::new(),
             chase: Chase::new(Vec3::ZERO, Vec3::Z),
             racers,
             player,
@@ -2527,6 +2624,7 @@ impl Race {
             }
         }
         self.spread_lanes();
+        self.lap_order.clear();
         self.time = 0.0;
         self.popup = None;
         let me = &self.racers[self.player].bike;
@@ -2614,8 +2712,14 @@ impl Race {
             r.target = c.nearest(at);
             r.upright_target = None;
             r.place = c.facing(at + way * 3.5, way).or(r.place);
+            // The lap race's tracker picks up from here too.
+            if let Some(p) = r.place {
+                r.status.progress = Some(p);
+                r.status.placed = Some(p);
+            }
         }
         r.off_course = 0.0;
+        r.status.off = 0.0;
         self.jumped = true;
         self.chase = self.chase.restart(at, way);
         Some(format!("Marker {}", i + 1))
@@ -2854,6 +2958,8 @@ impl Race {
                     }
                     // The player's place on the course, as the computer
                     // riders' (0x4eb170), for the Visual Cues.
+                    // The lap race's tracker (0x4e63e0) says, as of the last
+                    // step.
                     if let Bike::Player(b) = &r.bike {
                         let look = b.forward();
                         let probe = r.bike.position() + look * 3.5;
@@ -2861,10 +2967,15 @@ impl Race {
                             // Put back after a crash, maybe well behind
                             // where the wreck slid to: the place starts
                             // afresh where the bike now stands.
-                            r.place = course.facing(probe, look).or(r.place);
+                            if let Some(p) = course.facing(probe, look) {
+                                r.status.progress = Some(p);
+                                r.status.placed = Some(p);
+                                r.status.on = true;
+                                r.status.off = 0.0;
+                            }
                         }
-                        r.on_course = course.follow(probe, look, &mut r.place).is_some();
-                        r.off_course = if r.on_course { 0.0 } else { r.off_course + step };
+                        r.place = r.status.progress.or(r.place);
+                        (r.on_course, r.off_course) = r.lap_on();
                         // Time down in a crash doesn't count against the
                         // lap: it only ever costs time. Riding off the
                         // course (a cut) still does.
@@ -2932,6 +3043,9 @@ impl Race {
             }
             if racing {
                 self.contact();
+                if self.gates.is_empty() {
+                    self.lap_status(step);
+                }
                 self.tag_step(ground, step);
                 if self.stunt_event || self.tag.is_some() {
                     self.end_session();
@@ -3217,6 +3331,101 @@ impl Race {
         }
     }
 
+    /// The lap race's tracker for every rider, once a step after they
+    /// have all moved (0x4e63e0), and the order it keeps (0x4e5f40).
+    fn lap_status(&mut self, frame: f32) {
+        let Some(course) = &self.course else { return };
+        let (Some(start), Some(finish)) = (course.start.or(course.finish_place), course.finish_place) else {
+            return;
+        };
+        let riders: Vec<usize> =
+            (0..self.racers.len()).filter(|&i| Some(i) != self.ghost && !self.away(i)).collect();
+        if self.lap_order.len() != riders.len() || self.lap_order.iter().any(|i| !riders.contains(i)) {
+            self.lap_order = riders;
+        }
+        for &i in &self.lap_order {
+            let r = &mut self.racers[i];
+            if r.finished.is_some() {
+                continue;
+            }
+            let look = match &r.bike {
+                Bike::Player(b) => b.forward(),
+                Bike::Computer(c) => match &c.wreck {
+                    Some(w) => w.forward(),
+                    None => c.rider.look,
+                },
+                Bike::Taped(b) => b.forward(),
+            };
+            let probe = r.bike.position() + look * 3.5;
+            let st = &mut r.status;
+            // A rider starts from just past the start line.
+            let progress = match (st.placed, st.progress) {
+                (Some(_), Some(p)) => p,
+                _ => Place { leg: start.leg, t: start.t + 0.1 },
+            };
+            let mut progress = progress;
+            let (on, mut placed) = course.place_near(probe, progress);
+            st.on = on;
+            if on {
+                st.off = 0.0;
+                let goal = course.distance(progress, finish);
+                let gate = course.distance(placed, finish);
+                if goal < RACE_AHEAD && goal < gate {
+                    placed = progress;
+                }
+                // Over the finish for a lap: on from just past it.
+                if r.laps > st.laps {
+                    st.laps = r.laps;
+                    progress = Place { leg: finish.leg, t: finish.t + 1e-5 };
+                }
+                st.step = course.distance(progress, placed);
+                if st.step > 0.0 && st.step < RACE_AHEAD && st.step < goal {
+                    progress = placed;
+                }
+            } else {
+                st.off += frame;
+            }
+            st.progress = Some(progress);
+            st.placed = Some(placed);
+        }
+        // The order: by laps (one less just short of the line with the
+        // progress over it), then by how near the finish, each rider only
+        // ever moving up past those after it.
+        for &i in &self.lap_order {
+            let st = &mut self.racers[i].status;
+            let (Some(placed), Some(progress)) = (st.placed, st.progress) else { return };
+            st.to_finish = course.distance(placed, finish);
+            if st.to_finish < 0.0 {
+                return;
+            }
+            let d = course.distance(placed, progress);
+            st.lap_offset = if d > 0.0 && (d < st.step || st.step < 0.0) && d > st.to_finish { -1 } else { 0 };
+        }
+        let key = |r: &Racer| r.laps as i64 + r.status.lap_offset as i64;
+        let order = &mut self.lap_order;
+        let mut at = 0;
+        while at + 1 < order.len() {
+            if self.racers[order[at]].finished.is_none() {
+                let mut k = key(&self.racers[order[at]]);
+                let mut next = at + 1;
+                while next < order.len() {
+                    let (o, a) = (&self.racers[order[next]], &self.racers[order[at]]);
+                    let other = key(o);
+                    if other > k || (other == k && o.status.to_finish < a.status.to_finish) {
+                        // To the front, the one it passed just after it.
+                        let moved = order.remove(next);
+                        order.insert(at, moved);
+                        k = other;
+                        // The game's pointer then skips the next one.
+                        next += 1;
+                    }
+                    next += 1;
+                }
+            }
+            at += 1;
+        }
+    }
+
     /// The Stunt Quarry's clock (0x4eb060): a second before the session's
     /// minutes are up, every rider is finished.
     fn end_session(&mut self) {
@@ -3288,6 +3497,13 @@ impl Race {
                     .total_cmp(&a.progress(course, gates)),
             }
         });
+        // A lap race keeps the game's own order (0x4e5f40).
+        if gates.is_empty() && self.lap_order.len() == order.len() && self.lap_order.iter().all(|i| order.contains(i)) {
+            let done = order.iter().take_while(|&&i| self.racers[i].finished.is_some()).count();
+            let rest = self.lap_order.iter().copied().filter(|&i| self.racers[i].finished.is_none());
+            order.truncate(done);
+            order.extend(rest);
+        }
         order
     }
 
