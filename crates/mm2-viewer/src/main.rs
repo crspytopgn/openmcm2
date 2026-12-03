@@ -1559,18 +1559,28 @@ fn ai_check(
     let col = |n: &str| head.iter().position(|h| *h == n).unwrap_or(0);
     let (ct, cb) = (col("t"), col("bike"));
     let cols = ["x", "y", "z", "vx", "vy", "vz", "roll", "pitch", "heading", "spin_x", "spin_y", "spin_z"].map(col);
+    // A tape from the emulator (tools/original-check) also has the
+    // computer model's own state: both springs (+0x7f8, +0x7fc), in the
+    // air (+0x108) and last frame's speed (+0xb8).
+    let extra_col = |n: &str| head.iter().position(|h| *h == n);
+    let extras = ["spring0", "spring1", "air", "last_speed"].map(extra_col);
     // Rows by bike: time and the twelve values.
     let mut rows: Vec<Vec<(f32, [f32; 12])>> = Vec::new();
+    let mut extra: Vec<Vec<Option<[f32; 4]>>> = Vec::new();
     for line in lines {
         let f: Vec<&str> = line.split(',').collect();
         let (Ok(t), Ok(b)) = (f[ct].parse::<f32>(), f[cb].parse::<usize>()) else { continue };
         let v = cols.map(|c| f[c].parse::<f32>().unwrap_or(0.0));
         if rows.len() <= b {
             rows.resize(b + 1, Vec::new());
+            extra.resize(b + 1, Vec::new());
         }
         rows[b].push((t, v));
+        let e = extras.map(|c| c.and_then(|c| f.get(c)?.parse::<f32>().ok()));
+        extra[b].push(e.iter().all(Option::is_some).then(|| e.map(|x| x.unwrap_or(0.0))));
     }
-    let mut text = String::from("start,t,bike,x,y,z,speed,crashed,airborne,trick,vx,vy,vz,fy\n");
+    let mut text = String::from("start,t,bike,x,y,z,speed,crashed,airborne,trick,vx,vy,vz,fy,wx,wy,wz\n");
+    let dump_lines = std::env::var_os("MM2_AI_LINES").is_some();
     for &start in starts {
         let mut r = make_race_as(track, race::DEFAULT_LAPS, PLAYER).ok_or("no race")?;
         // Scripted: the game's own steps, frame by frame.
@@ -1592,6 +1602,11 @@ fn ai_check(
             if let (Some(&lane), race::Bike::Computer(c)) = (lanes.get(i), &mut racer.bike) {
                 c.rider.lane = lane;
             }
+            if let (Some(Some(e)), race::Bike::Computer(c)) = (extra[i].get(k0), &mut racer.bike) {
+                c.rider.springs = [e[0], e[1]];
+                c.rider.airborne = e[2] != 0.0;
+                c.rider.last_speed = e[3];
+            }
             // Picked up mid race, a rider is long past its start's spawn
             // protection.
             if let (true, race::Bike::Computer(c)) = (start > mm2_physics::bike::SPAWN_GUARD, &mut racer.bike) {
@@ -1609,9 +1624,13 @@ fn ai_check(
             for (i, racer) in r.racers.iter().enumerate() {
                 let b = &racer.bike;
                 let p = b.position();
+                let ws = match b {
+                    race::Bike::Computer(c) => c.rider.world_spin(),
+                    _ => glam::Vec3::ZERO,
+                };
                 let _ = writeln!(
                     text,
-                    "{start},{:.4},{i},{:.3},{:.3},{:.3},{:.3},{},{},{},{:.3},{:.3},{:.3},{:.4}",
+                    "{start},{:.4},{i},{:.5},{:.5},{:.5},{:.5},{},{},{},{:.5},{:.5},{:.5},{:.6},{:.6},{:.6},{:.6}",
                     rows[1][k].0,
                     p.x,
                     p.y,
@@ -1623,8 +1642,19 @@ fn ai_check(
                     b.velocity().x,
                     b.velocity().y,
                     b.velocity().z,
-                    b.place().z_axis.y
+                    b.place().z_axis.y,
+                    ws.x,
+                    ws.y,
+                    ws.z
                 );
+                if let (true, Some(l)) = (dump_lines, racer.line()) {
+                    let p = |i: usize| l.points.get(i).copied().unwrap_or_default();
+                    eprintln!(
+                        "line {start} {:.2} {i} n {} seg {} t {:.4} look {:.3} limit {:.1} power {:.3} p0 {:.3} {:.3} {:.3} p1 {:.3} {:.3} {:.3} p2 {:.3} {:.3} {:.3} p3 {:.3} {:.3} {:.3} p4 {:.3} {:.3} {:.3} p5 {:.3} {:.3} {:.3}",
+                        rows[1][k].0, l.points.len(), l.segment, l.t, l.lookahead, l.limit, l.power,
+                        p(0).x, p(0).y, p(0).z, p(1).x, p(1).y, p(1).z, p(2).x, p(2).y, p(2).z, p(3).x, p(3).y, p(3).z, p(4).x, p(4).y, p(4).z, p(5).x, p(5).y, p(5).z
+                    );
+                }
             }
         }
     }

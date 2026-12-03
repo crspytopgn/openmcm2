@@ -111,11 +111,17 @@ pub struct Course {
     /// The point after each one; the last of a node leads to the node it
     /// links to.
     next: Vec<usize>,
+    /// The last point of each node: where the game's walk along the
+    /// course (0x517ea0) goes on from, having reached it. It moves to the
+    /// next node's first leg at its end, so that leg is jumped over:
+    /// the point after the next node's first.
+    hop: Vec<Option<usize>>,
     /// Points in one lap.
     lap: usize,
     finish: Line,
     /// Where every rider's confirmed place starts: the start line's
-    /// place, 0.1 on (0x4eb170).
+    /// place itself (0x4eb170; the emulator puts every rider's first
+    /// line point exactly there).
     start: Option<Place>,
 }
 
@@ -173,6 +179,14 @@ impl Course {
                 next[i] = next[j];
             }
         }
+        let mut hop = vec![None; points.len()];
+        for (n, node) in def.nodes.iter().enumerate() {
+            let Some(last) = node.sections.len().checked_sub(1) else { continue };
+            let to = node.links.first().map_or(n, |&l| l as usize);
+            if let Some(&f) = first.get(to).filter(|&&f| f < points.len()) {
+                hop[first[n] + last] = Some(next[f]);
+            }
+        }
         // Walk well into the loop, then count its length.
         let mut at = 0;
         for _ in 0..points.len() {
@@ -190,6 +204,7 @@ impl Course {
             edges,
             speeds,
             next,
+            hop,
             lap,
             finish,
             start: None,
@@ -202,7 +217,7 @@ impl Course {
                 .max_by(|a, b| course.way(*a).dot(way).total_cmp(&course.way(*b).dot(way)))
                 .map(|p| Place {
                     leg: p.leg,
-                    t: (p.t + 0.1).min(1.0),
+                    t: p.t,
                 });
         }
         Some(course)
@@ -351,8 +366,10 @@ pub struct Place {
 }
 
 impl Course {
+    /// A leg's level length, as the game measures the course
+    /// (0x5164c0's segment lengths).
     fn leg_length(&self, leg: usize) -> f32 {
-        (self.points[self.next[leg]] - self.points[leg]).length()
+        flat(self.points[self.next[leg]] - self.points[leg]).length()
     }
 
     /// The point at `p` (0x51d700).
@@ -389,6 +406,11 @@ impl Course {
             }
             distance -= left;
             leg = self.next[leg];
+            // Reaching a node's last point, the game's walk moves on to
+            // the end of the next node's first leg without counting it.
+            if let Some(h) = self.hop[leg] {
+                leg = h;
+            }
             t = 0.0;
         }
         Place { leg, t }
@@ -1746,6 +1768,11 @@ impl Racer {
         }
     }
 
+    /// The line a computer rider last planned (dev checks).
+    pub fn line(&self) -> Option<&mm2_physics::ai::Path> {
+        self.line.as_ref()
+    }
+
     /// Whether the race tracker last found a computer rider on the course.
     pub fn on_course(&self) -> bool {
         self.on_course
@@ -2057,9 +2084,12 @@ impl Racer {
         // tracker follows a crashed bike too, so the rider is put back
         // where the wreck came to lie: the original's computer riders get
         // up a few feet from their wrecks, often 90 ft on from the crash.
-        if let (Some(course), Bike::Computer(_)) = (course, &self.bike) {
+        // The probe stands 3.5 ft along the bike's own look, up or down
+        // the slope as it is (0x414000): the course place it finds is
+        // where the next line is laid from.
+        if let (Some(course), Bike::Computer(c)) = (course, &self.bike) {
             let (at, look) = (self.bike.position(), self.bike.forward());
-            self.on_course = course.follow(at + look * 3.5, look, &mut self.place).is_some();
+            self.on_course = course.follow(at + c.rider.look * 3.5, look, &mut self.place).is_some();
             // Only the lap races' tracker counts the time off the course.
             self.off_course = if self.on_course || !gates.is_empty() { 0.0 } else { self.off_course + frame };
         }
@@ -2624,10 +2654,22 @@ impl Race {
             self.time += step;
             let racing = self.gate_down();
             let clock = self.clock();
-            let places: Vec<Vec3> = (0..self.racers.len())
+            let mut places: Vec<Vec3> = (0..self.racers.len())
                 .map(|i| if self.away(i) { Vec3::splat(1.0e7) } else { self.racers[i].bike.position() })
                 .collect();
-            let going: Vec<Vec3> = self.racers.iter().map(|r| r.bike.velocity()).collect();
+            let mut going: Vec<Vec3> = self.racers.iter().map(|r| r.bike.velocity()).collect();
+            // Each bike's riding shell where it stands, for the computer
+            // riders' wheel probes: a bike already stepped this frame
+            // stands where it went (its collision object follows it at the
+            // end of its own step).
+            let hull = HULL.get().cloned();
+            let shell = |r: &Racer| -> Option<mm2_physics::collision::Solid> {
+                let body = hull.as_ref()?.riding_shell.as_ref()?;
+                let (at, axes) = r.bike.stance()?;
+                Some(mm2_physics::collision::Solid::new(body, axes, at))
+            };
+            let mut shells: Vec<Option<mm2_physics::collision::Solid>> =
+                (0..self.racers.len()).map(|i| if self.away(i) { None } else { shell(&self.racers[i]) }).collect();
             for (i, r) in self.racers.iter_mut().enumerate() {
                 let computer = i != self.player || self.autopilot;
                 let ai = matches!(r.bike, Bike::Computer(_));
@@ -2650,6 +2692,9 @@ impl Race {
                     None
                 };
                 if ai && first && racing && (ai_dt > 0.0 || wrecked) {
+                    if let Bike::Computer(c) = &mut r.bike {
+                        c.rider.others = (0..shells.len()).filter(|&j| j != i).filter_map(|j| shells[j].clone()).collect();
+                    }
                     // The other bikes, where they are and how fast they
                     // go, for the obstacle scan.
                     let movers: Vec<mm2_physics::ai::Mover> = (0..places.len())
@@ -2672,6 +2717,12 @@ impl Race {
                         if wrecked { dt } else { ai_dt },
                         self.time - self.lead,
                     );
+                    // The bikes after it see where it went this frame: the
+                    // game steps them one after another.
+                    if places[i].x < 1.0e6 {
+                        places[i] = r.bike.position();
+                        going[i] = r.bike.velocity();
+                    }
                 }
                 let mut c = match (&self.course, computer) {
                     _ if ai => match &r.bike {
@@ -2745,6 +2796,9 @@ impl Race {
                         }
                     }
                     _ => r.bike.step(ground, c, dt, first, self.fixed_step),
+                }
+                if first && shells[i].is_some() {
+                    shells[i] = shell(r);
                 }
                 let scored = if i == self.player {
                     if let Bike::Player(b) = &mut r.bike {
