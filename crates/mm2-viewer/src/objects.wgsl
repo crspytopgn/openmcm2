@@ -362,6 +362,42 @@ fn gust(time: f32, xz: vec2<f32>) -> f32 {
 // The game's vertex shader, with the enhanced drawing's extras: plants
 // sway in the wind, a little more the taller they stand, their leaves
 // fluttering; moving models shade as round, from their smoothed normals.
+// A far tree's card showing its kind's pictures from round about
+// (impostor.rs): sized as the tree is, standing at its foot and turned to
+// the eye, the two pictures taken nearest the way the eye sees it from
+// in `uv` and `rest.xy`, how much of the second in `rest.z`.
+const IMPOSTOR_VIEWS: f32 = 8.0;
+const IMPOSTOR_CELL: vec2<f32> = vec2<f32>(128.0, 256.0);
+const IMPOSTOR_MARGIN: f32 = 8.0;
+
+fn impostor_card(out: ptr<function, VertexOut>, position: vec3<f32>, off: vec2<f32>, sway: vec2<f32>) {
+    let kind = -sway.x - 1.0;
+    let packed = sway.y;
+    let height = floor(packed / 4096.0) / 8.0;
+    let radius = (packed - floor(packed / 4096.0) * 4096.0) / 8.0;
+    let foot = position - vec3<f32>(off.x, off.y, 0.0);
+    let f = billboard_facing(foot);
+    let side = select(-1.0, 1.0, off.x > 0.0);
+    let top = select(0.0, 1.0, off.y > 0.01);
+    let world = foot + vec3<f32>(f.z, 0.0, -f.x) * side * radius + vec3<f32>(0.0, top * height, 0.0);
+    (*out).world = world;
+    (*out).clip = globals.view_proj * vec4<f32>(world, 1.0);
+    // The way round the tree the eye is: the pictures were taken from
+    // (sin a, 0, cos a) for a in eighths of a turn.
+    let a = atan2(f.x, f.z) / 6.2831853 * IMPOSTOR_VIEWS;
+    let k = floor(a);
+    let blend = a - k;
+    let k0 = (k % IMPOSTOR_VIEWS + IMPOSTOR_VIEWS) % IMPOSTOR_VIEWS;
+    let k1 = (k0 + 1.0) % IMPOSTOR_VIEWS;
+    let rows = surface.w;
+    let inner = (IMPOSTOR_CELL - 2.0 * IMPOSTOR_MARGIN) / IMPOSTOR_CELL;
+    let corner = vec2<f32>(side * 0.5 + 0.5, 1.0 - top);
+    let within = (vec2<f32>(IMPOSTOR_MARGIN) / IMPOSTOR_CELL + corner * inner) * vec2<f32>(1.0 / IMPOSTOR_VIEWS, 1.0 / rows);
+    (*out).uv = vec2<f32>(k0 / IMPOSTOR_VIEWS, kind / rows) + within;
+    (*out).rest = vec3<f32>(vec2<f32>(k1 / IMPOSTOR_VIEWS, kind / rows) + within, blend);
+    (*out).normal = vec3<f32>(f.x, 0.3, f.z);
+}
+
 @vertex
 fn vs_enhanced(
     @location(0) position: vec3<f32>,
@@ -373,6 +409,9 @@ fn vs_enhanced(
     @location(6) sway: vec2<f32>,
 ) -> VertexOut {
     var out = game_vertex(position, normal, uv, color, node);
+    if (surface.w > 0.5 && sway.x < 0.0) {
+        impostor_card(&out, position, normal.xy, sway);
+    }
     if (enh.surfaces.y > 0.5 && out.mode == PLANT && sway.x > 0.0) {
         let time = enh.world.x;
         let up = sway.x;
@@ -477,7 +516,22 @@ const LAMP_HEAD: f32 = 7.0;
 
 @fragment
 fn fs_enhanced(in: VertexOut) -> @location(0) vec4<f32> {
-    let texel = textureSample(tex, tex_sampler, in.uv) * in.color;
+    var texel = textureSample(tex, tex_sampler, in.uv) * in.color;
+    // A far tree's card with its pictures from round about: the two
+    // nearest the eye's way blended, and the way its leaves face.
+    let card = surface.w > 0.5;
+    var card_n = vec3<f32>(0.0, 1.0, 0.0);
+    if (card) {
+        let second = textureSample(tex, tex_sampler, in.rest.xy) * in.color;
+        let na = textureSample(pbr_normal, tex_sampler, in.uv);
+        let nb = textureSample(pbr_normal, tex_sampler, in.rest.xy);
+        // Where only one picture has leaves, they show as they are.
+        let wa = texel.a * (1.0 - in.rest.z);
+        let wb = second.a * in.rest.z;
+        let rgb = (texel.rgb * wa + second.rgb * wb) / max(wa + wb, 1e-4);
+        texel = vec4<f32>(rgb, mix(texel.a, second.a, in.rest.z));
+        card_n = normalize((na.xyz * 2.0 - 1.0) * wa + (nb.xyz * 2.0 - 1.0) * wb + vec3<f32>(0.0, 1e-4, 0.0));
+    }
     // Alpha to coverage: a sharp edge, but smoothed over a pixel.
     // A far tree's picture is denser than the tree's own leaves seen as
     // far: its leaves a little thinner.
@@ -500,6 +554,9 @@ fn fs_enhanced(in: VertexOut) -> @location(0) vec4<f32> {
     var n = normalize(in.normal);
     if (dot(n, globals.camera.xyz - in.world) < 0.0) {
         n = -n;
+    }
+    if (card) {
+        n = card_n;
     }
     // (It looks at the pixels around: the cut-out ones still help.)
     // The bikes and riders, remastered, smooth: their textures' marks are

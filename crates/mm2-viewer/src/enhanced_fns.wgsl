@@ -48,8 +48,9 @@ fn sun_uv(uv: vec2<f32>, c: u32) -> vec2<f32> {
 }
 
 fn sun_visible(world: vec3<f32>, n: vec3<f32>, dist: f32, lift: f32) -> f32 {
+    let far = far_sun(world);
     if (enh.flags.y < 0.5 || dist > enh.splits.w) {
-        return 1.0;
+        return far;
     }
     var c = 0u;
     if (dist > enh.splits.x) {
@@ -64,11 +65,11 @@ fn sun_visible(world: vec3<f32>, n: vec3<f32>, dist: f32, lift: f32) -> f32 {
     let p = enh.cascades[c] * vec4<f32>(lifted, 1.0);
     let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
     if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || p.z > 1.0) {
-        return 1.0;
+        return far;
     }
     let step = 1.0 / sun_side();
     if (enh.texel.w > 0.5) {
-        return mix(soft_sun(uv, p.z, c, texel), 1.0, smoothstep(enh.splits.w * 0.9, enh.splits.w, dist));
+        return min(mix(soft_sun(uv, p.z, c, texel), 1.0, smoothstep(enh.splits.w * 0.9, enh.splits.w, dist)), far);
     }
     var sum = 0.0;
     for (var y = -1; y <= 1; y++) {
@@ -79,7 +80,26 @@ fn sun_visible(world: vec3<f32>, n: vec3<f32>, dist: f32, lift: f32) -> f32 {
     let seen = sum / 9.0;
     // Fade out over the last tenth of the last cascade.
     let fade = smoothstep(enh.splits.w * 0.9, enh.splits.w, dist);
-    return mix(seen, 1.0, fade);
+    return min(mix(seen, 1.0, fade), far);
+}
+
+// How much of the sun the far hills leave `world` (skylight.rs
+// shade_hills): 1 all. Their map holds, for each of the land's samples,
+// the height below which hills further off than the shadow maps look
+// hide the sun; a soft edge a few ft deep, so the ground just at a
+// shadow's edge is half lit.
+fn far_sun(world: vec3<f32>) -> f32 {
+    if (enh.extra.y <= 0.0) {
+        return 1.0;
+    }
+    let uv = (vec2<f32>(world.x, -world.z) / enh.sky_light.y + 0.5) / enh.sky_light.x;
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+        return 1.0;
+    }
+    let m = textureSampleLevel(sky_map, flood_sampler, uv, 0.0);
+    let hidden = enh.sky_height.x + m.b * enh.sky_height.y;
+    let lit = 1.0 - smoothstep(1.5, 9.0, hidden - world.y);
+    return mix(1.0, lit, enh.extra.y);
 }
 
 const POISSON: array<vec2<f32>, 16> = array<vec2<f32>, 16>(

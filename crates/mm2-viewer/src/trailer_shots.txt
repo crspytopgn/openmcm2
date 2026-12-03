@@ -71,6 +71,15 @@ gap=1.5 fade=0.25 preroll=1.0
 name="Then: 2000 look"      track=NAT03 riders=8 at=jump@5 for=4 cam=low side=30 height=2 look=original
 name="Now: today's look"    at=jump@5 for=6 cam=low side=30 height=2 look=enhanced slow=0.35 slowat=1.1 slowfor=2.2
 
+# New in the enhanced look: heat over the pipes at the gate, the hills'
+# long shadows at sundown, woods that stay solid from every side, a
+# storm's lightning, and the groove a crash leaves in the dirt
+name="Heat at the gate"     track=NAT03 riders=8 at=start for=4 cam=chase dist=7 height=2.5 fov=40
+name="Long hill shadows"    track=BAJA01 riders=6 at=20 for=6 cam=heli height=70 dist=90 time=18.3
+name="Woods far off"        track=FARM riders=6 at=25 for=6 cam=orbit spin=12 height=30 dist=40
+name="Storm"                track=NAT07 riders=8 at=74 for=6 cam=chase weather=rain time=dusk
+name="Crash marks"          track=NAT05 riders=8 at=crash for=6 cam=low side=18 slow=0.4 slowat=0.8 slowfor=2.5
+
 # Dust and dirt: roost off the gate, wheel-level dirt, a slow landing
 name="Gate drop roost"      track=SX08 riders=8 at=start for=7 cam=pack height=14 dist=34
 name="Triple, slow"         at=jump@6 for=5 cam=low side=26 slow=0.35 slowat=1.0 slowfor=1.8

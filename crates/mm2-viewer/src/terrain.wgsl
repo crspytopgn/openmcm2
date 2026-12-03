@@ -311,6 +311,90 @@ fn sample_material(m: i32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> Sam
     return out;
 }
 
+// Hex tiling (after Heitz and Neyret's by-example noise and Mikkelsen's
+// "Practical Real-Time Hex-Tiling", JCGT 2022): the plane cut into
+// triangles; each corner shows the texture turned and shifted its own
+// way, and a point blends the three corners round it, the blend sharpened
+// so mostly one shows and favouring the highest (stones over the dirt
+// between), so no repeat shows and no smear either.
+struct Hex {
+    w: vec3<f32>,
+    // Each corner's turn (cos, sin) and shift.
+    r0: vec4<f32>,
+    r1: vec4<f32>,
+    r2: vec4<f32>,
+};
+
+fn hex_corner(v: vec2<f32>) -> vec4<f32> {
+    let h = fract(sin(vec3<f32>(dot(v, vec2<f32>(127.1, 311.7)), dot(v, vec2<f32>(269.5, 183.3)), dot(v, vec2<f32>(419.2, 371.9)))) * 43758.547);
+    let a = h.x * 6.2832;
+    return vec4<f32>(cos(a), sin(a), h.y * 7.0, h.z * 7.0);
+}
+
+// The corners round `uv` (in the texture's repeats): about two patches
+// to a repeat.
+fn hex_grid(uv: vec2<f32>) -> Hex {
+    let g = uv * 2.6;
+    let skewed = vec2<f32>(g.x - g.y * 0.57735027, g.y * 1.15470054);
+    let base = floor(skewed);
+    let t = fract(skewed);
+    let z = 1.0 - t.x - t.y;
+    var out: Hex;
+    if (z > 0.0) {
+        out.w = vec3<f32>(z, t.y, t.x);
+        out.r0 = hex_corner(base);
+        out.r1 = hex_corner(base + vec2<f32>(0.0, 1.0));
+        out.r2 = hex_corner(base + vec2<f32>(1.0, 0.0));
+    } else {
+        out.w = vec3<f32>(-z, 1.0 - t.y, 1.0 - t.x);
+        out.r0 = hex_corner(base + vec2<f32>(1.0, 1.0));
+        out.r1 = hex_corner(base + vec2<f32>(1.0, 0.0));
+        out.r2 = hex_corner(base + vec2<f32>(0.0, 1.0));
+    }
+    return out;
+}
+
+fn hex_turn(r: vec4<f32>, v: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(r.x * v.x - r.y * v.y, r.y * v.x + r.x * v.y);
+}
+
+// One corner's look: the texture turned, its normal turned back.
+fn hex_look(m: i32, r: vec4<f32>, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> Sample {
+    var s = sample_material(m, hex_turn(r, uv) + r.zw, hex_turn(r, ddx), hex_turn(r, ddy));
+    let back = vec4<f32>(r.x, -r.y, 0.0, 0.0);
+    s.normal = vec3<f32>(hex_turn(back, s.normal.xy), s.normal.z);
+    return s;
+}
+
+fn hex_weights(w: vec3<f32>, h: vec3<f32>) -> vec3<f32> {
+    let w2 = w * w;
+    let lift = vec3<f32>(0.15) + h;
+    let k = w2 * w2 * w * lift * lift;
+    return k / max(k.x + k.y + k.z, 1e-5);
+}
+
+fn hex_sample(m: i32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> Sample {
+    let g = hex_grid(uv);
+    let a = hex_look(m, g.r0, uv, ddx, ddy);
+    let b = hex_look(m, g.r1, uv, ddx, ddy);
+    let c = hex_look(m, g.r2, uv, ddx, ddy);
+    let k = hex_weights(g.w, vec3<f32>(a.height, b.height, c.height));
+    var out: Sample;
+    out.colour = a.colour * k.x + b.colour * k.y + c.colour * k.z;
+    out.rough = a.rough * k.x + b.rough * k.y + c.rough * k.z;
+    out.normal = normalize(a.normal * k.x + b.normal * k.y + c.normal * k.z);
+    out.height = a.height * k.x + b.height * k.y + c.height * k.z;
+    return out;
+}
+
+// One look of material `m`, hex tiled when that is on.
+fn material_look(m: i32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> Sample {
+    if (enh.extra.x > 0.5) {
+        return hex_sample(m, uv, ddx, ddy);
+    }
+    return sample_material(m, uv, ddx, ddy);
+}
+
 // Material `m` on the level, seen from above, twice at different sizes
 // and turns so its repeats do not show; `dx`, `dy` are the derivatives of
 // the level's x, z, taken before any branch.
@@ -319,7 +403,7 @@ fn sample_material(m: i32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> Sam
 fn material_level(m: i32, world: vec3<f32>, dx: vec2<f32>, dy: vec2<f32>, single: f32) -> Sample {
     let s = material_scale(m);
     let uv = world.xz / s;
-    let a = sample_material(m, uv, dx / s, dy / s);
+    let a = material_look(m, uv, dx / s, dy / s);
     if (single >= 1.0) {
         return a;
     }
@@ -375,6 +459,51 @@ fn rut_shape(v: f32) -> f32 {
     return smoothstep(0.16, 0.3, v) * 0.6 + smoothstep(0.3, 1.0, v) * 0.4;
 }
 
+// How near the relief steps reach (ft), and how deep the ground's
+// heights are taken to be at most (ft): a stone or clod's height.
+const RELIEF_REACH: f32 = 32.0;
+const RELIEF_DEPTH: f32 = 0.25;
+const RELIEF_STEPS: i32 = 8;
+
+// Material `m`'s height (0 low, 1 high) at `xz`, as it is drawn.
+fn relief_height(m: i32, xz: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
+    let s = material_scale(m);
+    return material_look(m, xz / s, dx / s, dy / s).height;
+}
+
+// Relief (parallax occlusion) mapping on the level ground: where the eye's
+// ray, coming down through a layer RELIEF_DEPTH deep, first meets the
+// heights of material `m`; the point it meets them at is drawn in place
+// of `world`. Faded out toward RELIEF_REACH and on steep ground.
+fn relief(m: i32, world: vec3<f32>, n: vec3<f32>, dist: f32, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
+    let fade = (1.0 - smoothstep(RELIEF_REACH * 0.6, RELIEF_REACH, dist)) * smoothstep(0.6, 0.85, n.y);
+    if (fade <= 0.0) {
+        return world;
+    }
+    let v = normalize(globals.camera.xyz - world);
+    // Across the ground per unit down, held back at grazing angles.
+    let across = -v.xz / max(v.y, 0.25) * RELIEF_DEPTH * fade;
+    let step = 1.0 / f32(RELIEF_STEPS);
+    var depth = 0.0;
+    var h = relief_height(m, world.xz, dx, dy);
+    var before_depth = 0.0;
+    var before_gap = 1.0 - h;
+    for (var i = 0; i < RELIEF_STEPS; i++) {
+        let gap = (1.0 - h) - depth;
+        if (gap <= 0.0) {
+            // Between the last step and this one, where the gap closed.
+            let t = before_gap / max(before_gap - gap, 1e-4);
+            depth = mix(before_depth, depth, t);
+            break;
+        }
+        before_depth = depth;
+        before_gap = gap;
+        depth += step;
+        h = relief_height(m, world.xz + across * depth, dx, dy);
+    }
+    return vec3<f32>(world.x + across.x * depth, world.y, world.z + across.y * depth);
+}
+
 // The new ground: the painted colour with its light taken out, the photo
 // materials' detail laid over it by what each part of the ground is, and
 // then lit by the sun as it really falls, bumps, ruts and shadows and all.
@@ -400,10 +529,22 @@ fn new_ground(in: VertexOut, painted: vec3<f32>, n: vec3<f32>, dist: f32) -> vec
     // would use them, and an average does.
     let dx = dpdx(in.world.xz);
     let dy = dpdy(in.world.xz);
+    // Up close, the ground's own heights stepped through along the eye's
+    // ray, so stones and clods stand up and hide what is behind them.
+    var at = in.world;
+    if (enh.extra.z > 0.5 && dist < RELIEF_REACH) {
+        var main_here = 0;
+        for (var m = 1; m < 5; m++) {
+            if (weights[m] > weights[main_here]) {
+                main_here = m;
+            }
+        }
+        at = relief(main_here, in.world, n, dist, dx, dy);
+    }
     var level: array<Sample, 5>;
     for (var m = 0; m < 5; m++) {
         if (near > 0.0 && weights[m] > 0.0) {
-            level[m] = material_level(m, in.world, dx, dy, single);
+            level[m] = material_level(m, at, dx, dy, single);
         } else {
             level[m] = Sample(vec3<f32>(1.0), 0.6, vec3<f32>(0.0, 0.0, 1.0), 0.4);
         }
@@ -481,8 +622,7 @@ fn new_ground(in: VertexOut, painted: vec3<f32>, n: vec3<f32>, dist: f32) -> vec
         }
     }
     let big = material_scale(main) * 6.0;
-    let grain = textureSampleGrad(material_colour, material_sampler, in.world.xz / big, main, dx / big, dy / big).rgb
-        / max(enh.material_average[main].rgb, vec3<f32>(0.02));
+    let grain = material_look(main, in.world.xz / big, dx / big, dy / big).colour;
     let middle = smoothstep(40.0, 160.0, dist) * (1.0 - smoothstep(700.0, 1600.0, dist));
     colour *= mix(1.0, luminance(grain), middle * 0.9 * detail);
     // The normal from the texture's frame to the world's: across is +x,

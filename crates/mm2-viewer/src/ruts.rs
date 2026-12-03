@@ -19,6 +19,10 @@ const WEAR_PASS: f32 = 0.1;
 const HOP: u32 = 12;
 /// Further than this between two frames is a reset or a respawn, ft.
 const JUMP: f32 = 6.0;
+/// A sliding bike's groove: its width, ft, and how many tyres' passes
+/// deep one slide over the ground marks it.
+const GOUGE_WIDTH: f32 = 1.4;
+const GOUGE_PASSES: f32 = 1.6;
 /// Lines the buffer holds at first; it grows as needed.
 const FIRST: usize = 256;
 
@@ -46,6 +50,8 @@ pub struct RutPainter {
     pass: f32,
     /// The gentle wear rather than ruts.
     wear: bool,
+    /// Where each fallen bike last lay, for the groove it slides.
+    slid: Vec<Option<Vec2>>,
 }
 
 impl RutPainter {
@@ -108,6 +114,35 @@ impl RutPainter {
             size,
             pass: if wear { WEAR_PASS } else { PASS },
             wear,
+            slid: Vec::new(),
+        }
+    }
+
+    /// Where each fallen bike lies on the ground this frame (game
+    /// coordinates; none for one up or in the air): a broad, scuffed
+    /// groove along the way it slides, as a few tyres' passes deep.
+    pub fn gouges(&mut self, bikes: &[Option<Vec3>]) {
+        self.slid.resize(bikes.len(), None);
+        let half = (GOUGE_WIDTH * 0.5).max(1.2 * self.size / crate::enhance::RUT_SIDE as f32);
+        for (last, now) in self.slid.iter_mut().zip(bikes) {
+            let here = now.map(|p| {
+                let p = crate::renderer::from_game(p);
+                Vec2::new(p.x, p.z)
+            });
+            if let (Some(a), Some(b)) = (*last, here) {
+                let moved = a.distance(b);
+                if moved < 0.1 {
+                    continue;
+                }
+                if moved < JUMP {
+                    let (a, b) = ((a - self.origin) / self.size, (b - self.origin) / self.size);
+                    self.pending.push(Line {
+                        ends: [a.x, a.y, b.x, b.y],
+                        shape: [half / self.size, self.pass * GOUGE_PASSES * (GOUGE_WIDTH * 0.5 / half), 0.0, 0.0],
+                    });
+                }
+            }
+            *last = here;
         }
     }
 

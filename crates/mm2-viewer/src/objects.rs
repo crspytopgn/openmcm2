@@ -7,7 +7,7 @@ use crate::morph::Morphs;
 use crate::skin::Skin;
 use crate::renderer::from_game;
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use mm2_formats::anim::{Mcf, Motion};
 use mm2_formats::scn::{Animation, Lighting, Placement};
 use mm2_formats::trn::Texture;
@@ -139,6 +139,10 @@ pub struct ObjectMesh {
     /// Each draw's kind for the trees' distance: 0 anything else, 1 the
     /// eco-system's full trees, 2 their billboards.
     lods: Vec<u8>,
+    /// Each kind of eco-system tree with a far billboard, by its model:
+    /// the first one placed, for the pictures of it from round about
+    /// (crate::impostor).
+    pub impostor_species: Vec<crate::impostor::Species>,
     /// While a tree is added, the tag its draws' names take.
     tag: Option<&'static str>,
     vertices: Vec<Vertex>,
@@ -728,7 +732,29 @@ impl ObjectMesh {
             mesh.curve_level = 0;
             mesh.tag = None;
             if let Some(b) = billboard {
-                mesh.add_billboard(p, b, &mut batches);
+                // This tree's size as placed, and its kind's pictures.
+                let foot = from_game(Vec3::from(p.position));
+                let (mut radius, mut height) = (0.5f32, 1.0f32);
+                for v in &mesh.vertices[first..] {
+                    let d = Vec3::from(v.position) - foot;
+                    radius = radius.max(Vec2::new(d.x, d.z).length());
+                    height = height.max(d.y);
+                }
+                let key = bare(&p.model).to_ascii_lowercase();
+                let kind = match mesh.impostor_species.iter().position(|s| s.model == key) {
+                    Some(k) => k,
+                    None => {
+                        mesh.impostor_species.push(crate::impostor::Species {
+                            model: key,
+                            vertices: first as u32..mesh.vertices.len() as u32,
+                            foot,
+                            radius,
+                            height,
+                        });
+                        mesh.impostor_species.len() - 1
+                    }
+                };
+                mesh.add_billboard(p, b, &mut batches, (kind, radius, height));
             }
             mesh.placed += 1;
             // A light pole: its lamps are the bars at its top.
@@ -1192,7 +1218,10 @@ impl ObjectMesh {
     /// A tree's far billboard: a quad standing at its foot, its corners
     /// as if facing along z (the vertex shader turns it to the camera),
     /// each corner's offset from the foot in its normal.
-    fn add_billboard(&mut self, p: &Placement, b: &Billboard, batches: &mut HashMap<String, Vec<u32>>) {
+    /// Its kind's pictures from round about (crate::impostor) are told
+    /// apart by `kind`, sized by its `radius` and `height` (ft), in its
+    /// [`Extra`]: the sway's x as -(kind + 1), y the size packed.
+    fn add_billboard(&mut self, p: &Placement, b: &Billboard, batches: &mut HashMap<String, Vec<u32>>, (kind, radius, height): (usize, f32, f32)) {
         let foot = from_game(Vec3::from(p.position));
         let [u0, u1, v_base, v_top, trunk] = b.rect;
         let width = b.height * (u1 - u0) / (v_base - v_top) * b.shape;
@@ -1207,7 +1236,7 @@ impl ObjectMesh {
                 color: [255; 4],
                 node: PLANT,
             });
-            self.extras.push(Extra { smooth: [0.0; 3], sway: [0.0; 2] });
+            self.extras.push(Extra { smooth: [0.0; 3], sway: [-(kind as f32 + 1.0), crate::impostor::pack_size(radius, height)] });
         }
         batches.entry(format!("{}{FAR_TAG}", b.texture)).or_default().extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
     }
@@ -1518,6 +1547,10 @@ pub struct ObjectRenderer {
     indices: wgpu::Buffer,
     globals: wgpu::BindGroup,
     draws: Vec<(std::ops::Range<u32>, wgpu::BindGroup)>,
+    /// The far trees' cards' groups reading their pictures from round
+    /// about (crate::impostor), by draw; none where a draw isn't one.
+    impostor_draws: Vec<Option<wgpu::BindGroup>>,
+    _impostors: Option<crate::impostor::Impostors>,
     /// Each draw's blocks (ObjectMesh::blocks).
     blocks: Vec<Vec<Block>>,
     /// What each view sees ([`ObjectRenderer::cull`]): runs of indices and
@@ -2197,7 +2230,61 @@ impl ObjectRenderer {
                 });
                 (range.clone(), group)
             })
-            .collect();
+            .collect::<Vec<_>>();
+        // The far trees' pictures from round about, and their cards'
+        // groups reading them in place of the game's flat pictures.
+        let impostors = (enhanced.is_some() && crate::impostor::wanted())
+            .then(|| {
+                let first = vertex_layout[0].as_ref()?;
+                crate::impostor::bake(device, queue, &mesh.impostor_species, &mesh.indices, &vertices, first, &draws, &layout)
+            })
+            .flatten();
+        let impostor_draws: Vec<Option<wgpu::BindGroup>> = match &impostors {
+            None => Vec::new(),
+            Some(imp) => {
+                let clamp = device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("impostor sampler"),
+                    mag_filter: wgpu::FilterMode::Linear,
+                    min_filter: wgpu::FilterMode::Linear,
+                    mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                    ..Default::default()
+                });
+                let look = held.borrow_mut().buffer(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("impostor look"),
+                    contents: bytemuck::cast_slice(&[[0.0f32; 4]; 3]),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                }));
+                mesh.lods
+                    .iter()
+                    .zip(&mesh.names)
+                    .map(|(&lod, name)| {
+                        (lod == 2).then(|| {
+                            // w: the pictures' rows, telling the shaders a card
+                            // shows them.
+                            let surface = held.borrow_mut().buffer(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some("impostor surface"),
+                                contents: bytemuck::cast_slice(&[-1.0, crate::materials::backlit(name) as u32 as f32, 2.0, imp.rows as f32]),
+                                usage: wgpu::BufferUsages::UNIFORM,
+                            }));
+                            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                                label: Some("impostor"),
+                                layout: &layout,
+                                entries: &[
+                                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&imp.colour) },
+                                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&clamp) },
+                                    wgpu::BindGroupEntry { binding: 2, resource: surface.as_entire_binding() },
+                                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&imp.normal) },
+                                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&plain) },
+                                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&plain) },
+                                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&plain) },
+                                    wgpu::BindGroupEntry { binding: 7, resource: look.as_entire_binding() },
+                                ],
+                            })
+                        })
+                    })
+                    .collect()
+            }
+        };
         let (cast_order, cast_blocks) = cast_cells(&mesh);
         Some(ObjectRenderer {
             pipeline,
@@ -2220,6 +2307,8 @@ impl ObjectRenderer {
             // Everything, till culled.
             seen: vec![mesh.draws.iter().enumerate().map(|(d, (r, _))| (r.clone(), d)).collect(); 1 + crate::enhance::CASCADES],
             draws,
+            impostor_draws,
+            _impostors: impostors,
             blocks: mesh.blocks.clone(),
             nodes,
             node_buffers,
@@ -2722,12 +2811,14 @@ impl ObjectRenderer {
         }
     }
 
-    /// Draws what view `slot` sees, each run with its texture.
-    fn draw_seen(&self, pass: &mut wgpu::RenderPass<'_>, slot: usize) {
+    /// Draws what view `slot` sees, each run with its texture; the far
+    /// trees' cards with their pictures from round about, if `impostors`.
+    fn draw_seen(&self, pass: &mut wgpu::RenderPass<'_>, slot: usize, impostors: bool) {
         let mut bound = None;
         for (range, d) in &self.seen[slot] {
             if bound != Some(*d) {
-                pass.set_bind_group(1, &self.draws[*d].1, &[]);
+                let own = impostors.then(|| self.impostor_draws.get(*d)).flatten().and_then(Option::as_ref);
+                pass.set_bind_group(1, own.unwrap_or(&self.draws[*d].1), &[]);
                 bound = Some(*d);
             }
             pass.draw_indexed(range.clone(), 0, 0..1);
@@ -2745,19 +2836,19 @@ impl ObjectRenderer {
         if let Some(extras) = &self.extras {
             pass.set_vertex_buffer(1, extras.slice(..));
         }
-        self.draw_with(pass);
+        self.draw_with(pass, true);
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.pipeline);
-        self.draw_with(pass);
+        self.draw_with(pass, false);
     }
 
-    fn draw_with(&self, pass: &mut wgpu::RenderPass<'_>) {
+    fn draw_with(&self, pass: &mut wgpu::RenderPass<'_>, impostors: bool) {
         pass.set_bind_group(0, &self.globals, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        self.draw_seen(pass, 0);
+        self.draw_seen(pass, 0, impostors);
     }
 }
 

@@ -27,6 +27,10 @@ pub struct SkyLight {
     pub spacing: f32,
     pub low: f32,
     pub range: f32,
+    /// The heights (ft), kept for the far hills' shadows ([`Self::shade_hills`]).
+    pub ground: Vec<f32>,
+    /// The sun's way the hills' shadows (b) were worked out for.
+    pub shaded_for: Option<glam::Vec3>,
 }
 
 impl SkyLight {
@@ -141,9 +145,105 @@ impl SkyLight {
             spacing: s,
             low,
             range,
+            ground: terrain.heights.iter().map(|h| h * s).collect(),
+            shaded_for: None,
         }
     }
+
+    /// The map with the whole sky seen everywhere (r), only the heights
+    /// (g): for the far hills' shadows without the sky light.
+    pub fn plain(terrain: &Terrain) -> SkyLight {
+        let s = terrain.scale;
+        let ground: Vec<f32> = terrain.heights.iter().map(|h| h * s).collect();
+        let low = ground.iter().copied().fold(f32::MAX, f32::min);
+        let high = ground.iter().copied().fold(f32::MIN, f32::max);
+        let range = (high - low).max(1.0);
+        SkyLight {
+            texels: ground.iter().map(|h| [255, (((h - low) / range) * 255.0).round() as u8, 0, 255]).collect(),
+            side: terrain.size as u32,
+            spacing: s,
+            low,
+            range,
+            ground,
+            shaded_for: None,
+        }
+    }
+
+    /// The far hills' shadows for a sun the way `to_sun` (the viewer's
+    /// x, y up, z), into each sample's b: the height (as g, from `low`
+    /// across `range`) below which the sun is hidden there by land
+    /// further off than [`SHADE_FROM`] ft, at most the highest ground;
+    /// the same as g where nothing far hides it. The shadow maps draw
+    /// the nearer land's shadows (enhanced_fns.wgsl `far_sun`).
+    pub fn shade_hills(&mut self, to_sun: glam::Vec3) {
+        let n = self.side as usize;
+        let s = self.spacing;
+        let flat = glam::Vec2::new(to_sun.x, -to_sun.z);
+        let along = flat.length();
+        // How far the sun's ray climbs for each ft across.
+        let climb = if along < 1e-4 { f32::MAX } else { to_sun.y.max(0.0) / along };
+        let way = if along < 1e-4 { glam::Vec2::ZERO } else { flat / along };
+        let mut steps = Vec::new();
+        let mut d = SHADE_FROM;
+        while d < SHADE_REACH {
+            steps.push(d);
+            d = (d * SHADE_GROWTH).max(d + s * 0.5);
+        }
+        let high = self.ground.iter().copied().fold(f32::MIN, f32::max);
+        let (low, range) = (self.low, self.range);
+        let ground = &self.ground;
+        let last = (n - 1) as f32;
+        let row = |r: usize, out: &mut [[u8; 4]]| {
+            for (c, texel) in out.iter_mut().enumerate() {
+                let here = ground[r * n + c];
+                let mut hidden = here;
+                if climb < f32::MAX {
+                    for &d in &steps {
+                        // Nothing further could rise above the sun's ray.
+                        if here + d * climb - high >= 0.0 {
+                            break;
+                        }
+                        let (x, z) = (c as f32 + way.x * d / s, r as f32 + way.y * d / s);
+                        if x < 0.0 || z < 0.0 || x > last || z > last {
+                            break;
+                        }
+                        let h = ground[(z.round() as usize) * n + x.round() as usize];
+                        hidden = hidden.max(h - d * climb);
+                    }
+                }
+                texel[2] = (((hidden.min(high) - low) / range).clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        };
+        let texels = &mut self.texels;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let threads = std::thread::available_parallelism().map_or(1, |t| t.get()).min(16);
+            let rows_each = n.div_ceil(threads).max(1);
+            std::thread::scope(|scope| {
+                for (k, chunk) in texels.chunks_mut(rows_each * n).enumerate() {
+                    let row = &row;
+                    scope.spawn(move || {
+                        for (i, out) in chunk.chunks_mut(n).enumerate() {
+                            row(k * rows_each + i, out);
+                        }
+                    });
+                }
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        for (r, out) in texels.chunks_mut(n).enumerate() {
+            row(r, out);
+        }
+        self.shaded_for = Some(to_sun);
+    }
 }
+
+/// The far hills' shadows count land from this far off (ft): nearer, the
+/// shadow maps draw its shadow sharper.
+const SHADE_FROM: f32 = 150.0;
+/// And out to this far, in steps growing by [`SHADE_GROWTH`].
+const SHADE_REACH: f32 = 8000.0;
+const SHADE_GROWTH: f32 = 1.04;
 
 /// The highest of `heights` (`n` a side) within `radius` samples of each,
 /// across and along (a square): by rows then columns, each a run of

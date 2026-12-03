@@ -72,6 +72,9 @@ struct FsrTargets {
     /// RCAS reads `full`: EASU's stretch, or temporal anti-aliasing's
     /// picture finished at the screen's size.
     rcas_full: wgpu::BindGroup,
+    /// SGSR's (fsr.wgsl `fs_sgsr`), reading `small`: in place of EASU and
+    /// RCAS where the lighter stretch is wanted.
+    sgsr: wgpu::BindGroup,
 }
 /// Halvings in the bloom's chain.
 const BLOOM_STEPS: usize = 6;
@@ -148,6 +151,9 @@ struct PostGlobals {
     modern: [f32; 4],
     /// From this frame's camera space to the last frame's screen.
     settle_before: [[f32; 4]; 4],
+    /// The exhausts' heat shimmer (Screen::heat).
+    heat: [[f32; 4]; HEAT_MOST],
+    heat_info: [f32; 4],
 }
 
 /// What the screen-space effects need of the scene beyond the projection.
@@ -161,7 +167,15 @@ pub struct Screen {
     pub contact: f32,
     /// How wet the ground is for its reflections, 0 for none.
     pub wet: f32,
+    /// The exhausts' heat shimmer: each one's place on the screen (0 to
+    /// 1), its size there (of the screen's height) and strength; and how
+    /// many, and the clock (s).
+    pub heat: [[f32; 4]; HEAT_MOST],
+    pub heat_info: [f32; 4],
 }
+
+/// The most exhausts that shimmer.
+pub const HEAT_MOST: usize = 8;
 
 /// What the scene is drawn into, at one size.
 struct Targets {
@@ -249,6 +263,7 @@ pub struct Post {
     composite_fsr: wgpu::RenderPipeline,
     easu: wgpu::RenderPipeline,
     rcas: wgpu::RenderPipeline,
+    sgsr: wgpu::RenderPipeline,
     fsr_globals: wgpu::Buffer,
     /// Whether FSR's targets are wanted at the next frame (the upgrade
     /// `fsr` on, and the scene drawn smaller or temporally anti-aliased).
@@ -407,6 +422,7 @@ impl Post {
             composite_fsr: pipeline(device, &shader, "fs_composite", FSR_FORMAT, None),
             easu: pipeline(device, &fsr_shader, "fs_easu", FSR_FORMAT, None),
             rcas: pipeline(device, &fsr_shader, "fs_rcas", format, None),
+            sgsr: pipeline(device, &fsr_shader, "fs_sgsr", format, None),
             fsr_globals: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("fsr"),
                 size: std::mem::size_of::<FsrGlobals>() as u64,
@@ -587,6 +603,7 @@ impl Post {
             };
             let easu = fsr_group(&self.easu, &small);
             let rcas_full = fsr_group(&self.rcas, &full);
+            let sgsr = fsr_group(&self.sgsr, &small);
             FsrTargets {
                 _held: held.into_inner(),
                 small,
@@ -595,6 +612,7 @@ impl Post {
                 taa_composite,
                 easu,
                 rcas_full,
+                sgsr,
             }
         });
         self.taa_valid.set(false);
@@ -721,7 +739,11 @@ impl Post {
         // FSR in place of the plain stretch (and of temporal anti-aliasing's
         // own sharpening): only drawn smaller than the screen, or temporally
         // anti-aliased; supersampled, the plain shrink.
-        let fsr = t.fsr.as_ref().filter(|_| showing.is_some_and(|e| e.fsr) && t.size.0 <= t.output.0 && (taa.is_some() || t.size != screen));
+        // SGSR in place of FSR 1's two passes: drawn smaller, without
+        // temporal anti-aliasing (which rebuilds at the screen's size).
+        let sgsr = showing.is_some_and(|e| e.sgsr) && taa.is_none() && t.size != screen && t.size.0 <= t.output.0;
+        let fsr = t.fsr.as_ref().filter(|_| (sgsr || showing.is_some_and(|e| e.fsr)) && t.size.0 <= t.output.0 && (taa.is_some() || t.size != screen));
+        let sgsr = sgsr && fsr.is_some();
         let to_view = |v: glam::Vec3| (screen_fx.view * v.extend(0.0)).truncate().normalize_or_zero();
         let globals = PostGlobals {
             inv_proj: proj.inverse().to_cols_array_2d(),
@@ -800,6 +822,8 @@ impl Post {
                 },
             ],
             settle_before: (before.unwrap_or(Mat4::IDENTITY) * screen_fx.view.inverse()).to_cols_array_2d(),
+            heat: screen_fx.heat,
+            heat_info: if showing.is_some_and(|e| e.heat) { screen_fx.heat_info } else { [0.0; 4] },
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
         if fsr.is_some() {
@@ -919,13 +943,20 @@ impl Post {
                     // Rebuilt at the screen's size already: finished there,
                     // then only sharpened.
                     pass(encoder, &f.full, false, &self.composite_fsr, group);
+                } else if sgsr {
+                    pass(encoder, &f.small, false, &self.composite_fsr, group);
                 } else {
                     pass(encoder, &f.small, false, &self.composite_fsr, group);
                     pass(encoder, &f.full, false, &self.easu, &f.easu);
                 }
                 mark(encoder, "post: composite");
-                pass(encoder, target, false, &self.rcas, &f.rcas_full);
-                mark(encoder, "post: fsr");
+                if sgsr {
+                    pass(encoder, target, false, &self.sgsr, &f.sgsr);
+                    mark(encoder, "post: sgsr");
+                } else {
+                    pass(encoder, target, false, &self.rcas, &f.rcas_full);
+                    mark(encoder, "post: fsr");
+                }
             }
             _ => {
                 pass(encoder, target, false, &self.composite, composite);

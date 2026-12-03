@@ -80,4 +80,7 @@ struct Enh {
     // x how dark the clouds' shadows over the land are (0 off), y their
     // drift (ft).
     modern: vec4<f32>,
+    // x the ground's hex tiling on, y how strongly the far hills shade the
+    // land, z the relief steps up close on, w a lightning flash's light.
+    extra: vec4<f32>,
 };

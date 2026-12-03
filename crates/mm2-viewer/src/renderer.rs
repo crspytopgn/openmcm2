@@ -222,6 +222,12 @@ pub struct TerrainRenderer {
     /// The sky's light baked over the land (crate::skylight): samples a
     /// side, ft between them, the lowest height and the range over them.
     sky_light: Option<[f32; 4]>,
+    /// The sky light's map kept, for the far hills' shadows worked out
+    /// again when the sun moves; and whether its sky light (r) is baked.
+    sky_map: Option<crate::skylight::SkyLight>,
+    sky_seen_baked: bool,
+    /// Fallen bikes gouge the ruts' map (crate::ruts `gouges`).
+    gouges: bool,
     /// Each part of the frame timed on the GPU, when asked (gpu_time).
     gpu_timer: Option<crate::gpu_time::GpuTimer>,
     /// A stadium's own lights at night (crate::night): those found on its
@@ -491,12 +497,17 @@ impl TerrainRenderer {
             crate::rt::Scene::new(device, queue, terrain, images, &geometry, &floodlights)
         });
         let mut sky_light = None;
+        let mut sky_map = None;
+        let sky_seen_baked = upgrades.is_some_and(|e| e.skylight);
         let enhanced = upgrades.map(|_| {
             let mut shared = crate::enhance::Shared::new(device, queue, upgrades.is_some_and(|e| e.ruts || e.wear), rt.as_ref());
-            if upgrades.is_some_and(|e| e.skylight) {
-                let baked = crate::skylight::SkyLight::bake(terrain);
+            if upgrades.is_some_and(|e| e.skylight || e.hill_shade) {
+                // The far hills' shadows (b) are worked out on the first
+                // frame, for the sun the hour and weather place.
+                let baked = if sky_seen_baked { crate::skylight::SkyLight::bake(terrain) } else { crate::skylight::SkyLight::plain(terrain) };
                 shared.set_sky(device, queue, &baked, rt.as_ref());
                 sky_light = Some([baked.side as f32, baked.spacing, baked.low, baked.range]);
+                sky_map = Some(baked);
             }
             use crate::enhance::{sampler, texture, uniform};
             use wgpu::{ShaderStages as S, TextureSampleType as T, TextureViewDimension as D};
@@ -667,6 +678,7 @@ impl TerrainRenderer {
             layout,
             rt: None,
         });
+        crate::impostor::WANTED.store(upgrades.is_some_and(|e| e.impostors), std::sync::atomic::Ordering::Relaxed);
         let objects = ObjectRenderer::new(
             device,
             queue,
@@ -735,6 +747,9 @@ impl TerrainRenderer {
             headlights: Vec::new(),
             flood,
             sky_light,
+            sky_map,
+            sky_seen_baked,
+            gouges: upgrades.is_some_and(|e| e.gouges),
             pole_lamps: objects_pole_lamps,
             night_found,
             night_listed: None,
@@ -1006,6 +1021,9 @@ impl TerrainRenderer {
         let bikes = &bikes[..];
         if let Some(ruts) = &mut e.ruts {
             ruts.tyres(bikes);
+            if self.gouges {
+                ruts.gouges(&feed.iter().map(|f| f.1.slide).collect::<Vec<_>>());
+            }
         }
         e.bikes.resize(bikes.len(), None);
         for (seen, tyres) in e.bikes.iter_mut().zip(bikes) {
@@ -1172,7 +1190,7 @@ impl TerrainRenderer {
         };
         if let Some(e) = &mut self.enhanced {
             // FSR's targets made while it would be drawn.
-            e.post.fsr_wanted = showing.is_some_and(|s| s.fsr) && (scene != (width, height) || showing.is_some_and(|s| s.taa)) && scene.0 <= width;
+            e.post.fsr_wanted = showing.is_some_and(|s| s.fsr || (s.sgsr && !s.taa)) && (scene != (width, height) || showing.is_some_and(|s| s.taa)) && scene.0 <= width;
             e.post.smaa(device, queue, showing.is_some_and(|s| s.smaa), (width, height));
         }
         let (start, end) = self.fog_range;
@@ -1252,6 +1270,18 @@ impl TerrainRenderer {
                 d.lights = lit.lights;
                 d.night = 0.0;
             }
+        }
+        let flash = showing.filter(|e| e.lightning).map_or(0.0, |_| match &day {
+            Some(d) if d.rain > 0.0 && self.sky.is_some() => crate::enhance::lightning(time) * d.rain.min(1.0),
+            _ => 0.0,
+        });
+        // A flash lights the land evenly, as the whole sky does, a cold
+        // white, and the sky itself brighter.
+        if let Some(d) = day.as_mut().filter(|_| flash > 0.0) {
+            let a = Vec3::from(d.lights.ambient) + Vec3::new(0.85, 0.9, 1.0) * flash * FLASH_AMBIENT;
+            d.lights.ambient = a.into();
+            d.zenith *= 1.0 + flash * FLASH_SKY;
+            d.horizon *= 1.0 + flash * FLASH_SKY;
         }
         let real_sky = showing.is_some_and(|e| e.clouds && e.sky) && self.sky.is_some() && self.sky_on;
         let lights = day.as_ref().map_or(self.lights, |d| d.lights);
@@ -1378,6 +1408,15 @@ impl TerrainRenderer {
                 }
             }
         }
+        // The far hills' shadows, worked out again (on the processor, a
+        // few milliseconds) whenever the sun has moved by more than a
+        // fraction of a degree: on the first frame, or a new hour.
+        if let (Some(e), Some(map), true) = (&mut self.enhanced, &mut self.sky_map, showing.is_some_and(|e| e.hill_shade)) {
+            if map.shaded_for.is_none_or(|was| was.dot(lights.to_sun) < 0.99996) {
+                map.shade_hills(lights.to_sun);
+                e.shared.set_sky(device, queue, map, e.rt.as_ref());
+            }
+        }
         if let (Some(e), Some(on)) = (&self.enhanced, showing) {
             let flag = |b: bool| b as u32 as f32;
             let (h_start, density, _) = haze.unwrap_or((0.0, 0.0, far));
@@ -1444,7 +1483,7 @@ impl TerrainRenderer {
                 flood: self.flood.as_ref().map_or([0.0; 4], |f| f.area()),
                 sky_light: {
                     let [side, spacing, ..] = self.sky_light.unwrap_or([1.0, 1.0, 0.0, 1.0]);
-                    let strength = if on.skylight && self.sky_light.is_some() { 1.0 } else { 0.0 };
+                    let strength = if on.skylight && self.sky_seen_baked && self.sky_light.is_some() { 1.0 } else { 0.0 };
                     [side, spacing, strength, flag(on.ssr && !traced && day.as_ref().is_some_and(|d| d.wet > 0.0))]
                 },
                 sky_height: {
@@ -1480,6 +1519,12 @@ impl TerrainRenderer {
                     time * 30.0,
                     0.0,
                     0.0,
+                ],
+                extra: [
+                    flag(on.hex_tiling),
+                    if on.hill_shade && self.sky_map.as_ref().is_some_and(|m| m.shaded_for.is_some()) { HILL_SHADE } else { 0.0 },
+                    flag(on.relief),
+                    flash,
                 ],
             };
             queue.write_buffer(&e.shared.buffer, 0, bytemuck::bytes_of(&enh));
@@ -1914,6 +1959,40 @@ impl TerrainRenderer {
                 let c = d.horizon * 0.9 + Vec3::new(a[0], a[1], a[2]) * 0.3;
                 ([time, d.rain, aspect, camera.position.x], c.into())
             });
+            // Each exhaust's heat shimmer, from where its headlight is: the
+            // pipe's end low at the back on the right. Near ones only,
+            // fainter in the rain.
+            let heat = {
+                let mut out = [[0.0f32; 4]; crate::post::HEAT_MOST];
+                let mut n = 0;
+                let view_proj = proj * camera.view();
+                let damp = day.as_ref().map_or(1.0, |d| 1.0 - 0.6 * d.rain.min(1.0));
+                for (at, way) in &self.headlights {
+                    if n == crate::post::HEAT_MOST || at.y < -1.0e4 {
+                        continue;
+                    }
+                    let ahead = (*way + Vec3::Y * 0.12).normalize_or(Vec3::Z);
+                    let right = ahead.cross(Vec3::Y).normalize_or(Vec3::X);
+                    let pipe = *at - ahead * HEAT_BACK - Vec3::Y * HEAT_DOWN + right * HEAT_SIDE;
+                    let dist = pipe.distance(camera.position);
+                    if dist > HEAT_REACH {
+                        continue;
+                    }
+                    let c = view_proj * pipe.extend(1.0);
+                    if c.w <= 0.1 {
+                        continue;
+                    }
+                    let (x, y) = (c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+                    let size = HEAT_SIZE * proj.y_axis.y / c.w;
+                    if !(-size..1.0 + size).contains(&x) || !(-size..1.0 + size).contains(&y) {
+                        continue;
+                    }
+                    let strength = damp * (1.0 - (dist / HEAT_REACH).powi(2));
+                    out[n] = [x, y, size, strength];
+                    n += 1;
+                }
+                (out, [n as f32, time, 0.0, 0.0])
+            };
             // The contact shadows by day, as the sun's own show; the
             // reflections as wet as the ground is.
             let screen_fx = crate::post::Screen {
@@ -1926,6 +2005,8 @@ impl TerrainRenderer {
                     0.0
                 },
                 wet: day.as_ref().map_or(0.0, |d| d.wet),
+                heat: heat.0,
+                heat_info: heat.1,
             };
             e.post.finish(queue, &mut encoder, target, proj, showing, sun, cinematic, (width, height), taa_frame, rain, screen_fx, self.gpu_timer.as_mut());
         }
@@ -2295,6 +2376,21 @@ const LIT_AIR_SUBTLE: f32 = 0.5;
 /// How much of the sun a cloud's shadow takes away at most: faint, as a
 /// thin summer cloud's (enhanced_fns.wgsl `cloud_shade`).
 const CLOUD_SHADE: f32 = 0.3;
+/// Where the exhaust's end is from the headlight, ft: back, down and to
+/// the right; how big its shimmering plume is (half its width, ft) and how
+/// far off it still shows.
+const HEAT_BACK: f32 = 5.2;
+const HEAT_DOWN: f32 = 0.9;
+const HEAT_SIDE: f32 = 0.6;
+const HEAT_SIZE: f32 = 0.45;
+const HEAT_REACH: f32 = 70.0;
+/// How much of the sun the far hills' shadows take away: as the shadow
+/// maps' own, all of it (enhanced_fns.wgsl `far_sun`).
+const HILL_SHADE: f32 = 1.0;
+/// A lightning flash's light at its brightest, added to the ambient (of
+/// the game's 0..1), and how many times brighter it makes the sky.
+const FLASH_AMBIENT: f32 = 0.4;
+const FLASH_SKY: f32 = 1.0;
 const NIGHT_SKY: wgpu::Color = wgpu::Color { r: 0.006, g: 0.008, b: 0.016, a: 1.0 };
 
 /// How strongly the ray-traced light shafts show (crate::rt).
