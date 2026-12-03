@@ -1,3 +1,40 @@
+# OpenMCM2 0.9.6
+
+**Eight new Enhanced effects, computer riders and race places like the original, and easier touch steering.**
+
+* **Eight new Enhanced effects.** No more repeating patterns on the
+  ground, shadows from far hills, crash marks in the dirt, deeper
+  looking dirt up close (High and up), better far trees, lightning in
+  the rain and heat shimmer over exhausts. There's also a new SGSR
+  sharpen-up for slower computers and the browser. The cheap ones come
+  on with Enhanced; the Original look hasn't changed at all. Hover any
+  switch to see what it does.
+* **Computer riders ride like MM2.** We checked the computer riders
+  frame by frame against the original. They now start from the same
+  spot, follow the course the same way, take turns moving each frame
+  and can stand their wheels on other bikes, just like in MM2. In our
+  test race all four now follow the original exactly for the first few
+  seconds off the gate.
+* **Race places like MM2.** Places in a lap race, the off-course check
+  and the time behind the leader now come from the game's own race
+  order. They matched the original on nearly every frame of a full race.
+* **Gears like MM2.** The original picks the point where it shifts up
+  at random within each gear's range; now ours does too. Off the course
+  in a lap race the bike gets half the drive, as in MM2.
+* **Crashes and trees closer to MM2.** Each tree trunk size now has the
+  game's own collision shape, the ground height is worked out exactly
+  the game's way, and a tumbling bike keeps the rider's weight, so it
+  no longer slows down too fast in the air. You come back from a crash
+  at the same spot whatever your frame rate.
+* **Easier touch steering.** On phones and tablets full lock now needs a
+  longer slide, the bars ease to your thumb and there's a small dead
+  zone, so small slips aren't big swerves. A new Touch steering slider
+  sets how far you slide (100% is the old feel).
+* **New trailer shots** to show off the new effects.
+
+Thanks as always to Andrew Boudreau, whose Motocross Madness 2
+decompilation helps us match the original.
+
 # OpenMCM2 0.9.5
 
 **Trees and fences hit like the original, sharper trackside signs, and a new website.**
