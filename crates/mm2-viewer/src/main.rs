@@ -1579,7 +1579,7 @@ fn ai_check(
         let e = extras.map(|c| c.and_then(|c| f.get(c)?.parse::<f32>().ok()));
         extra[b].push(e.iter().all(Option::is_some).then(|| e.map(|x| x.unwrap_or(0.0))));
     }
-    let mut text = String::from("start,t,bike,x,y,z,speed,crashed,airborne,trick,vx,vy,vz,fy,wx,wy,wz\n");
+    let mut text = String::from("start,t,bike,x,y,z,speed,crashed,airborne,trick,vx,vy,vz,fy,wx,wy,wz,s0,s1,last,laps,pos,lastlap,behind,on,off\n");
     let dump_lines = std::env::var_os("MM2_AI_LINES").is_some();
     for &start in starts {
         let mut r = make_race_as(track, race::DEFAULT_LAPS, PLAYER).ok_or("no race")?;
@@ -1614,23 +1614,41 @@ fn ai_check(
             }
         }
         let mut k = k0;
+        // Every frame from the tape (MM2_AI_FORCE): each step starts where
+        // the original's did, so the race's timing sees the original's
+        // ride for as long as the tape lasts.
+        let force = std::env::var_os("MM2_AI_FORCE").is_some();
         while k + 1 < rows[1].len() && rows[1][k + 1].0 <= start + seconds {
             let dt = rows[1][k + 1].0 - rows[1][k].0;
+            if force && k > k0 {
+                for (i, racer) in r.racers.iter_mut().enumerate() {
+                    let Some(&(_, v)) = rows.get(i).and_then(|b| b.get(k)) else { continue };
+                    let m = replay::rotation([v[6], v[7], v[8]]);
+                    racer.force_computer(Vec3::new(v[0], v[1], v[2]), Vec3::new(v[3], v[4], v[5]), m.z_axis, m.y_axis, Vec3::new(v[9], v[10], v[11]));
+                    if let (Some(Some(e)), race::Bike::Computer(c)) = (extra[i].get(k), &mut racer.bike) {
+                        c.rider.springs = [e[0], e[1]];
+                        c.rider.airborne = e[2] != 0.0;
+                        c.rider.last_speed = e[3];
+                    }
+                }
+            }
             k += 1;
             if dt <= 0.0 {
                 continue;
             }
             r.update(&track.ground(), Controls::default(), dt);
+            let order = r.standings();
             for (i, racer) in r.racers.iter().enumerate() {
+                let place = order.iter().position(|&j| j == i).map_or(0, |p| p + 1);
                 let b = &racer.bike;
                 let p = b.position();
-                let ws = match b {
-                    race::Bike::Computer(c) => c.rider.world_spin(),
-                    _ => glam::Vec3::ZERO,
+                let (ws, sp, last) = match b {
+                    race::Bike::Computer(c) => (c.rider.world_spin(), c.rider.springs, c.rider.last_speed),
+                    _ => (glam::Vec3::ZERO, [0.0; 2], 0.0),
                 };
                 let _ = writeln!(
                     text,
-                    "{start},{:.4},{i},{:.5},{:.5},{:.5},{:.5},{},{},{},{:.5},{:.5},{:.5},{:.6},{:.6},{:.6},{:.6}",
+                    "{start},{:.4},{i},{:.5},{:.5},{:.5},{:.5},{},{},{},{:.5},{:.5},{:.5},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.5},{},{},{:.3},{:.3},{},{:.2}",
                     rows[1][k].0,
                     p.x,
                     p.y,
@@ -1645,7 +1663,16 @@ fn ai_check(
                     b.place().z_axis.y,
                     ws.x,
                     ws.y,
-                    ws.z
+                    ws.z,
+                    sp[0],
+                    sp[1],
+                    last,
+                    racer.laps,
+                    place,
+                    racer.lap_times.last().copied().unwrap_or(0.0),
+                    racer.timing.behind_leader,
+                    racer.lap_on().0 as u8,
+                    racer.lap_on().1
                 );
                 if let (true, Some(l)) = (dump_lines, racer.line()) {
                     let p = |i: usize| l.points.get(i).copied().unwrap_or_default();
