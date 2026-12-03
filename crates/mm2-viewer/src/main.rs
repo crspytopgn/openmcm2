@@ -641,10 +641,13 @@ fn main() -> Result<(), BoxError> {
             };
             // `--practice`: the original's practice has no gate, so the
             // bike is free from the start and `--inputs-at` counts from it.
-            let practice = args.iter().any(|a| a == "--practice");
+            // `--race-on`: the same, but a race already under way (a
+            // snapshot taken after the gate drop), so the race's rules hold.
+            let race_on = args.iter().any(|a| a == "--race-on");
+            let practice = race_on || args.iter().any(|a| a == "--practice");
             if practice {
                 r.time = r.lead;
-                r.practice = true;
+                r.practice = !race_on;
             }
             let script_at = flag("--inputs-at").and_then(|t| t.parse::<f32>().ok()).unwrap_or(if practice { 0.0 } else { r.lead })
                 + if practice { r.lead } else { 0.0 };
@@ -652,6 +655,12 @@ fn main() -> Result<(), BoxError> {
             let (mut steer_keys, mut lean_keys) = (input::KeyAxis::default(), input::KeyAxis::default());
             // `MM2_STATE` is put in once, at the first frame from its time.
             let mut state_done = false;
+            // `MM2_SHIFT_PICKS`: the game's shift points after the first, in
+            // the order it picked them (its dust draws from the same random
+            // numbers, so ours can't pick the same ones itself).
+            let mut shift_picks: std::collections::VecDeque<f32> = std::env::var("MM2_SHIFT_PICKS")
+                .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+                .unwrap_or_default();
             // The player's state each frame as CSV (`--csv FILE`), in the
             // comparison runs' columns, timed from the script's start.
             let mut csv = flag("--csv").map(|_| {
@@ -838,7 +847,7 @@ fn main() -> Result<(), BoxError> {
                     }
                 }
                 // A state from the running game to go on from (`MM2_STATE`:
-                // t|com|velocity|right|up|forward|world spin|squeeze front,rear[,cleared front,rear][|shift,last step]).
+                // t|com|velocity|right|up|forward|world spin|squeeze front,rear[,cleared front,rear][|shift,last step[,shift point]]).
                 if let Ok(state) = std::env::var("MM2_STATE") {
                     let f: Vec<Vec<f32>> = state
                         .split('|')
@@ -856,6 +865,10 @@ fn main() -> Result<(), BoxError> {
                             // Optional: the rider's weight shift.
                             p.start_shift = f.get(8).and_then(|x| x.first().copied());
                             p.start_last_h = f.get(8).and_then(|x| x.get(1).copied());
+                            // And the gearbox's random shift point.
+                            if let Some(&up_at) = f.get(8).and_then(|x| x.get(2)) {
+                                p.drivetrain.up_at = up_at;
+                            }
                             p.start_cleared = f.get(7).filter(|x| x.len() >= 4).map(|x| [x[2], x[3]]);
                         }
                     }
@@ -885,7 +898,18 @@ fn main() -> Result<(), BoxError> {
                     None => c,
                 };
                 let stepped = web_time::Instant::now();
+                let gear_was = match &r.racers[r.player].bike {
+                    race::Bike::Player(p) => Some(p.drivetrain.gear),
+                    _ => None,
+                };
                 chase = r.update(&track.ground(), c, frame);
+                if let race::Bike::Player(p) = &mut r.racers[r.player].bike {
+                    if gear_was.is_some_and(|g| g != p.drivetrain.gear) {
+                        if let Some(up_at) = shift_picks.pop_front() {
+                            p.drivetrain.up_at = up_at;
+                        }
+                    }
+                }
                 if let Some(f) = &mut film {
                     f.step = stepped.elapsed().as_secs_f64();
                 }

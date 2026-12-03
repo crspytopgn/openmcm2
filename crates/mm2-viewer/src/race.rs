@@ -2818,6 +2818,13 @@ impl Race {
                             r.lap_off_now += step;
                         }
                     }
+                    // Off the course in a lap race, the drive is halved
+                    // from the next step (0x491c3c: the race mode set and
+                    // the tracker's +0x78c clear).
+                    let halves = !self.practice && !free && self.gates.is_empty();
+                    if let Bike::Player(b) = &mut r.bike {
+                        b.on_course = r.on_course || !halves;
+                    }
                     // Over 6 s off the course in a lap race (not practice),
                     // the player too is put back where they left it,
                     // crashed or not (0x492ac0 → 0x492cc0); the 3D numbers

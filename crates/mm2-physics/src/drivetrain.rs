@@ -14,7 +14,7 @@
 //! The constructor falls back to a built-in curve when it is given none,
 //! and the original's own tapes show the player's bike riding on that
 //! curve rather than the presets.pb one: its shifts come at 0.8 s, where
-//! the stock curve's 8250 rpm shift point falls, and in top gear it pulls
+//! the stock curve's shift points (8150 to 8350 rpm) fall, and in top gear it pulls
 //! with exactly the stock curve's 25 hp × 1.85 (FINDINGS-1).
 
 use crate::spec::Spec;
@@ -27,8 +27,8 @@ const FORCE: f32 = 341.62;
 const TORQUE: f32 = 5252.11;
 /// Shift down below these revs (0x4d7090: +0x7c).
 const SHIFT_DOWN: f32 = 1500.0;
-/// Shift up somewhere in ± this around the best point; we take the middle.
-#[cfg(test)]
+/// Shift up somewhere in ± this around the best point, picked afresh at
+/// each shift.
 const SHIFT_SPREAD: f32 = 100.0;
 /// The constructor's built-in curve (0x4d7090 with no rev limits): revs
 /// and horsepower, and the top of the range.
@@ -60,8 +60,13 @@ pub struct Drivetrain {
     /// The power curve: revs and horsepower, from 0 rpm up (+0x98, +0xd4).
     rpms: Vec<f32>,
     power: Vec<f32>,
-    /// Revs to shift up at, per gear (+0x30).
-    up_at: [f32; RATIOS.len()],
+    /// The range to shift up in, per gear: its bottom and width (+0x30,
+    /// +0x60).
+    ranges: [(f32, f32); RATIOS.len()],
+    /// Revs to shift up at, picked in the gear's range (+0x78).
+    pub up_at: f32,
+    /// The C library's random number state the picks come from.
+    pub seed: u32,
     last_rpm: f32,
 }
 
@@ -110,16 +115,19 @@ impl Drivetrain {
             redline,
             rpms,
             power,
-            up_at: [redline; RATIOS.len()],
+            ranges: [(redline, 0.0); RATIOS.len()],
+            up_at: redline,
+            seed: 1,
             last_rpm: 0.0,
         };
-        d.up_at = d.shift_points();
+        d.ranges = d.shift_ranges();
+        d.pick();
         d
     }
 
     /// The same engine at rest.
     pub fn fresh(&self) -> Self {
-        Drivetrain {
+        let mut d = Drivetrain {
             throttle: 0.0,
             rpm: 0.0,
             gear: 0,
@@ -127,7 +135,19 @@ impl Drivetrain {
             disengaged: true,
             last_rpm: 0.0,
             ..self.clone()
-        }
+        };
+        d.pick();
+        d
+    }
+
+    /// Picks where to shift up out of the gear, at random in its range
+    /// (0x4d2f14, 0x4d30da): the C library's rand() over 32768 times the
+    /// width, plus the bottom.
+    fn pick(&mut self) {
+        self.seed = self.seed.wrapping_mul(214_013).wrapping_add(2_531_011);
+        let r = ((self.seed >> 16) & 0x7fff) as f32;
+        let (lo, width) = self.ranges[self.gear];
+        self.up_at = lo + r * (1.0 / 32768.0) * width;
     }
 
     /// Torque at each point of the curve.
@@ -141,14 +161,14 @@ impl Drivetrain {
 
     /// Where to shift up out of each gear (0x4d7090): of the points above
     /// the torque peak, the one whose torque best matches the torque the
-    /// next gear would have at the revs it drops to.
-    fn shift_points(&self) -> [f32; RATIOS.len()] {
+    /// next gear would have at the revs it drops to, give or take 100.
+    fn shift_ranges(&self) -> [(f32, f32); RATIOS.len()] {
         let torque = self.torques();
         let peak = (0..torque.len())
             .max_by(|&a, &b| torque[a].total_cmp(&torque[b]))
             .unwrap_or(0);
         let at = |rpm: f32| interpolate(&self.rpms, &torque, rpm);
-        let mut out = [self.redline; RATIOS.len()];
+        let mut out = [(self.redline, 0.0); RATIOS.len()];
         for g in 0..RATIOS.len() - 1 {
             let r = RATIOS[g + 1] / RATIOS[g];
             let best = (peak + 1..self.rpms.len()).min_by(|&a, &b| {
@@ -158,8 +178,8 @@ impl Drivetrain {
             if let Some(j) = best {
                 // The game picks at random in [x − 100, min(x + 100, top)].
                 let x = self.rpms[j];
-                let (lo, hi) = ((x - 100.0).max(0.0), (x + 100.0).min(self.redline));
-                out[g] = (lo + hi) / 2.0;
+                let lo = (x - SHIFT_SPREAD).max(0.0);
+                out[g] = (lo, (x + SHIFT_SPREAD).min(self.redline) - lo);
             }
         }
         out
@@ -188,10 +208,7 @@ impl Drivetrain {
         }
         self.rpm = self.throttle * self.redline;
         if self.shifting == 0.0 {
-            if self.rpm >= self.last_rpm
-                && self.rpm > self.up_at[self.gear]
-                && self.gear + 1 < RATIOS.len()
-            {
+            if self.rpm >= self.last_rpm && self.rpm > self.up_at && self.gear + 1 < RATIOS.len() {
                 self.gear += 1;
                 self.shift(self.gear - 1);
             }
@@ -206,11 +223,17 @@ impl Drivetrain {
         self.last_rpm = self.rpm;
     }
 
-    /// The throttle carries over in proportion to the two gears' ratios.
+    /// The throttle carries over in proportion to the two gears' ratios,
+    /// and the next shift point is picked (0x4d3030). Going up into top
+    /// gear, the revs are held to the old shift point.
     fn shift(&mut self, from: usize) {
         self.throttle = (RATIOS[self.gear] * self.throttle / RATIOS[from]).min(1.0);
         self.rpm = self.throttle * self.redline;
+        if self.gear > from && self.gear + 1 == RATIOS.len() && self.rpm > self.up_at {
+            self.rpm = self.up_at;
+        }
         self.shifting = self.shift_time;
+        self.pick();
     }
 
     /// Horsepower at `rpm`, interpolated along the curve.
@@ -250,8 +273,8 @@ mod tests {
         assert!((d.power(8750.0) - 43.0).abs() < 1e-4);
         assert_eq!(d.redline, 10000.0);
         // Shift points sit just past the torque peak.
-        for &p in &d.up_at[..4] {
-            assert!(p > 5000.0 - SHIFT_SPREAD && p < 10000.0, "{:?}", d.up_at);
+        for &(lo, w) in &d.ranges[..4] {
+            assert!(lo > 5000.0 - SHIFT_SPREAD && lo + w <= 10000.0 && w > 0.0, "{:?}", d.ranges);
         }
     }
 
@@ -271,12 +294,14 @@ mod tests {
     }
 
     #[test]
-    fn stock_curve_shifts_at_8250() {
+    fn stock_curve_shifts_around_8250() {
         let mut d = Drivetrain::stock(1.0, 1.0);
         assert_eq!(d.redline, 10250.0);
-        assert!(d.up_at[..4].iter().all(|&p| p == 8250.0), "{:?}", d.up_at);
+        assert!(d.ranges[..4].iter().all(|&r| r == (8150.0, 200.0)), "{:?}", d.ranges);
+        // The C library's first rand() is 41.
+        assert_eq!(d.up_at, 8150.0 + 41.0 / 32768.0 * 200.0);
         assert_eq!(d.power(d.redline), 25.0);
-        // The first shift comes once the throttle is 8250/10250 open,
+        // The first shift comes once the throttle is 8150.25/10250 open,
         // and the clutch stays in for the two steps after it.
         let mut first = None;
         let mut cut = 0;
@@ -285,11 +310,13 @@ mod tests {
             if d.gear == 1 && first.is_none() {
                 first = Some(k);
                 assert!(!d.disengaged, "the step that shifts still drives");
+                // And picks the next point: rand() 18467.
+                assert_eq!(d.up_at, 8150.0 + 18467.0 / 32768.0 * 200.0);
             } else if first.is_some() && d.gear == 1 && d.disengaged {
                 cut += 1;
             }
         }
-        assert_eq!(first, Some(41));
+        assert_eq!(first, Some(40));
         assert_eq!(cut, 2);
     }
 }
