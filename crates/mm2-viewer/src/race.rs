@@ -2658,6 +2658,18 @@ impl Race {
                 .map(|i| if self.away(i) { Vec3::splat(1.0e7) } else { self.racers[i].bike.position() })
                 .collect();
             let mut going: Vec<Vec3> = self.racers.iter().map(|r| r.bike.velocity()).collect();
+            // Each bike's riding shell where it stands, for the computer
+            // riders' wheel probes: a bike already stepped this frame
+            // stands where it went (its collision object follows it at the
+            // end of its own step).
+            let hull = HULL.get().cloned();
+            let shell = |r: &Racer| -> Option<mm2_physics::collision::Solid> {
+                let body = hull.as_ref()?.riding_shell.as_ref()?;
+                let (at, axes) = r.bike.stance()?;
+                Some(mm2_physics::collision::Solid::new(body, axes, at))
+            };
+            let mut shells: Vec<Option<mm2_physics::collision::Solid>> =
+                (0..self.racers.len()).map(|i| if self.away(i) { None } else { shell(&self.racers[i]) }).collect();
             for (i, r) in self.racers.iter_mut().enumerate() {
                 let computer = i != self.player || self.autopilot;
                 let ai = matches!(r.bike, Bike::Computer(_));
@@ -2680,6 +2692,9 @@ impl Race {
                     None
                 };
                 if ai && first && racing && (ai_dt > 0.0 || wrecked) {
+                    if let Bike::Computer(c) = &mut r.bike {
+                        c.rider.others = (0..shells.len()).filter(|&j| j != i).filter_map(|j| shells[j].clone()).collect();
+                    }
                     // The other bikes, where they are and how fast they
                     // go, for the obstacle scan.
                     let movers: Vec<mm2_physics::ai::Mover> = (0..places.len())
@@ -2781,6 +2796,9 @@ impl Race {
                         }
                     }
                     _ => r.bike.step(ground, c, dt, first, self.fixed_step),
+                }
+                if first && shells[i].is_some() {
+                    shells[i] = shell(r);
                 }
                 let scored = if i == self.player {
                     if let Bike::Player(b) = &mut r.bike {

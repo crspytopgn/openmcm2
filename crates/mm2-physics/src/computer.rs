@@ -16,6 +16,7 @@ use std::sync::Arc;
 use glam::{Mat3, Vec3};
 
 use crate::ai::{self, Path};
+use crate::collision::Solid;
 use crate::Ground;
 
 /// Half the dumbbell, ft.
@@ -98,6 +99,11 @@ pub struct Rider {
     pub airborne: bool,
     /// Which ends touched the ground at the end of the step.
     pub down: [bool; 2],
+    /// The other bikes' riding shells where they stand as this rider
+    /// steps: the wheels' ground probe (0x412cf3, a segment object that
+    /// skips only this bike's own collision objects) stands on them like
+    /// on any solid's top, start protection or not. The caller sets it.
+    pub others: Vec<Solid>,
     /// The rider's steer and lean as the riding motions read them
     /// (+0x504, +0x508), −1..1.
     pub steer: f32,
@@ -161,6 +167,7 @@ impl Rider {
             last_speed: 0.0,
             airborne: false,
             down: [true; 2],
+            others: Vec::new(),
             steer: 0.0,
             lean: 0.0,
             gas: false,
@@ -486,8 +493,8 @@ impl Rider {
                 let mut hit = 0.0;
                 rear_query = pr;
                 up_then = up;
-                let (gf, nf) = surface(ground, pf, 4.0, 5.0);
-                let (gr, nr) = surface(ground, pr, 4.0, 5.0);
+                let (gf, nf) = surface(ground, &self.others, pf, 4.0, 5.0);
+                let (gr, nr) = surface(ground, &self.others, pr, 4.0, 5.0);
                 side = look.cross(nr).normalize_or(side);
                 let speed_f = vf.length();
                 let speed_r = vr.length();
@@ -676,8 +683,8 @@ impl Rider {
         // by the front's, against where the rear stood a substep ago.
         // The terrain is read where the rear stood, the solids' tops
         // where it is now.
-        let (gf, nf) = surface(ground, pf, 1.0, 2.0);
-        let (gr, nr) = surface_split(ground, rear_query, pr, 1.0, 2.0);
+        let (gf, nf) = surface(ground, &self.others, pf, 1.0, 2.0);
+        let (gr, nr) = surface_split(ground, &self.others, rear_query, pr, 1.0, 2.0);
         let g = (pf + up_then * sf - Vec3::new(pf.x, gf, pf.z)).dot(nf);
         if g < 0.0 {
             pf -= nf * g;
@@ -726,29 +733,40 @@ fn path_aim(path: &mut Path, at: Vec3, lane: f32, look: Vec3) -> Vec3 {
     path.direction(at, lane)
 }
 
-/// The ground under a point: the terrain, or a solid's top face within
-/// `above` ft over it and `below` under it, whichever is higher (the
-/// bike's collision object, 0x4367f0).
-fn surface(ground: &dyn Ground, p: Vec3, above: f32, span: f32) -> (f32, Vec3) {
-    let (mut h, mut n) = ground.terrain(p.x, p.z);
-    let top = p + Vec3::Y * above;
-    if let Some(c) = ground.crossing(top, top - Vec3::Y * span) {
-        if c.point.y > h {
-            h = c.point.y;
-            n = c.normal;
-        }
-    }
-    (h, n.normalize_or(Vec3::Y))
+/// The ground under a point: the terrain, or the first face of a solid
+/// (or another bike) the probe segment meets, whichever is higher (the
+/// bike's collision object, 0x4367f0). The segment is always the one the
+/// bike was given, from 4 ft over the point to 1 ft under it, but each
+/// caller reads the fraction along it as its own span down from `above`
+/// over the point: the look-ahead steps as the segment (4, 5), the last
+/// push out of the ground as (1, 2) (0x412cf3), so there a face met high
+/// on the segment reads as ground only a little over the point.
+fn surface(ground: &dyn Ground, others: &[Solid], p: Vec3, above: f32, span: f32) -> (f32, Vec3) {
+    surface_split(ground, others, p, p, above, span)
 }
 
-/// [`surface`] with the terrain read under `terrain_at` and the solids'
-/// tops looked for over `solid_at`.
-fn surface_split(ground: &dyn Ground, terrain_at: Vec3, solid_at: Vec3, above: f32, span: f32) -> (f32, Vec3) {
+/// [`surface`] with the terrain read under `terrain_at` and the segment
+/// over `solid_at`.
+fn surface_split(
+    ground: &dyn Ground,
+    others: &[Solid],
+    terrain_at: Vec3,
+    solid_at: Vec3,
+    above: f32,
+    span: f32,
+) -> (f32, Vec3) {
     let (mut h, mut n) = ground.terrain(terrain_at.x, terrain_at.z);
-    let top = solid_at + Vec3::Y * above;
-    if let Some(c) = ground.crossing(top, top - Vec3::Y * span) {
-        if c.point.y > h {
-            h = c.point.y;
+    let top = solid_at + Vec3::Y * 4.0;
+    let bottom = solid_at - Vec3::Y;
+    let first = ground
+        .crossing(top, bottom)
+        .into_iter()
+        .chain(others.iter().filter_map(|o| o.crossing(top, bottom)))
+        .min_by(|a, b| a.along.total_cmp(&b.along));
+    if let Some(c) = first {
+        let y = solid_at.y + above - c.along * span;
+        if y > h {
+            h = y;
             n = c.normal;
         }
     }

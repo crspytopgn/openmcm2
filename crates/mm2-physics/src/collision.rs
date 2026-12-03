@@ -13,7 +13,7 @@ use mm2_formats::col::{self, Node};
 const BEHIND: f32 = 4.0;
 
 /// One `.col` body placed in the world.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Solid {
     /// World from the body's own space: rotation (columns) and position.
     pub rotation: Mat3,

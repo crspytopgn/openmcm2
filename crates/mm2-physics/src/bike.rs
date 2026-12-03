@@ -241,6 +241,10 @@ pub struct Hull {
     /// (0x405fb0 against an object of type 100): `None` for the frame,
     /// else the wheel.
     pub meshes: Vec<(Option<usize>, mm2_formats::col::Body)>,
+    /// The riding shell (`BikeAndRider.col`) as a mesh, in model space:
+    /// the bike's collision object every other bike's wheel ground probe
+    /// stands on (the computer riders' 0x412cf3 skips only its own).
+    pub riding_shell: Option<mm2_formats::col::Body>,
 }
 
 impl Hull {
@@ -299,6 +303,7 @@ impl Hull {
         };
         if let Some(col) = riding {
             self.riding = points(col);
+            self.riding_shell = col.parts.first().map(|p| p.body.clone());
         }
         if let Some(col) = crashed {
             self.crashed = points(col);
@@ -339,17 +344,19 @@ impl Hull {
     pub fn shared() -> Self {
         use crate::shared_hull::*;
         use mm2_formats::col::{Collision, Part, Triangle};
-        let part = |frame: u32, corners: &[[f32; 3]], faces: &[[u16; 3]], order: &[u16]| {
-            let corners: Vec<Vec3> = corners.iter().map(|&c| Vec3::from(c)).collect();
-            let faces: Vec<Triangle> = faces
+        let faces = |corners: &[Vec3], faces: &[[u16; 3]]| -> Vec<Triangle> {
+            faces
                 .iter()
                 .map(|&tri| {
                     let [a, b, c] = tri.map(|i| corners[i as usize]);
                     let normal = (b - a).cross(c - a).normalize();
                     Triangle { normal: normal.into(), d: -normal.dot(a), vertices: tri }
                 })
-                .collect();
-            Part { frame: Some(frame), body: body(&corners, &faces, Some(order)) }
+                .collect()
+        };
+        let part = |frame: u32, corners: &[[f32; 3]], tris: &[[u16; 3]], order: &[u16]| {
+            let corners: Vec<Vec3> = corners.iter().map(|&c| Vec3::from(c)).collect();
+            Part { frame: Some(frame), body: body(&corners, &faces(&corners, tris), Some(order)) }
         };
         let hull = Hull::new(&Collision {
             parts: vec![
@@ -360,6 +367,7 @@ impl Hull {
         });
         let mut hull = hull;
         hull.riding = RIDING_POINTS.iter().map(|&p| Vec3::from(p)).collect();
+        hull.riding_shell = Some(body(&hull.riding, &faces(&hull.riding, &RIDING_FACES), None));
         hull.crashed = CRASHED_POINTS.iter().map(|&p| Vec3::from(p)).collect();
         hull
     }
