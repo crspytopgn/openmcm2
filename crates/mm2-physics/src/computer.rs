@@ -185,6 +185,15 @@ impl Rider {
         self.spin_axes = None;
     }
 
+    /// The spin in the world's axes as the game shows it at the end of a
+    /// frame (+0xcc): the body spin turned with the bike since.
+    pub fn world_spin(&self) -> Vec3 {
+        match self.spin_axes {
+            Some(was) => self.axes() * (was.transpose() * self.spin),
+            None => self.spin,
+        }
+    }
+
     /// Steps the bike by a frame of `dt` along `path` (0x414000's computer
     /// branch). `air_lean` is the game's one smoothed air lean, shared by
     /// all computer riders (0x57dc10); `gates` is a Baja or Enduro race.
@@ -254,7 +263,10 @@ impl Rider {
         let mut impact = 0.0;
         self.solve(ground, path, pitch, dt, &mut impact, gates, movers);
         let d = self.front - self.velocity;
-        self.spin = -(d.cross(self.look)) * (1.0 / HALF_BASE);
+        // The game's own 0.2857, a shade under 1/3.5 (0x413200): with
+        // 1/3.5 the spin, and so the steer, drifts off the game's in a
+        // second.
+        self.spin = -(d.cross(self.look)) * 0.2857;
         // The bike's air routine (Bk 0x40bcc0) runs on the computer
         // riders too: the air pose bends the path, and the spin is
         // damped ×0.9 a frame (the AI tape's pitch in the air matches only
