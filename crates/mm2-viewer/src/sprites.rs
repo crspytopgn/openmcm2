@@ -514,13 +514,10 @@ impl Sprites {
         self.spent.extend([vb, ib]);
     }
 
-    /// Where a window position falls on the 640×480 screen.
-    pub fn to_screen((width, height): (u32, u32), x: f64, y: f64) -> (f32, f32) {
-        Self::to_screen_as((width, height), x, y, false)
-    }
 
-    /// The same, for sprites drawn with [`stretch`](Self::stretch) on (the
-    /// race's HUD and the replay player), which fill the window.
+    /// Where a window position falls on the 640×480 screen; with `stretch`,
+    /// for sprites drawn with [`stretch`](Self::stretch) on (the race's HUD
+    /// and the replay player), which fill the window.
     pub fn to_screen_as((width, height): (u32, u32), x: f64, y: f64, stretch: bool) -> (f32, f32) {
         if stretch {
             return (

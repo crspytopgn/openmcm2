@@ -3146,7 +3146,7 @@ fn arena_lights(land: &Land, kind: Kind) -> String {
     let floor = 4.0;
     let (hx, hz) = (300.0 * ARENA_SCALE - 6.0, 150.0 * ARENA_SCALE - 6.0);
     let mut o = String::from("# Free Pack arena lamps: x y z  dx dy dz  power  beam (mm2-tools freetracks)\n");
-    let mut lamp = |o: &mut String, at: [f32; 3], aim: [f32; 3], power: f32, beam: f32| {
+    let lamp = |o: &mut String, at: [f32; 3], aim: [f32; 3], power: f32, beam: f32| {
         let d = [aim[0] - at[0], aim[1] - at[1], aim[2] - at[2]];
         let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-3);
         let _ = writeln!(o, "{:.1} {:.1} {:.1}  {:.3} {:.3} {:.3}  {power:.2}  {beam:.0}", at[0], at[1], at[2], d[0] / l, d[1] / l, d[2] / l);
