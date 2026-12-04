@@ -143,7 +143,7 @@ export const EXTRAS = [
     { key: "drive_vehicles", flag: "drive-vehicles", label: "Drive the scenery", about: "In Practice and free roam, press V (or the pad's D-pad down) next to one of a track's cars, trucks or trains to get in and drive it, or press V anywhere to jump into the nearest plane, helicopter or blimp in the sky and fly it. Each one has its own springs, weight, power and grip. Each one sounds like what it is, and your bike goes quiet meanwhile. V again puts you back on your bike beside it. The Enduro tracks (Airfield, Farm, Open Pit, Ski Lodge, Trailer) have the most, and the free tracks get a car park by the start and planes, a helicopter, a blimp and a UFO out on open ground." },
     { key: "free_tracks", flag: "free-tracks", label: "Our own free tracks", about: "The tracks we made for the Free Pack, in the single race and multiplayer track lists. Off, they only show for an event that has no other track, so add player-made tracks (the starter set under Your own tracks) to ride those instead. The Pro Circuit with the Free Pack and races hosted on one of them work either way." },
     { key: "demo_tracks", flag: "demo-tracks", label: "More demo tracks", about: "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included." },
-    { key: "riders", flag: "gate-riders", label: "Riders on the gate", about: "Up to 30 riders in a single race. 0 is the original game's count.", range: [0, 30, 1, ""], off: 0 },
+    { key: "riders", flag: "gate-riders", label: "Riders on the gate", about: "Up to 30 riders in a single race. All the way left is the original game's count.", range: [0, 30, 1, ""], off: 0, zero: "Original" },
     { key: "no_leaderboards", flag: "no-leaderboards", label: "Keep my laps off the leaderboards", keep: true, about: "The lap leaderboards are on unless you tick this: after a race, your best laps go to the OpenMCM2 leaderboard under your rider name (High Scores, Online shows everyone's), each with its ghost (where the bike was, a few times a second) so the fastest lap on each track can be raced. The server checks the ghost fits the lap before the lap counts." },
     { key: "online_ghosts", flag: "online-ghosts", label: "Race the leaderboard ghosts", about: "Off unless you turn it on. The server keeps the ghost of the fastest leaderboard lap on each track and course. In the game, Replays, Saved Ghost Race Files lists the online ghosts for your tracks under your own: pick one and Start to race it as a ghost race." },
     { key: "no_builder_menu", flag: "no-builder-menu", label: "No Course Builder on the main menu", keep: true, about: "The main menu has a shovel link on its chain, above Help, that opens the Course Builder, unless you tick this. Ticked, the main menu is exactly the original's, and the builder is still under Options, Tweaks." },
@@ -460,11 +460,13 @@ function select(choices, value, change, about = "") {
   return s;
 }
 
-function slider(min, max, step, unit, value, change, about = "") {
-  const out = el("span", { className: "value", textContent: value + unit });
+function slider(min, max, step, unit, value, change, about = "", zero = "") {
+  // A value of 0 that means "as the original" (or "none") says so.
+  const shown = (v) => (zero && Number(v) === 0 ? zero : v + unit);
+  const out = el("span", { className: "value", textContent: shown(value) });
   const r = el("input", { type: "range", min, max, step, value, title: about });
   r.addEventListener("input", () => {
-    out.textContent = r.value + unit;
+    out.textContent = shown(r.value);
     change(Number(r.value));
   });
   return [r, out];
@@ -590,7 +592,7 @@ export function render(lookBox, box, s, changed) {
           save(s);
           changed(s);
           back.disabled = isOriginal(s);
-        }, e.about);
+        }, e.about, e.zero);
         extras.append(el("label", { className: "range", title: e.about }, e.label + " ", r, out));
       } else if (e.file) {
         extras.append(fileRow(e, s, set));
@@ -640,7 +642,11 @@ function physicsBox(s, set, touched) {
   });
   const code = el("input", { type: "text", readOnly: true, value: physicsCode(s.physics), size: 30, title: "This setup's share code, to paste in a chat." });
   const copy = el("button", { className: "small", textContent: "Copy", title: "Copies this setup's code." });
-  copy.addEventListener("click", () => navigator.clipboard?.writeText(code.value).catch(() => {}));
+  copy.addEventListener("click", () =>
+    navigator.clipboard?.writeText(code.value).then(() => {
+      copy.textContent = "Copied";
+      setTimeout(() => (copy.textContent = "Copy"), 1500);
+    }).catch(() => {}));
   box.append(el("div", { className: "check" }, "Share code ", code, " ", copy));
   const paste = el("input", { type: "text", placeholder: "Paste a PHYS- code", size: 30 });
   const use = el("button", { className: "small", textContent: "Use", disabled: true, title: "Sets the knobs from a code someone shared." });

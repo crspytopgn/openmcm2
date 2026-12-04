@@ -355,16 +355,26 @@ pub fn switch_tile(ui: &mut Ui, on: &mut bool, name: &str, about: &str, width: f
 /// A small switch with only its name, in a tile `width` wide; what it
 /// does shows when the pointer is on it. For long lists of them.
 pub fn switch_row(ui: &mut Ui, on: &mut bool, name: &str, about: &str, width: f32) -> egui::Response {
+    // Room for a name on two lines, so a row of tiles is all one height,
+    // with the switch and the name in the middle of it.
+    const HEIGHT: f32 = 34.0;
     let tile = egui::Frame::new()
         .fill(SUNKEN)
         .corner_radius(8)
-        .inner_margin(egui::Margin::symmetric(10, 7))
+        .inner_margin(egui::Margin::symmetric(10, 4))
         .show(ui, |ui| {
             ui.set_width(width - 20.0);
-            ui.set_min_height(24.0);
-            ui.horizontal(|ui| {
+            let middle = egui::Layout::left_to_right(egui::Align::Center);
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), HEIGHT), middle, |ui| {
+                ui.set_min_height(HEIGHT);
                 let r = switch(ui, on);
-                ui.add(egui::Label::new(RichText::new(name).color(TEXT)).wrap());
+                // The name wraps short of the (i), so a long name never
+                // pushes the tile wider than its column.
+                let room = (ui.available_width() - if about.is_empty() { 0.0 } else { 22.0 }).max(40.0);
+                ui.allocate_ui_with_layout(egui::vec2(room, HEIGHT), middle, |ui| {
+                    ui.set_min_height(HEIGHT);
+                    ui.add(egui::Label::new(RichText::new(name).color(TEXT)).wrap());
+                });
                 if !about.is_empty() {
                     info(ui, about);
                 }

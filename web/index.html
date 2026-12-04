@@ -73,8 +73,9 @@
   .hint { font-size: .9rem; margin: .3rem 0; }
   .grid { display: grid; grid-template-columns: auto 1fr; gap: .4rem .8rem; align-items: center; margin: .6rem 0; color: var(--dim); }
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 1rem; }
-  label.range { display: flex; gap: .6rem; align-items: center; }
-  label.range input { flex: 1; max-width: 14rem; }
+  /* Name, slider, value: in columns, so sliders under one another line up. */
+  label.range { display: grid; grid-template-columns: minmax(0, 10.5rem) minmax(6rem, 14rem) auto; gap: .6rem; align-items: center; justify-content: start; }
+  label.range input { width: 100%; }
   .value { color: var(--fg); min-width: 3rem; }
   select { font: inherit; background: #222; color: var(--fg); border: 1px solid #444; border-radius: 6px; padding: .2rem .4rem; }
   summary { cursor: pointer; color: var(--fg); margin-top: .4rem; }
@@ -157,6 +158,7 @@
   #popularlist li img { display: none; position: absolute; left: 0; top: 100%; z-index: 5; width: min(360px, 80vw);
     border: 1px solid #55524a; border-radius: 6px; background: #000; }
   #popularlist li:hover img, #popularlist li:focus img { display: block; }
+  .modin { font: inherit; background: #222; color: var(--fg); border: 1px solid #444; border-radius: 6px; padding: .2rem .4rem; }
   [hidden] { display: none !important; }
   /* The playtime card by Play, as the launcher's Play page has it. */
   .playtime { margin: 1rem 0 0; padding: .7rem .9rem; border: 1px solid #34322c; border-radius: 10px; background: #1a1917; }
@@ -501,12 +503,12 @@
       <details>
         <summary title="A link to a mod's own page, for other players to find.">Share a mod</summary>
         <div class="grid">
-          <span>Name</span><input id="modname" maxlength="40" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
-          <span title="Its page, starting https://: ModDB, MDX Racing, GitHub, Google Drive, Dropbox, MediaFire, MEGA, itch.io or archive.org.">Link</span><input id="modlink" placeholder="https://www.moddb.com/…" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
-          <span>About</span><input id="modabout" maxlength="120" placeholder="One line (optional)" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
-          <span title="Shown as who made it. Leave it empty to share without a name.">Your name</span><input id="modby" maxlength="24" placeholder="optional" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
+          <label for="modname" title="The mod's name, as players will see it in the list.">Name</label><input id="modname" class="modin" maxlength="40" title="The mod's name, as players will see it in the list.">
+          <label for="modlink" title="Its page, starting https://: ModDB, MDX Racing, GitHub, Google Drive, Dropbox, MediaFire, MEGA, itch.io or archive.org.">Link</label><input id="modlink" class="modin" placeholder="https://www.moddb.com/…" title="Its page, starting https://: ModDB, MDX Racing, GitHub, Google Drive, Dropbox, MediaFire, MEGA, itch.io or archive.org.">
+          <label for="modabout" title="One line on what it changes. You can leave it empty.">About</label><input id="modabout" class="modin" maxlength="120" placeholder="One line (optional)" title="One line on what it changes. You can leave it empty.">
+          <label for="modby" title="Shown as who made it. Leave it empty to share without a name.">Your name</label><input id="modby" class="modin" maxlength="24" placeholder="optional" title="Shown as who made it. Leave it empty to share without a name.">
         </div>
-        <button type="button" class="small" id="modshare">Share</button>
+        <button type="button" class="small" id="modshare" title="Adds the link to the list everyone sees. Only the link is shared; the mod stays where it is.">Share</button>
         <p id="modstatus" class="hint"></p>
       </details>
     </fieldset>
@@ -884,21 +886,18 @@ function explain(raw) {
   if (/adapter/i.test(t))
     return [
       "No graphics card for the game",
-      "Your browser has WebGPU, but didn't hand the game a graphics card.\n" +
-        "This usually means hardware acceleration is turned off, or the browser doesn't trust this computer's graphics driver yet. " +
-        "Check that \"Use graphics acceleration when available\" is on in the browser's settings, update the graphics driver, and restart the browser.",
+      "The browser didn't hand the game a graphics card. Turn on \"Use graphics acceleration\" in its settings and restart it. " +
+        "Updating the graphics driver can help too.",
     ];
   if (/lost|destroyed/i.test(t))
     return [
       "The graphics card stopped answering",
-      "The browser lost touch with the graphics card while the game was starting. " +
-        "That can happen when the computer is short of graphics memory or the driver restarted. Close other tabs or games and try again.",
+      "The browser lost the graphics card while starting, often from too little graphics memory. Close other tabs or games and try again.",
     ];
   if (/allocation failed|out of memory|could not allocate|memory\.grow/i.test(t))
     return [
       "Not enough memory",
-      "The browser ran out of memory starting the game. Close some tabs and try again. " +
-        "On a phone or tablet, the game folder is easier on memory than a CD image.",
+      "The browser ran out of memory. Close some tabs and try again. On a phone or tablet, a game folder is lighter than a CD image.",
     ];
   if (/MAINMENU|TERAFORM|no such file|not found/i.test(t))
     return [
@@ -907,8 +906,7 @@ function explain(raw) {
     ];
   return [
     "Something went wrong",
-    "The game hit a problem while starting. Trying again often works. If it keeps happening, the details below help us fix it: " +
-      "you can post them at github.com/crspytopgn/openmcm2/issues.",
+    "Trying again often works. If it keeps happening, copy the details below into a new issue on GitHub.",
   ];
 }
 // A crash in the game after it's up, too: say so, rather than a frozen picture.
@@ -927,7 +925,7 @@ function gameStopped(err) {
   $("ldSteps").replaceChildren();
   loader.fail(
     "The game stopped",
-    "The game hit a bug and had to stop. Your saves are kept. Reload to carry on; if it happens again, the details below help us fix it.",
+    "The game hit a bug. Your saves are kept: reload to carry on. If it happens again, the details below help us fix it.",
     String(err.stack || err),
     [],
     "Stopped"

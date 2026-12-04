@@ -2160,8 +2160,12 @@ impl Launcher {
         let slider = |ui: &mut egui::Ui, name: &str, about: &str, value: &mut u32, range: std::ops::RangeInclusive<u32>, step: f64, suffix: &str| {
             ui.horizontal(|ui| {
                 look::row_name(ui, name);
-                // A cap or strength of 0 means none, so say so.
-                let off = (suffix == " fps").then_some("Off");
+                // A value of 0 that means none, or the original game's, says so.
+                let off = match name {
+                    "Frame cap" => Some("Off"),
+                    "Riders on the gate" => Some("Original"),
+                    _ => None,
+                };
                 let mut slider = egui::Slider::new(value, range).step_by(step);
                 slider = match off {
                     Some(off) => {
@@ -2227,7 +2231,7 @@ impl Launcher {
             tile(ui, &mut s.more.drive_vehicles, "Drive the scenery", "In Practice and free roam, press V (or the pad's D-pad down) next to one of a track's cars, trucks or trains to get in and drive it, or press V anywhere to jump into the nearest plane, helicopter or blimp in the sky and fly it. Each one has its own springs, weight, power and grip. Each one sounds like what it is, and your bike goes quiet meanwhile. V again puts you back on your bike beside it. The Enduro tracks (Airfield, Farm, Open Pit, Ski Lodge, Trailer) have the most, and the free tracks get a car park by the start and planes, a helicopter, a blimp and a UFO out on open ground.");
             tile(ui, &mut s.more.free_tracks, "Our own free tracks", "The tracks we made for the Free Pack, in the single race and multiplayer track lists. Off, they only show for an event that has no other track, so add player-made tracks (the starter set on the Tracks page) to ride those instead. The Pro Circuit with the Free Pack and races hosted on one of them work either way.");
             tile(ui, &mut s.more.demo_tracks, "More demo tracks", "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included.");
-            slider(ui, "Riders on the gate", "Up to 30 riders in a single race. 0 is the original game's count.", &mut s.more.riders, 0..=mm2_settings::RIDERS_MOST, 1.0, "");
+            slider(ui, "Riders on the gate", "Up to 30 riders in a single race. All the way left is the original game's count.", &mut s.more.riders, 0..=mm2_settings::RIDERS_MOST, 1.0, "");
             look::note(ui, "Track art: RES/ADDONS.", "Extra art for added tracks goes in the game's RES/ADDONS folder; it never replaces the game's own.");
         });
         self.ai_riders_card(ui);
