@@ -646,20 +646,6 @@ impl Bike {
         }
     }
 
-    /// Where the rear tyre meets the ground and how much it spins, 0 to 1.
-    /// The computer's bikes have no tyre model: theirs spin below the
-    /// wheelspin speed (45 ft/s).
-    pub fn rear_contact(&self) -> Option<(Vec3, f32)> {
-        match self {
-            Bike::Player(b) => b.rear_contact(),
-            _ if self.airborne() || self.crashed() => None,
-            _ => {
-                let spin = if self.speed().abs() < 45.0 { 0.4 } else { 0.0 };
-                Some((self.position() - self.forward() * 2.5, spin))
-            }
-        }
-    }
-
     pub fn airborne(&self) -> bool {
         match self {
             Bike::Player(b) => b.airborne,

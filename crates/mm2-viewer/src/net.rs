@@ -1112,10 +1112,6 @@ impl Session {
         self.broadcast(&ps, None);
     }
 
-    /// Whether every player has pressed Ready.
-    pub fn all_ready(&self) -> bool {
-        self.players.iter().all(|p| p.ready)
-    }
 
     pub fn leave(&mut self) {
         if let Some(l) = self.listing.take() {

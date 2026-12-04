@@ -159,8 +159,9 @@ pub fn line(r: &OpenRace) -> String {
         (false, true) => (format!("{}/{most}", r.players), " racing"),
         (false, false) => (format!("{}/{most}", r.players), ""),
     };
-    // The place gives way: the count always shows.
-    let room = 26usize.saturating_sub(count.len() + racing.len() + 2);
+    // The place gives way: the count always shows. It sits four spaces in
+    // on the Host or Join list, which has room for 26 letters.
+    let room = 22usize.saturating_sub(count.len() + racing.len() + 2);
     let mut place: String = place.trim().chars().collect();
     if place.chars().count() > room {
         place = place.chars().take(room.saturating_sub(2)).collect::<String>().trim_end().to_string() + "..";

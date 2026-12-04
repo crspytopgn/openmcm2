@@ -3106,7 +3106,12 @@ impl Builder {
         }
         *y += 26.0;
         let len = self.line.length;
-        Self::note(p, y, left, col, &format!("{} points, {:.0} ft of track ({:.2} miles).", self.course.line.points.len(), len, len / 5280.0));
+        let n = self.course.line.points.len();
+        let feet = (len.max(0.0).round() as u64).to_string();
+        // Thousands with commas: 5,299 ft.
+        let feet: String = feet.chars().rev().collect::<Vec<_>>().chunks(3).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join(",").chars().rev().collect();
+        let miles = len / 5280.0;
+        Self::note(p, y, left, col, &format!("{n} point{}, {feet} ft of track ({miles:.1} mile{}).", if n == 1 { "" } else { "s" }, if (miles * 10.0).round() == 10.0 { "" } else { "s" }));
     }
 
     fn jump_options(&mut self, p: &mut Painter, input: &mut Input, y: &mut f32, left: f32, col: f32) {
