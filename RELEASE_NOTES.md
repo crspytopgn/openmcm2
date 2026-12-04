@@ -1,3 +1,28 @@
+# OpenMCM2 0.9.7
+
+**A big polish pass: fixes and tidy-ups across the game, the launcher, the browser page and the website.**
+
+* **Wind switch fixed.** Turning off "Wind in the grass and trees"
+  stopped the trees swaying instead of the wind, and the grass gusts
+  could never be turned off. Both work as they should now.
+* **Tidier launcher.** Sliders line up, the effect switches sit in an
+  even grid, Frame cap says "Off" and Riders on the gate says
+  "Original" at their lowest, the Copy button shows its icon again and
+  the intro video file shows on its own line.
+* **Host or Join list fits its box.** Its lines no longer run under the
+  scroll bar.
+* **Browser page.** The "How it looks" switch shows Enhanced+ again,
+  settings sliders line up, the mod sharing form has hover tips, Copy
+  says when it's copied and the error screens are shorter and clearer.
+* **Website.** Page titles fit on phones, and the top menu shows that
+  it scrolls.
+* **Smaller fixes.** Course Builder shows track length as "5,299 ft
+  (1.0 miles)", big Playtime numbers get commas, and some unused code is
+  gone.
+
+We checked every menu screen against the original again, and they
+still match. The riding and the Original look haven't changed.
+
 # OpenMCM2 0.9.6
 
 **Eight new Enhanced effects, computer riders and race places like the original, and easier touch steering.**
