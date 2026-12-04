@@ -2159,8 +2159,20 @@ impl Launcher {
         };
         let slider = |ui: &mut egui::Ui, name: &str, about: &str, value: &mut u32, range: std::ops::RangeInclusive<u32>, step: f64, suffix: &str| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(name).family(look::bold_family()));
-                ui.add(egui::Slider::new(value, range).step_by(step).suffix(suffix)).on_hover_text(about);
+                look::row_name(ui, name);
+                // A cap or strength of 0 means none, so say so.
+                let off = (suffix == " fps").then_some("Off");
+                let mut slider = egui::Slider::new(value, range).step_by(step);
+                slider = match off {
+                    Some(off) => {
+                        let suffix = suffix.to_string();
+                        slider
+                            .custom_formatter(move |v, _| if v == 0.0 { off.to_string() } else { format!("{v:.0}{suffix}") })
+                            .custom_parser(move |t| t.trim().trim_end_matches(|c: char| !c.is_ascii_digit()).parse().ok().or((t.trim() == off).then_some(0.0)))
+                    }
+                    None => slider.suffix(suffix),
+                };
+                ui.add(slider).on_hover_text(about);
                 look::info(ui, about);
             });
         };
@@ -2203,7 +2215,7 @@ impl Launcher {
             tile(ui, &mut s.screenshot_key, "Screenshot key (Ctrl+P)", "Ctrl+P in a race saves a picture to the Screenshots folder beside your saves.");
             tile(ui, &mut s.vsync, "VSync", "A picture each time the screen refreshes, with no tearing.");
             tile(ui, &mut s.show_fps, "Show frame rate", "The frames a second at the bottom left (F2 too).");
-            slider(ui, "Frame cap", "The most pictures a second, to keep a laptop cool. 0 is no cap.", &mut s.more.fps_cap, 0..=240, 10.0, " fps");
+            slider(ui, "Frame cap", "The most pictures a second, to keep a laptop cool. Off is no cap.", &mut s.more.fps_cap, 0..=240, 10.0, " fps");
             tile(ui, &mut s.more.fxaa, "Smoother edges", "Smooths stair-stepped edges after the race is drawn, in either look: the outlines of banners, bushes, tree leaves and fences, which Anti-aliasing (MSAA) does not reach. The change is small, so look at a banner edge with it off and on.");
             slider(ui, "Sharpening", "Makes the race picture crisper, in either look: the grain in the dirt and grass, banners and bikes stand out more. 0% is the original game's picture; 30 to 50% is a gentle lift, 100% is strong.", &mut s.more.sharpen, 0..=100, 5.0, "%");
         });
@@ -2237,20 +2249,24 @@ impl Launcher {
             look::switch_tile(ui, &mut m.physics_studio, "Physics Studio", "Change your bike's physics: gravity, power, grip and more. Only your bike, and never in online races. While anything is changed, laps and records don't count and the race shows \"Physics modified\". Off, or every knob at 100%, is the original game.", w);
             ui.add_enabled_ui(m.physics_studio, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Preset").family(look::bold_family()));
+                    let named = ui.label(egui::RichText::new("Preset").family(look::bold_family())).id;
                     let now = m.physics.preset().map_or("Custom", |p| p.name);
-                    egui::ComboBox::from_id_salt("physics_preset").selected_text(now).show_ui(ui, |ui| {
-                        for p in &PRESETS {
-                            if ui.selectable_label(m.physics == p.setup, p.name).on_hover_text(p.about).clicked() {
-                                m.physics = p.setup;
+                    egui::ComboBox::from_id_salt("physics_preset")
+                        .selected_text(now)
+                        .show_ui(ui, |ui| {
+                            for p in &PRESETS {
+                                if ui.selectable_label(m.physics == p.setup, p.name).on_hover_text(p.about).clicked() {
+                                    m.physics = p.setup;
+                                }
                             }
-                        }
-                    });
+                        })
+                        .response
+                        .labelled_by(named);
                     look::info(ui, "Ready-made setups. Change any knob below after picking one.");
                 });
                 for (k, v) in KNOBS.iter().zip(m.physics.0.iter_mut()) {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(k.label).family(look::bold_family()));
+                        look::row_name(ui, k.label);
                         let about = format!("{} 100% is the original game.", k.about);
                         ui.add(egui::Slider::new(v, k.min..=k.max).step_by(mm2_settings::physics::STEP as f64).suffix("%")).on_hover_text(&about);
                         look::info(ui, &about);
@@ -2260,7 +2276,7 @@ impl Launcher {
                     let code = m.physics.code();
                     ui.label(egui::RichText::new("Share code").family(look::bold_family()));
                     ui.monospace(&code);
-                    if ui.button(look::with(icon::ICON_CONTENT_COPY, "Copy")).on_hover_text("Copies this setup's code, to paste in a chat.").clicked() {
+                    if ui.button(look::with(icon::ICON_FILE_COPY, "Copy")).on_hover_text("Copies this setup's code, to paste in a chat.").clicked() {
                         ui.ctx().copy_text(code);
                     }
                 });
@@ -4108,6 +4124,13 @@ impl Launcher {
 
 fn intro_video(ui: &mut egui::Ui, path: &mut String) {
     use look::icon;
+    // The file picked sits on the same line as its buttons, so the line
+    // reads as one setting.
+    let shown = match path.is_empty() {
+        true => "The original intro".to_string(),
+        false => std::path::Path::new(path.as_str()).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()),
+    };
+    let hover = if path.is_empty() { ABOUT_INTRO.to_string() } else { path.clone() };
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("Your own intro video").family(look::bold_family())).on_hover_text(ABOUT_INTRO);
         look::info(ui, ABOUT_INTRO);
@@ -4119,10 +4142,6 @@ fn intro_video(ui: &mut egui::Ui, path: &mut String) {
         if !path.is_empty() && ui.button("Remove").on_hover_text("Back to the original intro movie. The video file itself is left where it is.").clicked() {
             path.clear();
         }
+        ui.add(egui::Label::new(look::weak(shown)).truncate()).on_hover_text(hover);
     });
-    let shown = match path.is_empty() {
-        true => "None".to_string(),
-        false => std::path::Path::new(path.as_str()).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()),
-    };
-    ui.add(egui::Label::new(look::weak(shown)).truncate()).on_hover_text(if path.is_empty() { ABOUT_INTRO } else { path.as_str() });
 }

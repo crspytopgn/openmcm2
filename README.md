@@ -7,7 +7,8 @@
 
 An open-source engine for Motocross Madness 2 (Rainbow Studios, 2000),
 written from scratch in Rust from a study of the original game. It runs
-natively on macOS (Metal), Windows (DX12/Vulkan) and Linux (Vulkan).
+natively on macOS (Metal), Windows (DX12/Vulkan) and Linux (Vulkan), and
+in your web browser.
 
 **This repository contains no game files.** Like OpenMW, the engine reads the
 tracks, models, textures, sounds and menus from a copy of the game that you

@@ -645,7 +645,7 @@ impl Enhanced {
                 "smooth" => e.smooth = on,
                 "scenery" | "props" => e.scenery = on,
                 "surfaces" | "materials" => e.surfaces = on,
-                "trees" | "wind" => e.trees = on,
+                "trees" => e.trees = on,
                 "soft" | "soft-shadows" => e.soft_shadows = on,
                 "wear" => e.wear = on,
                 "round" => e.round = on,

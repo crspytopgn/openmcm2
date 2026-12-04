@@ -116,6 +116,8 @@
   .freerow { margin-top: .9rem; border: 1px solid #34322c; border-radius: 10px; padding: .7rem .9rem; background: #1a1917; }
   .freehead { display: flex; gap: .9rem; align-items: center; flex-wrap: wrap; }
   .freehead > div { flex: 1 1 16rem; }
+  .freehead > .seg { flex: 0 0 auto; max-width: 100%; }
+  #lookrow .freehead > div:not(.seg) { flex-basis: 10rem; }
   .freehead b { font-size: .95rem; }
   .freehead p { margin: .1rem 0 0; font-size: .86rem; }
   #freeside { margin-top: .6rem; }
@@ -324,10 +326,10 @@
           <b>I have the game</b>
           <span id="pickwhat" title="Pick your installed game folder, your CD, or a CD image or .zip. Nothing is uploaded: the files stay on this device. You can also drop them on this page.">Folder, CD image or .zip. Stays on this device.</span>
           <label class="button" for="folder" title="The folder Motocross Madness 2 is installed in (the one with the UI, RES and TERAFORM folders in it), or the CD's own folder.">Choose game folder</label>
-          <label class="button plainbutton" id="filebutton" for="file" title="Your game CD's image (.iso, .bin, .img, .mdf or .nrg), or a .zip of the game folder or of a CD image. On a phone or tablet, a .zip is the way.">Choose a CD image or .zip</label>
+          <label class="button plainbutton" id="filebutton" for="file" title="Your game CD's image (.iso, .bin, .img, .mdf or .nrg), or a .zip of the game folder or of a CD image. On a phone or tablet, a .zip is the way.">CD image or .zip</label>
           <input id="folder" type="file" webkitdirectory multiple>
           <input id="file" type="file" multiple accept=".zip,.iso,.bin,.img,.mdf,.mds,.nrg,.cue,.exe,application/zip">
-          <label class="keep"><input id="keep" type="checkbox" checked title="Keeps your game in this browser, so next time Play starts it straight away."> Remember it in this browser</label>
+          <label class="keep" title="Keeps your game in this browser, so next time Play starts it straight away."><input id="keep" type="checkbox" checked> Remember it in this browser</label>
         </div>
         <div class="way" id="demorow">
           <b>No copy? Try the demo</b>
@@ -353,7 +355,7 @@
           <label class="button plainbutton" for="packfile" title="A Free Pack .zip you already have. Or drop it on this page.">Use a Free Pack .zip</label>
           <input id="packfile" type="file" accept=".zip,application/zip">
         </div>
-        <label class="keep"><input id="keeppack" type="checkbox" checked title="Keeps a picked .zip in this browser, so next time Play starts it straight away."> Remember a picked .zip in this browser</label>
+        <label class="keep" title="Keeps a picked .zip in this browser, so next time Play starts it straight away."><input id="keeppack" type="checkbox" checked> Remember a picked .zip in this browser</label>
       </div>
     </section>
     <!-- The look, right under the ways to play: Original unless picked. -->
@@ -2866,7 +2868,7 @@ async function showPlaytime() {
   } else {
     const count = get("count");
     $("ptmine").textContent =
-      `${shownTime(get("total"))} played, ${shownTime(get("races"))} of it racing in ${count} race${count === 1 ? "" : "s"}.`;
+      `${shownTime(get("total"))} played, ${shownTime(get("races"))} of it racing in ${count.toLocaleString("en-US")} race${count === 1 ? "" : "s"}.`;
     const kinds = [
       ["Events", "event:", (k) => PT_EVENTS[Number(k)] || "Race"],
       ["Tracks", "track:", (k) => k],
@@ -2895,7 +2897,7 @@ async function showPlaytime() {
     const n = all.players || 0;
     if (all.total > 0) {
       $("ptall").textContent =
-        `Everyone: ${shownTime(all.total)} played by ${n} player${n === 1 ? "" : "s"}, in ${all.count || 0} races.`;
+        `Everyone: ${shownTime(all.total)} played by ${n.toLocaleString("en-US")} player${n === 1 ? "" : "s"}, in ${(all.count || 0).toLocaleString("en-US")} race${all.count === 1 ? "" : "s"}.`;
     }
   } catch (e) {
     console.warn("everyone's playtime not fetched", e);

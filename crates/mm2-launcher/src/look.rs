@@ -202,6 +202,18 @@ pub fn label(ui: &mut Ui, name: &str, about: &str) -> egui::Id {
     named.id
 }
 
+/// A slider's name, in a column of fixed width, so the sliders under one
+/// another line up instead of each starting where its name ends.
+pub fn row_name(ui: &mut Ui, name: &str) -> egui::Response {
+    const NAME_WIDTH: f32 = 168.0;
+    let h = ui.spacing().interact_size.y;
+    ui.allocate_ui_with_layout(egui::vec2(NAME_WIDTH, h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_width(NAME_WIDTH);
+        ui.add(egui::Label::new(RichText::new(name).family(bold_family())).truncate())
+    })
+    .inner
+}
+
 /// A small (i) mark: more on what's beside it when the pointer is on it,
 /// so the screen keeps to short words.
 pub fn info(ui: &mut Ui, about: &str) -> egui::Response {
