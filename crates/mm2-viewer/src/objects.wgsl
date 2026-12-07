@@ -453,9 +453,9 @@ fn vs_enhanced(
 }
 
 // How far a rider's jersey and pants ripple out and in at most, and are
-// pulled back by the air, ft (half an inch or so: subtle).
-const FLUTTER: f32 = 0.035;
-const DRAG: f32 = 0.045;
+// pulled back by the air, ft (an inch or so).
+const FLUTTER: f32 = 0.08;
+const DRAG: f32 = 0.09;
 // The share of a node's see-through mark that carries the rush of air
 // (objects.rs AIR_SHARE).
 const AIR_SHARE: f32 = 0.24;
