@@ -445,7 +445,52 @@ fn vs_enhanced(
         out.normal = (m * vec4<f32>(smooth_normal, 0.0)).xyz;
         out.rest_normal = smooth_normal;
     }
+    // A rider's clothes, fluttering as it rides (flap.rs).
+    if (enh.modern.z > 0.0 && out.moving > 0.5 && sway.x == 0.0 && sway.y > 0.0) {
+        cloth_flutter(&out, position, node_matrix(node & 0x3fffffffu), sway.y);
+    }
     return out;
+}
+
+// How far a rider's jersey and pants ripple out and in at most, and are
+// pulled back by the air, ft (half an inch or so: subtle).
+const FLUTTER: f32 = 0.035;
+const DRAG: f32 = 0.045;
+// The share of a node's see-through mark that carries the rush of air
+// (objects.rs AIR_SHARE).
+const AIR_SHARE: f32 = 0.24;
+
+// The flag-and-cape trick of games: no cloth is simulated, the vertex is
+// rippled along its normal by waves running back over the rider, faster
+// and further the harder the air rushes past (a flag flaps quicker in a
+// stronger wind), and pulled a little back; its normal tilted with the
+// ripple, so the light moves over the folds. `free` is how freely this
+// bit of the clothes moves (flap.rs weight), the air rides in the node's
+// see-through mark.
+fn cloth_flutter(out: ptr<function, VertexOut>, position: vec3<f32>, m: mat4x4<f32>, free: f32) {
+    let air = fract(m[0][3]) / AIR_SHARE;
+    let a = min(air, 1.0) * free * enh.modern.z;
+    if (a <= 0.001) {
+        return;
+    }
+    let time = enh.world.x;
+    // About 2 flaps a second at a jog to 7 flat out. The model faces +z,
+    // so waves with a rising phase along z run back towards -z.
+    let rate = 13.0 + 31.0 * air;
+    let k1 = vec3<f32>(1.9, 2.6, 6.0);
+    let k2 = vec3<f32>(-3.1, 4.3, 8.5);
+    let p1 = rate * time + dot(position, k1);
+    let p2 = rate * 1.63 * time + dot(position, k2) + 1.3;
+    let ripple = sin(p1) * 0.65 + sin(p2) * 0.35;
+    let n = normalize((*out).rest_normal + vec3<f32>(0.0, 1e-5, 0.0));
+    let moved = n * (ripple * FLUTTER * a) + vec3<f32>(0.0, 0.0, -DRAG * a);
+    // The ripple's slope tilts the normal, along the surface only.
+    let slope = (k1 * cos(p1) * 0.65 + k2 * cos(p2) * 0.35) * (FLUTTER * a * 0.7);
+    let tilted = normalize(n - (slope - n * dot(slope, n)));
+    let world = (*out).world + (m * vec4<f32>(moved, 0.0)).xyz;
+    (*out).world = world;
+    (*out).clip = globals.view_proj * vec4<f32>(world, 1.0);
+    (*out).normal = (m * vec4<f32>(tilted, 0.0)).xyz;
 }
 
 // How many ft each object material's texture spans: wood, metal,

@@ -89,6 +89,7 @@ mod gpu_time;
 mod grass;
 mod ruts;
 mod dust;
+mod flap;
 mod grime;
 mod rain;
 mod smooth;
@@ -2172,6 +2173,9 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
         // of the picture (his shadow stays), so no arm or helmet fills it.
         renderer.set_object_unseen(r.object + 1, i == race.player && race.first_person());
         renderer.show_mud(i, [r.object, r.object + 1]);
+        // The rider's clothes flutter with the bike's speed (only the
+        // picture: the riding never sees it).
+        renderer.set_object_air(r.object + 1, flap::air(r.bike.velocity().length()));
         // Crossed up in the air, the cross-up motions turn the bike and
         // the rider themselves.
         let place = if r.pose.crossed() {

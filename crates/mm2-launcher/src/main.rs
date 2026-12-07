@@ -3421,7 +3421,7 @@ const EFFECT_GROUPS: [(&str, &[&str]); 5] = [
     ("Light and shadow", &["raytracing", "lighting", "shadows", "hillshade", "cloudshade", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic", "lightning"]),
     ("Ground and grass", &["ground", "closeup", "tiling", "relief", "smooth", "grass", "wind", "ruts", "gouges", "distance", "far", "impostors"]),
     ("Dirt and mud", &["dust", "roost", "mud", "heat"]),
-    ("Bikes and scenery", &["bikes", "curves", "scenery", "cinematic"]),
+    ("Bikes and scenery", &["bikes", "curves", "flap", "scenery", "cinematic"]),
     ("Speed and sharpness", &["dynamic", "reuse", "fsr", "sgsr", "supersample", "deband", "menus"]),
 ];
 
@@ -3617,6 +3617,7 @@ fn effect_about(name: &str) -> &'static str {
         "relief" => "The dirt, stones and ruts near the bike get real depth: they hide behind each other as you look across them, instead of looking painted flat. Only close to the camera. Costs a little, so High and up.",
         "impostors" => "Far-off trees are drawn from pictures of their own 3D model taken from many sides, so they still look round and solid from any angle instead of a flat card. Pictures taken once as the track loads. Can even save frame rate.",
         "heat" => "Hot air rippling just above each bike's exhaust, as on a warm day: what is behind it wobbles very slightly. Only near the camera, fainter in the rain. Costs next to nothing.",
+        "flap" => "The rider's jersey, sleeves and pants ripple and flap in the wind as you ride, more the faster you go; still when stopped. Helmet, gloves and boots stay put. Looks only, the riding is the same. Costs next to nothing.",
         "lightning" => "In a rain race, now and then a flash of lightning lights up the sky and the track for a moment. Only when it rains, on open-air tracks. Costs nothing.",
         "grime" => "Dirt builds up very slowly on the bikes and riders through a race, the colour of the track you ride: a light dust on the wheels and lower bike first, creeping up the boots and legs lap by lap. Riding in another rider's roost spatters your front, a crash scuffs dirt up your side, and wet tracks cake on mud much faster. Takes the place of the quicker mud caking. Looks only, light on frame rate.",
         "bikes" => "Shiny paint and metal, and smoother riders.",

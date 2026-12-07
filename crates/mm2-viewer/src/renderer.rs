@@ -951,6 +951,14 @@ impl TerrainRenderer {
         }
     }
 
+    /// How hard the air rushes past animated object `index`, 0 to 1: a
+    /// rider's clothes flutter with it (the enhanced drawing's `flap`).
+    pub fn set_object_air(&mut self, index: usize, air: f32) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_air(index, air);
+        }
+    }
+
     /// Draws animated object `index` see-through, or solid.
     pub fn set_object_ghost(&mut self, index: usize, ghost: bool) {
         if let Some(objects) = &mut self.objects {
@@ -1517,7 +1525,7 @@ impl TerrainRenderer {
                         0.0
                     },
                     time * 30.0,
-                    0.0,
+                    flag(on.flap),
                     0.0,
                 ],
                 extra: [
