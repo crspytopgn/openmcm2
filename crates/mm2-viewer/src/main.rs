@@ -2164,6 +2164,8 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
         })
         .collect();
     renderer.set_headlights(&lamps);
+    let velocities: Vec<Vec3> = race.racers.iter().map(|r| r.bike.velocity()).collect();
+    renderer.set_bike_velocities(&velocities);
     for (i, r) in race.racers.iter().enumerate() {
         // A ghost race's ghost is see-through.
         let ghost = race.ghost == Some(i);
@@ -2175,7 +2177,7 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
         renderer.show_mud(i, [r.object, r.object + 1]);
         // The rider's clothes flutter with the bike's speed (only the
         // picture: the riding never sees it).
-        renderer.set_object_air(r.object + 1, flap::air(r.bike.velocity().length()));
+        renderer.set_object_air(r.object + 1, flap::pack(renderer::from_game(r.bike.velocity())));
         // Crossed up in the air, the cross-up motions turn the bike and
         // the rider themselves.
         let place = if r.pose.crossed() {

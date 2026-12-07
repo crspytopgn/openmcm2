@@ -452,42 +452,73 @@ fn vs_enhanced(
     return out;
 }
 
-// How far a rider's jersey and pants ripple out and in at most, and are
-// pulled back by the air, ft (an inch or so).
+// How far a rider's jersey and pants ripple out and in at most, how far
+// the loose cloth on the lee side billows out, how far the side facing
+// the wind is pressed in, and how far it is all pulled back by the air,
+// ft (an inch or so).
 const FLUTTER: f32 = 0.08;
-const DRAG: f32 = 0.09;
+const BILLOW: f32 = 0.05;
+const PRESS: f32 = 0.025;
+const DRAG: f32 = 0.08;
 // The share of a node's see-through mark that carries the rush of air
-// (objects.rs AIR_SHARE).
+// (flap.rs AIR_SHARE).
 const AIR_SHARE: f32 = 0.24;
 
-// The flag-and-cape trick of games: no cloth is simulated, the vertex is
+// The rush of air packed in a node's see-through mark (flap.rs pack): how
+// hard, 0 to 1, and the way the rider is going (drawing coordinates).
+struct Air {
+    strength: f32,
+    way: vec3<f32>,
+};
+fn cloth_air(mark: f32) -> Air {
+    let q = u32(round(fract(mark) / AIR_SHARE * 65536.0));
+    let heading = f32((q >> 6u) & 63u) / 64.0 * 6.2831853;
+    let climb = (f32((q >> 12u) & 15u) / 15.0 - 0.5) * 3.1415927;
+    return Air(f32(q & 63u) / 63.0, vec3<f32>(cos(climb) * sin(heading), sin(climb), cos(climb) * cos(heading)));
+}
+
+// The flag-and-cape trick of games: no cloth is simulated. The vertex is
 // rippled along its normal by waves running back over the rider, faster
 // and further the harder the air rushes past (a flag flaps quicker in a
-// stronger wind), and pulled a little back; its normal tilted with the
-// ripple, so the light moves over the folds. `free` is how freely this
-// bit of the clothes moves (flap.rs weight), the air rides in the node's
-// see-through mark.
+// stronger wind), and pulled back the way the air goes. As on a real
+// rider, the side facing the way it goes is pressed flat and barely
+// moves, while the lee side (the back, under the arms, behind the
+// sleeves) billows out and flaps most; sliding sideways or flying through
+// the air, that is whichever side the air comes from. The normal is
+// tilted with the ripple, and with a finer one for the small folds the
+// model has no points for, so the light moves over the folds. `free` is
+// how freely this bit of the clothes moves (flap.rs weight).
 fn cloth_flutter(out: ptr<function, VertexOut>, position: vec3<f32>, m: mat4x4<f32>, free: f32) {
-    let air = fract(m[0][3]) / AIR_SHARE;
-    let a = min(air, 1.0) * free * enh.modern.z;
+    let air = cloth_air(m[0][3]);
+    let a = air.strength * free * enh.modern.z;
     if (a <= 0.001) {
         return;
     }
     let time = enh.world.x;
+    let n = normalize((*out).rest_normal + vec3<f32>(0.0, 1e-5, 0.0));
+    let nw = normalize((m * vec4<f32>(n, 0.0)).xyz);
+    // Into the wind (1) or out of it (lee, 1).
+    let facing = dot(nw, air.way);
+    let windward = smoothstep(0.15, 0.75, facing);
+    let lee = smoothstep(0.1, -0.6, facing);
+    let loose = mix(1.0, 0.12, windward) * (1.0 + 0.5 * lee);
     // About 2 flaps a second at a jog to 7 flat out. The model faces +z,
     // so waves with a rising phase along z run back towards -z.
-    let rate = 13.0 + 31.0 * air;
+    let rate = 13.0 + 31.0 * air.strength;
     let k1 = vec3<f32>(1.9, 2.6, 6.0);
     let k2 = vec3<f32>(-3.1, 4.3, 8.5);
+    let k3 = vec3<f32>(7.3, -9.1, 17.0);
     let p1 = rate * time + dot(position, k1);
     let p2 = rate * 1.63 * time + dot(position, k2) + 1.3;
-    let ripple = sin(p1) * 0.65 + sin(p2) * 0.35;
-    let n = normalize((*out).rest_normal + vec3<f32>(0.0, 1e-5, 0.0));
-    let moved = n * (ripple * FLUTTER * a) + vec3<f32>(0.0, 0.0, -DRAG * a);
-    // The ripple's slope tilts the normal, along the surface only.
-    let slope = (k1 * cos(p1) * 0.65 + k2 * cos(p2) * 0.35) * (FLUTTER * a * 0.7);
+    let p3 = rate * 2.4 * time + dot(position, k3) + 0.7;
+    let ripple = (sin(p1) * 0.65 + sin(p2) * 0.35) * loose;
+    let out_by = ripple * FLUTTER * a + (BILLOW * lee - PRESS * windward) * a;
+    let moved = nw * out_by - air.way * (DRAG * a * mix(1.0, 0.3, windward));
+    // The ripples' slope tilts the normal, along the surface only; the
+    // finest only shades.
+    let slope = ((k1 * cos(p1) * 0.65 + k2 * cos(p2) * 0.35) * FLUTTER + k3 * cos(p3) * 0.006) * (a * loose * 0.7);
     let tilted = normalize(n - (slope - n * dot(slope, n)));
-    let world = (*out).world + (m * vec4<f32>(moved, 0.0)).xyz;
+    let world = (*out).world + moved;
     (*out).world = world;
     (*out).clip = globals.view_proj * vec4<f32>(world, 1.0);
     (*out).normal = (m * vec4<f32>(tilted, 0.0)).xyz;

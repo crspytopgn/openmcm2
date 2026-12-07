@@ -64,11 +64,32 @@ struct Post {
     // clock (s).
     heat: array<vec4<f32>, 8>,
     heat_info: vec4<f32>,
+    // Where each plume ends on the screen, and how far its pipe and its
+    // end are from the eye (ft, along the view).
+    heat_way: array<vec4<f32>, 8>,
 };
 
+// Value noise, smooth between whole points.
+fn heat_hash(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1030));
+    let r = q + dot(q, q.yx + 33.33);
+    return fract((r.x + r.y) * r.x);
+}
+fn heat_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(heat_hash(i), heat_hash(i + vec2<f32>(1.0, 0.0)), u.x), mix(heat_hash(i + vec2<f32>(0.0, 1.0)), heat_hash(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+}
+
 // How far the air over the exhausts bends what is behind it at `uv`, in
-// uv: a soft plume rising a little from each, rippling as hot air does;
-// a pixel or so at most, so it reads as heat, not as a smear.
+// uv. Each plume runs from the pipe to its end (up over a standing bike,
+// streaming back behind a moving one), widening and fading as the hot
+// air mixes in. Within it the light is bent by blobs of hotter and cooler
+// air carried along the plume and churning as they go (two sizes of
+// noise, the larger further out), as real heat haze is: only what is
+// behind the plume, never the bike in front of it. Two pixels at most,
+// so it reads as heat, not as a smear.
 fn heat_shimmer(uv: vec2<f32>) -> vec2<f32> {
     let n = i32(post.heat_info.x);
     if (n <= 0) {
@@ -76,28 +97,49 @@ fn heat_shimmer(uv: vec2<f32>) -> vec2<f32> {
     }
     let aspect = post.size.x * post.size.w;
     let t = post.heat_info.y;
+    let p = vec2<f32>(uv.x * aspect, uv.y);
     var off = vec2<f32>(0.0);
+    var depth = -1.0;
     for (var i = 0; i < min(n, 8); i++) {
         let h = post.heat[i];
-        // In screen heights, the plume rising above and drifting behind
-        // the pipe's end; taller than wide.
-        var d = vec2<f32>((uv.x - h.x) * aspect, uv.y - h.y + h.z * 0.6);
-        d = d / vec2<f32>(h.z, h.z * 1.6);
-        let r2 = dot(d, d);
+        let w = post.heat_way[i];
+        let a = vec2<f32>(h.x * aspect, h.y);
+        let ab = vec2<f32>(w.x * aspect, w.y) - a;
+        let span = max(length(ab), 1e-5);
+        let dir = ab / span;
+        let rel = p - a;
+        let along = dot(rel, dir) / span;
+        if (along < -0.25 || along > 1.0) {
+            continue;
+        }
+        // 1.4 times as wide at its end as at the pipe, as seen there.
+        let width = mix(h.z, h.z * 1.4 * w.z / max(w.w, 0.1), clamp(along, 0.0, 1.0));
+        let across = (rel.x * dir.y - rel.y * dir.x) / width;
+        let r2 = across * across + select(0.0, along * along * span * span / (h.z * h.z), along < 0.0);
         if (r2 >= 1.0) {
             continue;
         }
-        let fall = (1.0 - r2) * (1.0 - r2);
-        // Ripples climbing the plume, faster near the pipe.
-        let q = d * 9.0;
-        let wave = vec2<f32>(
-            sin(q.y * 2.3 + t * 19.0 + sin(q.x * 1.7 + t * 7.0)),
-            cos(q.x * 2.1 - t * 15.0 + sin(q.y * 1.3 - t * 5.0)),
-        );
-        off += wave * fall * h.w;
+        // Only what is behind the plume (its distance there, less a little
+        // for its own depth) is seen through it.
+        if (depth < 0.0) {
+            let px = vec2<i32>(uv * post.size.xy);
+            depth = -view_at(px).z;
+        }
+        if (depth < mix(w.z, w.w, clamp(along, 0.0, 1.0)) - 0.8) {
+            continue;
+        }
+        let fall = (1.0 - r2) * (1.0 - r2) * (1.0 - smoothstep(0.5, 1.0, along)) * smoothstep(-0.25, 0.05, along);
+        // The air's blobs in the plume's own frame, in pipe widths, carried
+        // along it; bigger and slower as it mixes.
+        let len = along * span / h.z;
+        let q = vec2<f32>(len * 1.4 - t * 6.0, across * 1.6 + sin(t * 2.3 + len) * 0.3);
+        let q2 = q * 2.7 + vec2<f32>(-t * 4.0, 5.2);
+        let bend = vec2<f32>(heat_noise(q) - 0.5, heat_noise(q + vec2<f32>(19.1, 7.7)) - 0.5) * 1.3
+            + vec2<f32>(heat_noise(q2) - 0.5, heat_noise(q2 + vec2<f32>(3.3, 11.9)) - 0.5) * (0.7 - 0.4 * clamp(along, 0.0, 1.0));
+        off += bend * fall * h.w;
     }
-    // A pixel and a half of the screen at most.
-    return off * 1.5 * post.size.zw;
+    // Two pixels of the screen at most.
+    return off * 2.0 * post.size.zw;
 }
 
 @group(0) @binding(0) var<uniform> post: Post;

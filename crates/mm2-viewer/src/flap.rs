@@ -104,6 +104,28 @@ pub fn air(speed: f32) -> f32 {
     smoothstep(12.0, 90.0, speed.abs())
 }
 
+/// The share of a node's see-through mark the rush of air rides in
+/// (objects.wgsl AIR_SHARE): under a quarter, so the mark's tests read as
+/// before.
+pub const AIR_SHARE: f32 = 0.24;
+
+/// The rush of air past a rider moving at `velocity` (drawing
+/// coordinates, ft/s), packed for the shader (objects.wgsl `cloth_air`):
+/// how hard (6 bits), and the way it is going as a heading (6 bits) and a
+/// climb (4 bits), in a fraction of [`AIR_SHARE`]. 0 for still air.
+pub fn pack(velocity: Vec3) -> f32 {
+    let speed = velocity.length();
+    let a = (air(speed) * 63.0).round();
+    if a < 1.0 {
+        return 0.0;
+    }
+    let d = velocity / speed;
+    let heading = ((d.x.atan2(d.z) / std::f32::consts::TAU).rem_euclid(1.0) * 64.0).round() % 64.0;
+    let climb = ((d.y.clamp(-1.0, 1.0).asin() / std::f32::consts::PI + 0.5) * 15.0).round();
+    let q = a + heading * 64.0 + climb * 4096.0;
+    q / 65536.0 * AIR_SHARE
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +136,19 @@ mod tests {
         assert_eq!(air(5.0), 0.0);
         assert!(air(40.0) > 0.1 && air(40.0) < 0.6);
         assert_eq!(air(120.0), 1.0);
+    }
+
+    #[test]
+    fn packs_under_the_share() {
+        assert_eq!(pack(Vec3::ZERO), 0.0);
+        for v in [Vec3::new(0.0, 0.0, 100.0), Vec3::new(-80.0, -60.0, -5.0), Vec3::new(0.0, 100.0, 0.0)] {
+            let p = pack(v);
+            assert!(p > 0.0 && p < AIR_SHARE, "{v} {p}");
+            // The shader's mark tests still read: plain, ghost, unseen.
+            assert!(p < 0.5 && 1.0 + p < 1.5);
+            let q = (p / AIR_SHARE * 65536.0).round() as u32;
+            assert_eq!(q & 63, 63);
+        }
     }
 
     #[test]

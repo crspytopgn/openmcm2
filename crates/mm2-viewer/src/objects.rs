@@ -59,9 +59,6 @@ pub struct Extra {
     sway: [f32; 2],
 }
 
-/// The share of a node's see-through mark that carries the rush of air.
-const AIR_SHARE: f32 = 0.24;
-
 /// A vertex of a model with `UseLighting=F`: its stored colour only.
 const UNLIT: u32 = 1 << 31;
 /// A vertex of an eco-system plant: lit with the sun level (0x4577d0).
@@ -227,8 +224,8 @@ pub struct AnimatedModel {
     /// the second negative (0 without).
     mud: f32,
     coat: f32,
-    /// How hard the air rushes past it, 0 to 1, for a rider's clothes
-    /// fluttering (the enhanced drawing's `flap`); 0 for still air.
+    /// The rush of air past it, packed (crate::flap::pack), for a rider's
+    /// clothes fluttering (the enhanced drawing's `flap`); 0 for still air.
     air: f32,
     /// The rider's morphs, the first of its vertices in the mesh and those
     /// vertices at rest.
@@ -401,7 +398,7 @@ impl AnimatedModel {
                 1.0
             } else {
                 0.0
-            } + self.air.clamp(0.0, 1.0) * AIR_SHARE;
+            } + self.air.clamp(0.0, crate::flap::AIR_SHARE * 0.99999);
             node.y_axis.w = self.mud;
             node.z_axis.w = self.coat;
             nodes[self.first_node as usize + i] = node;
@@ -2375,8 +2372,9 @@ impl ObjectRenderer {
         }
     }
 
-    /// How hard the air rushes past animated model `index`, 0 to 1 (a
-    /// rider's clothes flutter with it in the enhanced drawing).
+    /// The rush of air past animated model `index`, packed
+    /// (crate::flap::pack): a rider's clothes flutter with it in the
+    /// enhanced drawing.
     pub fn set_air(&mut self, index: usize, air: f32) {
         if let Some(a) = self.animated.get_mut(index) {
             a.air = air;
