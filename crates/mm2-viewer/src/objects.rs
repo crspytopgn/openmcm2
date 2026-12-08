@@ -7,7 +7,7 @@ use crate::morph::Morphs;
 use crate::skin::Skin;
 use crate::renderer::from_game;
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use mm2_formats::anim::{Mcf, Motion};
 use mm2_formats::scn::{Animation, Lighting, Placement};
 use mm2_formats::trn::Texture;
@@ -63,22 +63,46 @@ pub struct Extra {
 const UNLIT: u32 = 1 << 31;
 /// A vertex of an eco-system plant: lit with the sun level (0x4577d0).
 const PLANT: u32 = 1 << 30;
-/// An arm vertex copied into the triangles that join the arm to the
-/// body, which leave the picture with the body when the Real helmet cam
-/// draws its own rider's arms alone (ObjectMesh::close_arms).
+/// A glove vertex copied into the triangles that join the glove to the
+/// sleeve, which leave the picture with the rider when the Real helmet
+/// cam draws its own rider's gloves alone (ObjectMesh::close_arms).
 const JOIN: u32 = 1 << 29;
-const NODE: u32 = JOIN - 1;
+/// A vertex of the Real helmet cam's own arms (ObjectMesh::own_arms),
+/// drawn only from its rider's eyes.
+const OWN: u32 = 1 << 28;
+const NODE: u32 = OWN - 1;
 /// The mark of a frame kept in the picture while the rest of its model
-/// is left out (objects.wgsl left_out).
+/// is left out (objects.wgsl left_out), and of the rest then.
 const KEPT_MARK: f32 = 0.5;
-/// How thick the Real helmet cam's own arms are, of the rider's, and
-/// how big its gloves.
-const ARM_SLIM: f32 = 0.7;
-const HAND_SLIM: f32 = 0.8;
+const KEPT_REST_MARK: f32 = 3.0;
+/// The rider's gloves, drawn from the eye in the Real helmet cam (the
+/// arms behind them are its own, ObjectMesh::own_arms).
+pub const ARMS: [&str; 2] = ["HandL", "HandR"];
+/// How big the Real helmet cam's own gloves are, of the rider's.
+const HAND_SLIM: f32 = 0.85;
+/// The Real helmet cam's own arms: rings along the forearm from the
+/// wrist (0) toward the elbow (1), then on round, with the body, to a
+/// spot below and outside the shoulder, out of the eyes' view (2), and
+/// each ring's radius, ft. A real rider never sees the elbows: these
+/// leave the picture by its lower corners as forearms do.
+const OWN_ARM: [(f32, f32); 9] = [
+    (-0.12, 0.105),
+    (0.0, 0.12),
+    (0.3, 0.14),
+    (0.55, 0.15),
+    (1.2, 0.16),
+    (1.4, 0.17),
+    (1.6, 0.18),
+    (1.8, 0.19),
+    (2.0, 0.19),
+];
+/// That spot, from the shoulder: out to the side and down the body, ft.
+const OWN_ARM_OUT: f32 = 0.5;
+const OWN_ARM_DOWN: f32 = 0.9;
+/// Corners round each of its rings.
+const OWN_SIDES: usize = 14;
 /// How far a closed arm's end bulges, of its width.
 const DOME: f32 = 0.5;
-/// The rider's arm parts, drawn from the eye in the Real helmet cam.
-pub const ARMS: [&str; 6] = ["UprArmL", "UprArmR", "LwrArmL", "LwrArmR", "HandL", "HandR"];
 
 /// A block's bounds and indices.
 type Block = (Vec3, Vec3, std::ops::Range<u32>);
@@ -416,29 +440,15 @@ impl AnimatedModel {
         local
     }
 
-    /// The arms kept in the picture with the rest of their rider left
-    /// out (the Real helmet cam) slimmer round their bones, from the eyes
-    /// the original rider's being as thick as its legs: frame `i`'s
-    /// squeeze, at rest.
+    /// The gloves kept in the picture with the rest of their rider left
+    /// out (the Real helmet cam) a little smaller, round the wrist, to go
+    /// with its own slimmer arms: frame `i`'s squeeze, at rest.
     fn slimmed(&self, i: usize) -> Mat4 {
-        if !self.unseen || self.kept.is_empty() {
+        if !self.unseen || !self.kept.contains(&i) {
             return Mat4::IDENTITY;
         }
-        if !self.kept.contains(&i) {
-            return Mat4::IDENTITY;
-        }
-        let at = |f: usize| self.inverse_rest[f].inverse().w_axis.truncate();
-        let o = at(i);
-        let child = (0..self.frames.len()).find(|&j| self.frames[j].1 == Some(i));
-        let squeeze = match child.map(|j| (at(j) - o).normalize_or_zero()).filter(|a| *a != Vec3::ZERO) {
-            // Thinner across the bone, as long along it.
-            Some(a) => {
-                let k = ARM_SLIM;
-                Mat3::from_diagonal(Vec3::splat(k)) + Mat3::from_cols(a * a.x, a * a.y, a * a.z) * (1.0 - k)
-            }
-            None => Mat3::from_diagonal(Vec3::splat(HAND_SLIM)),
-        };
-        Mat4::from_translation(o) * Mat4::from_mat3(squeeze) * Mat4::from_translation(-o)
+        let o = self.inverse_rest[i].inverse().w_axis.truncate();
+        Mat4::from_translation(o) * Mat4::from_scale(Vec3::splat(HAND_SLIM)) * Mat4::from_translation(-o)
     }
 
     fn pose(&self, time: f32, nodes: &mut [Mat4]) -> Vec<Mat4> {
@@ -452,10 +462,11 @@ impl AnimatedModel {
             // The rush of air rides along in the mark's fraction, under a
             // quarter, so the shader's tests of the mark (> 0.5, > 1.5)
             // read as before.
-            // 0.5: an arm kept in the picture alone, its corners in the
-            // triangles joining it to the body (JOIN) left out with it.
+            // 0.5: a glove kept in the picture alone, its corners in the
+            // triangles joining it to the sleeve (JOIN) left out with it;
+            // 3 the rest then, its own arms (OWN) drawn.
             node.x_axis.w = if self.unseen && !self.kept.contains(&i) {
-                2.0
+                if self.kept.is_empty() { 2.0 } else { KEPT_REST_MARK }
             } else if self.unseen {
                 KEPT_MARK
             } else if self.ghost {
@@ -1521,12 +1532,112 @@ impl ObjectMesh {
         }
         if place.is_none() && crate::graphics::enhanced().is_some_and(|e| e.helmet) {
             self.close_arms(model, first, first_node, &mut curved);
+            self.own_arms(model, first, first_node, &mut curved);
         }
         if self.curve_level >= 2 {
             self.curve(first, &curved, batches);
         } else {
             for (key, faces) in curved {
                 batches.entry(key).or_default().extend(faces.iter().flatten());
+            }
+        }
+    }
+
+    /// The Real helmet cam's own arms for a rider: smooth round sleeves
+    /// from each wrist (inside the glove) along the forearm, then round
+    /// to the body out of the eyes' view (OWN_ARM), each ring on its
+    /// part so they move with the rider, drawn only from its eyes (OWN). The rider's own arms are made to be seen from afar:
+    /// boxy, with a big elbow pad, they look wrong right in front of the
+    /// eyes. Their colours are the rider's sleeve's, from its picture.
+    fn own_arms(&mut self, model: &slb::Model, first: usize, first_node: u32, faces: &mut [(String, Vec<[u32; 3]>)]) {
+        let joint = |name: &str| model.frames.iter().position(|f| f.name.eq_ignore_ascii_case(name));
+        let world = model.world_matrices();
+        let at = |f: usize| Vec3::new(world[f][12], world[f][13], world[f][14]);
+        for side in ["L", "R"] {
+            let (Some(shoulder), Some(elbow), Some(wrist)) = (joint(&format!("UprArm{side}")), joint(&format!("LwrArm{side}")), joint(&format!("Hand{side}"))) else {
+                continue;
+            };
+            let Some(torso) = joint("UprTorso") else {
+                continue;
+            };
+            let (s, e, w) = (at(shoulder), at(elbow), at(wrist));
+            // The rider's sleeve vertices, for each ring's colours.
+            let sleeve: Vec<usize> = (first..self.vertices.len())
+                .filter(|&v| {
+                    let f = (self.vertices[v].node & NODE).wrapping_sub(first_node) as usize;
+                    f == elbow && self.vertices[v].node & (JOIN | OWN) == 0
+                })
+                .collect();
+            let Some(list) = faces.iter().position(|(_, l)| l.iter().flatten().any(|&i| sleeve.contains(&(i as usize)))) else {
+                continue;
+            };
+            let base = self.vertices.len() as u32;
+            for &(t, radius) in &OWN_ARM {
+                // Past the forearm, a bend from its last ring by the elbow
+                // to the spot, on the body.
+                let last = w.lerp(e, OWN_ARM[3].0);
+                let spot = s + Vec3::X * s.x.signum() * OWN_ARM_OUT - Vec3::Y * OWN_ARM_DOWN;
+                let bend = |u: f32| last * (1.0 - u) * (1.0 - u) + e * 2.0 * u * (1.0 - u) + spot * u * u;
+                let (centre, axis, frame) = if t <= 1.0 {
+                    (w.lerp(e, t), (e - w).normalize_or(Vec3::Y), elbow)
+                } else {
+                    let u = t - 1.0;
+                    (bend(u), (bend((u + 0.05).min(1.0)) - bend((u - 0.05).max(0.0))).normalize_or(Vec3::Y), torso)
+                };
+                let across = axis.any_orthonormal_vector();
+                let other = axis.cross(across);
+                for k in 0..OWN_SIDES {
+                    let a = k as f32 / OWN_SIDES as f32 * std::f32::consts::TAU;
+                    let out = across * a.cos() + other * a.sin();
+                    let p = centre + out * radius;
+                    // Coloured all along as the forearm's middle is, that
+                    // side round, so the whole sleeve is one (the elbow
+                    // pad's grey would read as a disc end on).
+                    let like_at = w.lerp(e, 0.5) + (out - (e - w).normalize_or(Vec3::Y) * out.dot((e - w).normalize_or(Vec3::Y))).normalize_or(out) * 0.2;
+                    let near = sleeve
+                        .iter()
+                        .copied()
+                        .min_by(|&x, &y| Vec3::from(self.vertices[x].position).distance_squared(like_at).total_cmp(&Vec3::from(self.vertices[y].position).distance_squared(like_at)))
+                        .unwrap_or(first);
+                    let like = self.vertices[near];
+                    self.vertices.push(Vertex {
+                        position: p.into(),
+                        normal: pack_normal(out.into()),
+                        uv: like.uv,
+                        color: like.color,
+                        node: (first_node + frame as u32) | (like.node & !(NODE | JOIN | OWN)) | OWN,
+                    });
+                    self.extras.push(Extra { smooth: out.into(), sway: [0.0; 2] });
+                    self.derived.push(([0; 3], [0.0; 3]));
+                }
+            }
+            // Each ring joined to the next, turned out.
+            let n = OWN_SIDES as u32;
+            for r in 0..OWN_ARM.len() as u32 - 1 {
+                for k in 0..n {
+                    let (a, b) = (base + r * n + k, base + r * n + (k + 1) % n);
+                    let (c, d) = (a + n, b + n);
+                    // Rings go round `across` to `other` (= axis x across):
+                    // anticlockwise seen from ahead along the axis.
+                    faces[list].1.push([a, b, d]);
+                    faces[list].1.push([a, d, c]);
+                }
+            }
+            // Both ends shut: a point on the axis, fanned to the ring.
+            let rings = OWN_ARM.len() as u32;
+            for (ring, ahead) in [(0, false), (rings - 1, true)] {
+                let first_of = (base + ring * n) as usize;
+                let centre = (0..n as usize).map(|k| Vec3::from(self.vertices[first_of + k].position)).sum::<Vec3>() / n as f32;
+                let mut tip = self.vertices[first_of];
+                tip.position = centre.into();
+                let c = self.vertices.len() as u32;
+                self.vertices.push(tip);
+                self.extras.push(Extra { smooth: [0.0; 3], sway: [0.0; 2] });
+                self.derived.push(([0; 3], [0.0; 3]));
+                for k in 0..n {
+                    let (a, b) = (base + ring * n + k, base + ring * n + (k + 1) % n);
+                    faces[list].1.push(if ahead { [a, b, c] } else { [b, a, c] });
+                }
             }
         }
     }
@@ -1667,7 +1778,7 @@ impl ObjectMesh {
         let model = &self.vertices[first..];
         let positions: Vec<Vec3> = model.iter().map(|v| Vec3::from(v.position)).collect();
         let normals: Vec<Vec3> = model.iter().map(Vertex::normal).collect();
-        let parts: Vec<u32> = model.iter().map(|v| v.node & !JOIN).collect();
+        let parts: Vec<u32> = model.iter().map(|v| v.node & !(JOIN | OWN)).collect();
         let local: Vec<[u32; 3]> = faces.iter().flat_map(|(_, f)| f.iter().map(|t| t.map(|i| i - first as u32))).collect();
         let refined = crate::curves::refine(&positions, &normals, &parts, &local, self.curve_level);
         for p in &refined.points {
@@ -3443,12 +3554,12 @@ mod close_arms_tests {
         let frame = |name: &str| Frame { name: name.into(), matrix: Mat4::IDENTITY.to_cols_array(), parent: None };
         let names = ["Pelvis", "UprArmL", "UprArmR", "LwrArmL", "LwrArmR", "HandL", "HandR"];
         let model = slb::Model { frames: names.iter().map(|n| frame(n)).collect(), materials: Vec::new(), lods: Vec::new() };
-        // A box: its top four corners on the forearm (3), its bottom
+        // A box: its top four corners on the glove (5), its bottom
         // four on the body (0), every face turned out.
         let mut mesh = ObjectMesh::default();
         for k in 0..8u32 {
             let p = [(k & 1) as f32, (k >> 2) as f32, ((k >> 1) & 1) as f32];
-            mesh.vertices.push(Vertex { position: p, normal: pack_normal([0.0, 1.0, 0.0]), uv: [0.0; 2], color: [255; 4], node: if k >= 4 { 3 } else { 0 } });
+            mesh.vertices.push(Vertex { position: p, normal: pack_normal([0.0, 1.0, 0.0]), uv: [0.0; 2], color: [255; 4], node: if k >= 4 { 5 } else { 0 } });
             mesh.extras.push(Extra { smooth: [0.0; 3], sway: [0.0; 2] });
         }
         let quads = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
@@ -3467,7 +3578,7 @@ mod close_arms_tests {
         // used once each way.
         let shown: Vec<[u32; 3]> = faces[2..4].iter().chain(&faces[12..]).copied().collect();
         assert!(shown.len() > 2);
-        assert!(shown.iter().flatten().all(|&i| mesh.vertices[i as usize].node == 3));
+        assert!(shown.iter().flatten().all(|&i| mesh.vertices[i as usize].node == 5));
         let q = |i: u32| mesh.vertices[i as usize].position.map(|x| (x * 1000.0).round() as i32);
         let mut uses: HashMap<([i32; 3], [i32; 3]), i32> = HashMap::new();
         for f in &shown {
