@@ -78,7 +78,7 @@ struct Enh {
     // Its irradiance as harmonics, for the polynomials in irradiance().
     sh: array<vec4<f32>, 9>,
     // x how dark the clouds' shadows over the land are (0 off), y their
-    // drift (ft).
+    // drift (ft), z how much the riders' clothes flutter (0 off).
     modern: vec4<f32>,
     // x the ground's hex tiling on, y how strongly the far hills shade the
     // land, z the relief steps up close on, w a lightning flash's light.

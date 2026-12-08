@@ -213,6 +213,8 @@ pub struct TerrainRenderer {
     enhanced: Option<Enhanced>,
     /// Each bike's headlight this frame: where it is and the way it
     /// shines (drawing coordinates).
+    /// Each bike's velocity, drawing coordinates (set_bike_velocities).
+    bike_velocities: Vec<Vec3>,
     headlights: Vec<(Vec3, Vec3)>,
     /// The track's light poles' lamp heads (drawing coordinates).
     pole_lamps: Vec<(Vec3, Vec3)>,
@@ -745,6 +747,7 @@ impl TerrainRenderer {
             size: (0, 0),
             enhanced,
             headlights: Vec::new(),
+            bike_velocities: Vec::new(),
             flood,
             sky_light,
             sky_map,
@@ -905,6 +908,12 @@ impl TerrainRenderer {
         self.headlights = lamps.iter().map(|(at, way)| (from_game(*at), from_game(*way).normalize_or(Vec3::Z))).collect();
     }
 
+    /// Each bike's velocity, game coordinates, ft/s, in the headlights'
+    /// order: the exhausts' hot air streams back behind a moving bike.
+    pub fn set_bike_velocities(&mut self, velocities: &[Vec3]) {
+        self.bike_velocities = velocities.iter().map(|v| from_game(*v)).collect();
+    }
+
     /// Animated objects that cast no sun shadow (the signs over riders).
     pub fn set_shadowless(&mut self, models: &[usize]) {
         if self.shadowless.0 != models {
@@ -948,6 +957,15 @@ impl TerrainRenderer {
     pub fn set_object_unseen(&mut self, index: usize, unseen: bool) {
         if let Some(objects) = &mut self.objects {
             objects.set_unseen(index, unseen);
+        }
+    }
+
+    /// The rush of air past animated object `index`, packed
+    /// (crate::flap::pack): a rider's clothes flutter with it (the
+    /// enhanced drawing's `flap`).
+    pub fn set_object_air(&mut self, index: usize, air: f32) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_air(index, air);
         }
     }
 
@@ -1517,7 +1535,7 @@ impl TerrainRenderer {
                         0.0
                     },
                     time * 30.0,
-                    0.0,
+                    flag(on.flap),
                     0.0,
                 ],
                 extra: [
@@ -1960,38 +1978,53 @@ impl TerrainRenderer {
                 ([time, d.rain, aspect, camera.position.x], c.into())
             });
             // Each exhaust's heat shimmer, from where its headlight is: the
-            // pipe's end low at the back on the right. Near ones only,
-            // fainter in the rain.
+            // pipe's end low at the back on the right. As real hot exhaust
+            // does, its plume rises from a bike standing still and streams
+            // out long and low behind a moving one. Near ones only, fainter
+            // in the rain.
             let heat = {
                 let mut out = [[0.0f32; 4]; crate::post::HEAT_MOST];
+                let mut way = [[0.0f32; 4]; crate::post::HEAT_MOST];
                 let mut n = 0;
                 let view_proj = proj * camera.view();
                 let damp = day.as_ref().map_or(1.0, |d| 1.0 - 0.6 * d.rain.min(1.0));
-                for (at, way) in &self.headlights {
+                let on_screen = |p: Vec3| {
+                    let c = view_proj * p.extend(1.0);
+                    (c.w > 0.1).then(|| (c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5, c.w))
+                };
+                for (k, (at, ahead_way)) in self.headlights.iter().enumerate() {
                     if n == crate::post::HEAT_MOST || at.y < -1.0e4 {
                         continue;
                     }
-                    let ahead = (*way + Vec3::Y * 0.12).normalize_or(Vec3::Z);
+                    let ahead = (*ahead_way + Vec3::Y * 0.12).normalize_or(Vec3::Z);
                     let right = ahead.cross(Vec3::Y).normalize_or(Vec3::X);
                     let pipe = *at - ahead * HEAT_BACK - Vec3::Y * HEAT_DOWN + right * HEAT_SIDE;
                     let dist = pipe.distance(camera.position);
                     if dist > HEAT_REACH {
                         continue;
                     }
-                    let c = view_proj * pipe.extend(1.0);
-                    if c.w <= 0.1 {
-                        continue;
-                    }
-                    let (x, y) = (c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
-                    let size = HEAT_SIZE * proj.y_axis.y / c.w;
-                    if !(-size..1.0 + size).contains(&x) || !(-size..1.0 + size).contains(&y) {
+                    let velocity = self.bike_velocities.get(k).copied().unwrap_or(Vec3::ZERO);
+                    let speed = velocity.length();
+                    let swept = (speed / HEAT_SWEPT).clamp(0.0, 1.0);
+                    let back = if speed > 0.5 { -velocity / speed } else { -ahead };
+                    // The plume's far end: up over a standing bike, back
+                    // behind a moving one.
+                    let end = pipe + Vec3::Y * (HEAT_RISE * (1.0 - swept * 0.8)) + back * (HEAT_SIZE * 0.6 + HEAT_TRAIL * swept);
+                    let (Some((x, y, w)), Some((ex, ey, ew))) = (on_screen(pipe), on_screen(end)) else { continue };
+                    let size = HEAT_SIZE * proj.y_axis.y / w;
+                    // Wider as it mixes (post.wgsl heat_shimmer).
+                    let far_size = HEAT_SIZE * 1.4 * proj.y_axis.y / ew;
+                    let reach = size.max(far_size);
+                    let seen = |v: f32| (-reach..1.0 + reach).contains(&v);
+                    if !(seen(x) && seen(y)) && !(seen(ex) && seen(ey)) {
                         continue;
                     }
                     let strength = damp * (1.0 - (dist / HEAT_REACH).powi(2));
                     out[n] = [x, y, size, strength];
+                    way[n] = [ex, ey, w, ew];
                     n += 1;
                 }
-                (out, [n as f32, time, 0.0, 0.0])
+                (out, [n as f32, time, 0.0, 0.0], way)
             };
             // The contact shadows by day, as the sun's own show; the
             // reflections as wet as the ground is.
@@ -2007,6 +2040,7 @@ impl TerrainRenderer {
                 wet: day.as_ref().map_or(0.0, |d| d.wet),
                 heat: heat.0,
                 heat_info: heat.1,
+                heat_way: heat.2,
             };
             e.post.finish(queue, &mut encoder, target, proj, showing, sun, cinematic, (width, height), taa_frame, rain, screen_fx, self.gpu_timer.as_mut());
         }
@@ -2384,6 +2418,12 @@ const HEAT_DOWN: f32 = 0.9;
 const HEAT_SIDE: f32 = 0.6;
 const HEAT_SIZE: f32 = 0.45;
 const HEAT_REACH: f32 = 70.0;
+/// How high the hot air rises over a standing bike before it thins out,
+/// ft; how far back it streams behind one going flat out, and the speed
+/// (ft/s) from which it streams back that far.
+const HEAT_RISE: f32 = 1.4;
+const HEAT_TRAIL: f32 = 3.0;
+const HEAT_SWEPT: f32 = 45.0;
 /// How much of the sun the far hills' shadows take away: as the shadow
 /// maps' own, all of it (enhanced_fns.wgsl `far_sun`).
 const HILL_SHADE: f32 = 1.0;

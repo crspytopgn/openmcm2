@@ -138,7 +138,8 @@ pub struct EnhGlobals {
     /// Its irradiance as harmonics (crate::ibl::bake).
     pub sh: [[f32; 4]; 9],
     /// x how dark the clouds' shadows over the land are (0 off), y their
-    /// drift (ft), zw unused.
+    /// drift (ft), z how much the riders' clothes flutter in the rush of
+    /// air (crate::flap, 0 off), w unused.
     pub modern: [f32; 4],
     /// x the ground's hex tiling on (1), y how strongly the far hills
     /// shade the land (0 off), z the relief steps up close on (1), w a

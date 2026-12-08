@@ -224,6 +224,9 @@ pub struct AnimatedModel {
     /// the second negative (0 without).
     mud: f32,
     coat: f32,
+    /// The rush of air past it, packed (crate::flap::pack), for a rider's
+    /// clothes fluttering (the enhanced drawing's `flap`); 0 for still air.
+    air: f32,
     /// The rider's morphs, the first of its vertices in the mesh and those
     /// vertices at rest.
     morph: Option<(Arc<Morphs>, u32, Arc<Vec<Vertex>>, Arc<Vec<([u32; 3], [f32; 3])>>)>,
@@ -386,13 +389,16 @@ impl AnimatedModel {
             // The transforms are affine, so the shader takes the unused
             // corners as the see-through mark and how dirty it is.
             // 2 leaves it out of the camera's picture.
+            // The rush of air rides along in the mark's fraction, under a
+            // quarter, so the shader's tests of the mark (> 0.5, > 1.5)
+            // read as before.
             node.x_axis.w = if self.unseen {
                 2.0
             } else if self.ghost {
                 1.0
             } else {
                 0.0
-            };
+            } + self.air.clamp(0.0, crate::flap::AIR_SHARE * 0.99999);
             node.y_axis.w = self.mud;
             node.z_axis.w = self.coat;
             nodes[self.first_node as usize + i] = node;
@@ -977,6 +983,7 @@ impl ObjectMesh {
                 unseen: false,
                 mud: 0.0,
                 coat: 0.0,
+                air: 0.0,
                 morph,
                 skin,
                 spins: Vec::new(),
@@ -1023,6 +1030,7 @@ impl ObjectMesh {
                 unseen: false,
                 mud: 0.0,
                 coat: 0.0,
+                air: 0.0,
                 morph: None,
                 skin: None,
                 spins: Vec::new(),
@@ -1310,6 +1318,8 @@ impl ObjectMesh {
             return;
         };
         self.derived.clear();
+        // A rider's joints, for which bits of its clothes flutter.
+        let cloth = if place.is_none() { crate::flap::Cloth::new(model) } else { crate::flap::Cloth::default() };
         let first = self.vertices.len();
         // With curves, each surface's draw and its faces (mesh indices),
         // split once all are in, so edges between surfaces match.
@@ -1395,6 +1405,8 @@ impl ObjectMesh {
                             let up = place.transform_point3(Vec3::from(*pos)).y - foot.y;
                             [up.max(0.0), (foot.x * 0.137 + foot.z * 0.071).rem_euclid(6.2832)]
                         }
+                        // A rider's clothes: how freely each bit flutters.
+                        None if !cloth.is_empty() => [0.0, crate::flap::weight(&cloth, frame, Vec3::from(*pos))],
                         _ => [0.0; 2],
                     },
                 });
@@ -2357,6 +2369,15 @@ impl ObjectRenderer {
     pub fn set_mud(&mut self, index: usize, mud: f32) {
         if let Some(a) = self.animated.get_mut(index) {
             a.mud = mud;
+        }
+    }
+
+    /// The rush of air past animated model `index`, packed
+    /// (crate::flap::pack): a rider's clothes flutter with it in the
+    /// enhanced drawing.
+    pub fn set_air(&mut self, index: usize, air: f32) {
+        if let Some(a) = self.animated.get_mut(index) {
+            a.air = air;
         }
     }
 

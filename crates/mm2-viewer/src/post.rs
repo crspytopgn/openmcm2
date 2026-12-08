@@ -154,6 +154,7 @@ struct PostGlobals {
     /// The exhausts' heat shimmer (Screen::heat).
     heat: [[f32; 4]; HEAT_MOST],
     heat_info: [f32; 4],
+    heat_way: [[f32; 4]; HEAT_MOST],
 }
 
 /// What the screen-space effects need of the scene beyond the projection.
@@ -172,6 +173,9 @@ pub struct Screen {
     /// many, and the clock (s).
     pub heat: [[f32; 4]; HEAT_MOST],
     pub heat_info: [f32; 4],
+    /// Where each plume ends on the screen (0 to 1), and how far the pipe
+    /// and the plume's end are from the eye (ft, along the view).
+    pub heat_way: [[f32; 4]; HEAT_MOST],
 }
 
 /// The most exhausts that shimmer.
@@ -824,6 +828,7 @@ impl Post {
             settle_before: (before.unwrap_or(Mat4::IDENTITY) * screen_fx.view.inverse()).to_cols_array_2d(),
             heat: screen_fx.heat,
             heat_info: if showing.is_some_and(|e| e.heat) { screen_fx.heat_info } else { [0.0; 4] },
+            heat_way: screen_fx.heat_way,
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
         if fsr.is_some() {
