@@ -164,6 +164,9 @@ pub struct Chase {
     /// turn (rad), how far down they look (rad), and how much wider the
     /// view is with the speed (degrees).
     was_forward: Vec3,
+    /// Where the eyes are from the bike's middle along its nose, its right
+    /// and its up, ft, eased: the rider's motions change in steps.
+    eye_from_bike: Vec3,
     swing: f32,
     look_in: f32,
     look_down: f32,
@@ -377,6 +380,7 @@ impl Chase {
             helmet_air: (false, 0.0),
             real_helmet: None,
             was_forward: Vec3::ZERO,
+            eye_from_bike: Vec3::ZERO,
             swing: 0.0,
             look_in: 0.0,
             look_down: Self::REAL_LOOK_DOWN,
@@ -1151,6 +1155,8 @@ impl Chase {
     const EYES_UP: f32 = 0.45;
     const EYES_AHEAD: f32 = 0.2;
     const EYES_LOWEST: f32 = 4.2;
+    /// How long the eyes take to follow a step in the rider's pose, s.
+    const EYE_GLIDE: f32 = 0.12;
     /// How fast the bike's swing is read, s; how long ahead the eyes lead
     /// the turn, s, and the most, rad (about 11°); how fast they follow, s.
     const SWING_EASE: f32 = 0.15;
@@ -1167,7 +1173,7 @@ impl Chase {
     /// gloves are low in view; how much of the bike's climb the head
     /// takes; the least and most it looks down, rad; how fast, s, on the
     /// ground and in the air.
-    const REAL_LOOK_DOWN: f32 = 0.28;
+    const REAL_LOOK_DOWN: f32 = 0.4;
     /// On level ground the aim above already looks down this much, rad
     /// (about atan(3.5 / 25)), so the resting look down stays the same.
     const AIM_LEVEL: f32 = 0.14;
@@ -1175,7 +1181,7 @@ impl Chase {
     const AIR_LOOK: f32 = 0.4;
     const PITCH_WITH_BIKE: f32 = 0.6;
     const LOOK_DOWN_LEAST: f32 = 0.0;
-    const LOOK_DOWN_MOST: f32 = 0.5;
+    const LOOK_DOWN_MOST: f32 = 0.6;
     const PITCH_EASE: f32 = 0.18;
     const PITCH_EASE_AIR: f32 = 0.4;
     /// How much of the bike's lean the head takes, and how fast, s.
@@ -1262,11 +1268,25 @@ impl Chase {
         let ease = |rate: f32| 1.0 - (-dt.max(0.0) / rate).exp();
         // The eyes: in front of the rider's `Head` frame (the neck) when
         // it is drawn, else where the plain Helmet Cam has them.
-        let want = match bike.head.filter(|h| h.distance(bike.position) < 15.0) {
+        let raw = match bike.head.filter(|h| h.distance(bike.position) < 15.0) {
             Some(h) => h + bike.up * Self::EYES_UP + nose * Self::EYES_AHEAD,
             None => bike.position + bike.up * Self::HELMET_UP + nose * Self::HELMET_AHEAD,
         };
-        if self.head.distance(want) > 20.0 || self.was_forward == Vec3::ZERO {
+        // The rider's motions move the head in steps (a new pose, the
+        // drawn frame a step behind the bike): eased in the bike's own
+        // frame, so the eyes glide with the rider and ride with the bike.
+        let side = nose.cross(bike.up).normalize_or(Vec3::X);
+        let d = raw - bike.position;
+        let from_bike = Vec3::new(d.dot(nose), d.dot(side), d.dot(bike.up));
+        let reset = self.head.distance(raw) > 20.0 || self.was_forward == Vec3::ZERO;
+        if reset {
+            self.eye_from_bike = from_bike;
+        } else {
+            self.eye_from_bike += (from_bike - self.eye_from_bike) * ease(Self::EYE_GLIDE);
+        }
+        let o = self.eye_from_bike;
+        let want = bike.position + nose * o.x + side * o.y + bike.up * o.z;
+        if reset {
             self.head = want;
             self.was_forward = forward;
             self.look_in = 0.0;

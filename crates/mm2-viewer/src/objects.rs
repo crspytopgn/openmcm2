@@ -219,7 +219,7 @@ pub struct AnimatedModel {
     /// Left out of the camera's picture but still casting its shadow (the
     /// player's own rider, seen from the Helmet Cam).
     unseen: bool,
-    /// The frames still drawn while it is unseen: the rider's forearms and
+    /// The frames still drawn while it is unseen: the rider's arms and
     /// gloves, seen on the bars from the rider's own eyes.
     kept: Vec<usize>,
     /// How dirty it is, 0 to 1, for the enhanced drawing; or with the
