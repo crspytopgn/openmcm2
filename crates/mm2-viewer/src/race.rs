@@ -2457,7 +2457,7 @@ impl Race {
     }
 
     /// The player looks out of the real helmet cam (the enhanced
-    /// drawing's `helmet`): only the rider's arms and gloves are
+    /// drawing's `helmet`): only the rider's gloves are
     /// drawn, and the goggles frame the view.
     pub fn real_helmet(&self) -> bool {
         self.first_person() && self.chase.helmet && self.chase.real()

@@ -2141,13 +2141,17 @@ fn feel_riders(race: &mut Race, renderer: &TerrainRenderer) {
 const HEADLIGHT_AHEAD: f32 = 2.6;
 const HEADLIGHT_UP: f32 = 3.2;
 
-/// The rider's frames the real helmet cam still draws: the arms and
-/// gloves reaching to the bars.
-const HANDS: [&str; 6] = ["UprArmL", "UprArmR", "LwrArmL", "LwrArmR", "HandL", "HandR"];
+/// The rider's frames the real helmet cam still draws: the gloves on the
+/// grips. (The original rider's arms are open-ended tubes: from the eyes
+/// one sees into the sleeves, so they are left out.)
+const HANDS: [&str; 2] = ["HandL", "HandR"];
 /// How far from the eye the gloves must be to be drawn, ft.
-const HANDS_CLEAR: f32 = 1.8;
-/// How far from the eye the shoulders must be for the upper arms, ft.
-const SHOULDERS_CLEAR: f32 = 1.1;
+const HANDS_CLEAR: f32 = 1.2;
+/// How long the arms stay out after coming near the eye, s.
+const ARMS_OUT: f32 = 0.6;
+/// How long the real helmet cam's own rider takes to settle into a new
+/// pose, s.
+const POSE_SETTLE: f32 = 0.08;
 
 fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, view: Option<cues::Eye>) {
     // The player's shadow: the bike and rider, seen from the sun.
@@ -2177,20 +2181,22 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
     renderer.set_bike_velocities(&velocities);
     let real_helmet = race.real_helmet();
     renderer.goggles = if real_helmet { 1.0 } else { 0.0 };
-    // The gloves only while well clear of the eye (on the bars, not
-    // swung up near the face by a motion).
-    let gloves_clear = real_helmet
-        && ["HandL", "HandR"].iter().all(|h| {
-            renderer
-                .object_frame(race.racers[race.player].object + 1, h, race.time)
-                .is_none_or(|p| renderer::from_game(p).distance(eye) > HANDS_CLEAR)
-        });
-    // The upper arms only while the shoulders are clear of the eye too.
-    let shoulders_clear = ["UprArmL", "UprArmR"].iter().all(|s| {
-        renderer
-            .object_frame(race.racers[race.player].object + 1, s, race.time)
-            .is_none_or(|p| renderer::from_game(p).distance(eye) > SHOULDERS_CLEAR)
-    });
+    // The arms only while the gloves are well clear of the eye (on the
+    // bars, not swung up at the face by a motion). Once one comes near,
+    // they stay out a moment, so they never flick in and out. The
+    // shoulders sit beside the eye, out of its view, so they don't count.
+    let me = race.racers[race.player].object + 1;
+    let near = |names: [&str; 2], most: f32| {
+        names.iter().any(|n| renderer.object_frame(me, n, race.time).is_some_and(|p| renderer::from_game(p).distance(eye) < most))
+    };
+    let came_near = real_helmet && near(["HandL", "HandR"], HANDS_CLEAR);
+    if renderer.arms_out_until > race.time + ARMS_OUT * 2.0 {
+        renderer.arms_out_until = 0.0;
+    }
+    if came_near {
+        renderer.arms_out_until = race.time + ARMS_OUT;
+    }
+    let arms = real_helmet && race.time >= renderer.arms_out_until;
     for (i, r) in race.racers.iter().enumerate() {
         // A ghost race's ghost is see-through.
         let ghost = race.ghost == Some(i);
@@ -2198,13 +2204,12 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
         renderer.set_object_ghost(r.object + 1, ghost);
         // Seen from the player's own eyes, the player's rider is left out
         // of the picture (his shadow stays), so no arm or helmet fills it;
-        // from the real helmet cam all but the arms and gloves reaching to
-        // the bars, which are well clear of the eye.
-        let kept: &[&str] = match (gloves_clear, shoulders_clear) {
-            (true, true) => &HANDS,
-            (true, false) => &HANDS[2..],
-            _ => &[],
-        };
+        // from the real helmet cam all but the gloves on the grips, which
+        // are well clear of the eye.
+        let kept: &[&str] = if arms { &HANDS } else { &[] };
+        // The player's own pose settles into each new one from the real
+        // helmet cam, where its steps would shake the arms and the eyes.
+        renderer.set_object_settle(r.object + 1, if i == race.player && real_helmet { POSE_SETTLE } else { 0.0 });
         renderer.set_object_unseen_but(r.object + 1, i == race.player && race.first_person(), kept);
         renderer.show_mud(i, [r.object, r.object + 1]);
         // The rider's clothes flutter with the bike's speed (only the

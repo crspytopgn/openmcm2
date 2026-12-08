@@ -200,6 +200,9 @@ pub struct TerrainRenderer {
     /// How strongly the goggles' edge frames the view, 0 to 1: the
     /// enhanced drawing's `helmet`, from the Helmet Cam.
     pub goggles: f32,
+    /// Race time until which the real helmet cam leaves the rider's arms
+    /// out, after they last came near the eye.
+    pub arms_out_until: f32,
     /// The last frame's view and projection, for that motion blur.
     last_view_proj: Option<Mat4>,
     /// Temporal anti-aliasing: frames drawn, for each one's shift, and
@@ -742,6 +745,7 @@ impl TerrainRenderer {
             env_baked: None,
             cinematic: None,
             goggles: 0.0,
+            arms_out_until: 0.0,
             last_view_proj: None,
             taa_frame: 0,
             taa_last: None,
@@ -961,6 +965,14 @@ impl TerrainRenderer {
     pub fn set_object_unseen(&mut self, index: usize, unseen: bool) {
         if let Some(objects) = &mut self.objects {
             objects.set_unseen(index, unseen);
+        }
+    }
+
+    /// How long animated object `index`'s pose takes to settle into each
+    /// new one, s; 0 for at once.
+    pub fn set_object_settle(&mut self, index: usize, time: f32) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_settle(index, time);
         }
     }
 

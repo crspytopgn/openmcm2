@@ -219,7 +219,7 @@ pub struct AnimatedModel {
     /// Left out of the camera's picture but still casting its shadow (the
     /// player's own rider, seen from the Helmet Cam).
     unseen: bool,
-    /// The frames still drawn while it is unseen: the rider's arms and
+    /// The frames still drawn while it is unseen: the rider's
     /// gloves, seen on the bars from the rider's own eyes.
     kept: Vec<usize>,
     /// How dirty it is, 0 to 1, for the enhanced drawing; or with the
@@ -248,11 +248,28 @@ pub struct AnimatedModel {
     /// Frames grown or shrunk about their own origin, after the motion and
     /// any fade, with all that hangs on them (the Big Head extra's head).
     scales: Vec<(usize, f32)>,
+    /// How long its pose takes to settle into each new one, s (0 for at
+    /// once), and the pose as settled so far: the player's own rider seen
+    /// from the real helmet cam, whose motions change in steps that show
+    /// plainly from the eyes.
+    settle_time: f32,
+    settled: Settled,
     /// The model it draws (the `.slt` name).
     pub model: String,
     /// Its root frame held in this turn at the place, the motion moving
     /// only what hangs on it (a craft the player flies, crate::drive).
     pub pin: Option<Mat4>,
+}
+
+/// A pose settled so far and when (AnimatedModel::settle_time), kept
+/// behind a lock as the drawing poses through a shared model.
+#[derive(Default)]
+struct Settled(std::sync::Mutex<Option<(f32, Vec<Mat4>)>>);
+
+impl Clone for Settled {
+    fn clone(&self) -> Self {
+        Settled(std::sync::Mutex::new(self.0.lock().ok().and_then(|g| g.clone())))
+    }
 }
 
 impl AnimatedModel {
@@ -460,6 +477,23 @@ impl AnimatedModel {
                 for (m, o) in local.iter_mut().zip(old) {
                     let mix = |a: Vec4, b: Vec4| b.lerp(a, t.max(0.0)).truncate().into();
                     *m = orientation(mix(m.z_axis, o.z_axis), mix(m.y_axis, o.y_axis), Vec3::ONE, mix(m.w_axis, o.w_axis));
+                }
+            }
+        }
+        // Settled toward the new pose (the real helmet cam's own rider).
+        if self.settle_time > 0.0 {
+            if let Ok(mut held) = self.settled.0.lock() {
+                match &mut *held {
+                    Some((at, was)) if was.len() == local.len() && time >= *at && time - *at < 0.5 => {
+                        let k = 1.0 - (-(time - *at) / self.settle_time).exp();
+                        for (w, m) in was.iter_mut().zip(local.iter_mut()) {
+                            let mix = |a: Vec4, b: Vec4| b.lerp(a, k).truncate().into();
+                            *w = orientation(mix(m.z_axis, w.z_axis), mix(m.y_axis, w.y_axis), Vec3::ONE, mix(m.w_axis, w.w_axis));
+                            *m = *w;
+                        }
+                        *at = time;
+                    }
+                    _ => *held = Some((time, local.clone())),
                 }
             }
         }
@@ -992,6 +1026,8 @@ impl ObjectMesh {
                 skin,
                 spins: Vec::new(),
                 scales: Vec::new(),
+                settle_time: 0.0,
+                settled: Settled::default(),
                 turns: Vec::new(),
                 slides: Vec::new(),
                 model: mcf.model.clone(),
@@ -1040,6 +1076,8 @@ impl ObjectMesh {
                 skin: None,
                 spins: Vec::new(),
                 scales: Vec::new(),
+                settle_time: 0.0,
+                settled: Settled::default(),
                 turns: Vec::new(),
                 slides: Vec::new(),
                 model: p.model.clone(),
@@ -2366,6 +2404,17 @@ impl ObjectRenderer {
     /// shadow stays), or draws it again.
     pub fn set_unseen(&mut self, index: usize, unseen: bool) {
         self.set_unseen_but(index, unseen, &[]);
+    }
+
+    /// How long animated model `index`'s pose takes to settle into each
+    /// new one, s; 0 for at once.
+    pub fn set_settle(&mut self, index: usize, time: f32) {
+        if let Some(a) = self.animated.get_mut(index) {
+            if a.settle_time != time {
+                a.settle_time = time;
+                a.settled = Settled::default();
+            }
+        }
     }
 
     /// The same, though its frames called `kept` are still drawn.
