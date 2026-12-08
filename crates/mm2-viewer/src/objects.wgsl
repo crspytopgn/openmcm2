@@ -146,11 +146,11 @@ fn vs_main(
     return game_vertex(position, normal, uv, color, node);
 }
 
-// A part's mark of 2 leaves it out of the camera's picture; 3 too, but
-// for its corners copied into the arms' triangles (objects.rs SEAM), as
-// the Real helmet cam draws its own rider's arms alone.
+// A part's mark of 2 leaves it out of the camera's picture; 0.5 keeps it
+// alone in it (the Real helmet cam's own forearms), without its corners
+// in the triangles joining it to the rest (objects.rs JOIN).
 fn left_out(node: u32, mark: f32) -> bool {
-    return mark > 1.5 && !((node & 0x20000000u) != 0u && mark > 2.5);
+    return mark > 1.5 || ((node & 0x20000000u) != 0u && abs(mark - 0.5) < 0.1);
 }
 
 fn game_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, color: vec4<f32>, node: u32) -> VertexOut {
@@ -453,7 +453,8 @@ fn vs_enhanced(
         out.rest_normal = smooth_normal;
     }
     // A rider's clothes, fluttering as it rides (flap.rs).
-    if (enh.modern.z > 0.0 && out.moving > 0.5 && sway.x == 0.0 && sway.y > 0.0) {
+    // (Not an arm kept alone in the picture: its mark isn't the air's.)
+    if (enh.modern.z > 0.0 && out.moving > 0.5 && sway.x == 0.0 && sway.y > 0.0 && fract(node_matrix(node & 0x1fffffffu)[0][3]) < AIR_SHARE) {
         cloth_flutter(&out, position, node_matrix(node & 0x1fffffffu), sway.y);
     }
     // Left out of the camera's picture (the player's own rider from the

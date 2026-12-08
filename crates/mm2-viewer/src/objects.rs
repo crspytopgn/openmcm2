@@ -7,7 +7,7 @@ use crate::morph::Morphs;
 use crate::skin::Skin;
 use crate::renderer::from_game;
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use mm2_formats::anim::{Mcf, Motion};
 use mm2_formats::scn::{Animation, Lighting, Placement};
 use mm2_formats::trn::Texture;
@@ -63,11 +63,18 @@ pub struct Extra {
 const UNLIT: u32 = 1 << 31;
 /// A vertex of an eco-system plant: lit with the sun level (0x4577d0).
 const PLANT: u32 = 1 << 30;
-/// A body vertex copied into the triangles that join it to an arm, so
-/// that the Real helmet cam can draw the arms (and their closed
-/// shoulders) without the rest of its own rider (Mesh::close_arms).
-const SEAM: u32 = 1 << 29;
-const NODE: u32 = SEAM - 1;
+/// An arm vertex copied into the triangles that join the arm to the
+/// body, which leave the picture with the body when the Real helmet cam
+/// draws its own rider's arms alone (ObjectMesh::close_arms).
+const JOIN: u32 = 1 << 29;
+const NODE: u32 = JOIN - 1;
+/// The mark of a frame kept in the picture while the rest of its model
+/// is left out (objects.wgsl left_out).
+const KEPT_MARK: f32 = 0.5;
+/// How thick the Real helmet cam's own arms are, of the rider's, and
+/// how big its gloves.
+const ARM_SLIM: f32 = 0.7;
+const HAND_SLIM: f32 = 0.8;
 /// How far a closed arm's end bulges, of its width.
 const DOME: f32 = 0.5;
 /// The rider's arm parts, drawn from the eye in the Real helmet cam.
@@ -409,26 +416,55 @@ impl AnimatedModel {
         local
     }
 
+    /// The arms kept in the picture with the rest of their rider left
+    /// out (the Real helmet cam) slimmer round their bones, from the eyes
+    /// the original rider's being as thick as its legs: frame `i`'s
+    /// squeeze, at rest.
+    fn slimmed(&self, i: usize) -> Mat4 {
+        if !self.unseen || self.kept.is_empty() {
+            return Mat4::IDENTITY;
+        }
+        if !self.kept.contains(&i) {
+            return Mat4::IDENTITY;
+        }
+        let at = |f: usize| self.inverse_rest[f].inverse().w_axis.truncate();
+        let o = at(i);
+        let child = (0..self.frames.len()).find(|&j| self.frames[j].1 == Some(i));
+        let squeeze = match child.map(|j| (at(j) - o).normalize_or_zero()).filter(|a| *a != Vec3::ZERO) {
+            // Thinner across the bone, as long along it.
+            Some(a) => {
+                let k = ARM_SLIM;
+                Mat3::from_diagonal(Vec3::splat(k)) + Mat3::from_cols(a * a.x, a * a.y, a * a.z) * (1.0 - k)
+            }
+            None => Mat3::from_diagonal(Vec3::splat(HAND_SLIM)),
+        };
+        Mat4::from_translation(o) * Mat4::from_mat3(squeeze) * Mat4::from_translation(-o)
+    }
+
     fn pose(&self, time: f32, nodes: &mut [Mat4]) -> Vec<Mat4> {
         let world = self.posed(time);
         let flip = Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0));
         for (i, m) in world.iter().enumerate() {
-            let mut node = flip * *m * self.inverse_rest[i];
+            let mut node = flip * *m * self.inverse_rest[i] * self.slimmed(i);
             // The transforms are affine, so the shader takes the unused
             // corners as the see-through mark and how dirty it is.
             // 2 leaves it out of the camera's picture.
             // The rush of air rides along in the mark's fraction, under a
             // quarter, so the shader's tests of the mark (> 0.5, > 1.5)
             // read as before.
-            // 3: so, though the arms it keeps are drawn, and with them
-            // its body's corners in their triangles (SEAM).
+            // 0.5: an arm kept in the picture alone, its corners in the
+            // triangles joining it to the body (JOIN) left out with it.
             node.x_axis.w = if self.unseen && !self.kept.contains(&i) {
-                if self.kept.is_empty() { 2.0 } else { 3.0 }
+                2.0
+            } else if self.unseen {
+                KEPT_MARK
             } else if self.ghost {
                 1.0
             } else {
                 0.0
-            } + self.air.clamp(0.0, crate::flap::AIR_SHARE * 0.99999);
+            // Not its own rider's clothes, seen from its eyes: inches from
+            // them, a sleeve's flutter would fill the picture.
+            } + if self.unseen { 0.0 } else { self.air.clamp(0.0, crate::flap::AIR_SHARE * 0.99999) };
             node.y_axis.w = self.mud;
             node.z_axis.w = self.coat;
             nodes[self.first_node as usize + i] = node;
@@ -1495,13 +1531,14 @@ impl ObjectMesh {
         }
     }
 
-    /// A rider's arms made whole on their own, for the Real helmet cam,
-    /// which draws them without the rest of its rider: the body's
-    /// vertices in the triangles that join each arm to it are copied
-    /// (marked SEAM, drawn with the arms), and the opening round the
-    /// shoulder that the arm's triangles leave is closed with a cap.
+    /// A rider's forearms and gloves made whole on their own, for the
+    /// Real helmet cam, which draws them without the rest of its rider:
+    /// the arm corners of the triangles joining them to the upper arms
+    /// are copied (marked JOIN), so those triangles leave the picture
+    /// whole with the body instead of stretching, and the opening at the
+    /// elbow that the arm's own triangles leave is closed with a cap.
     /// From anywhere else the copies sit on the originals and the caps
-    /// inside the body, so the rider looks as before.
+    /// inside the sleeve, so the rider looks as before.
     fn close_arms(&mut self, model: &slb::Model, first: usize, first_node: u32, faces: &mut [(String, Vec<[u32; 3]>)]) {
         let arm: Vec<bool> = model.frames.iter().map(|f| ARMS.iter().any(|n| f.name.eq_ignore_ascii_case(n))).collect();
         if arm.iter().filter(|a| **a).count() < ARMS.len() {
@@ -1512,23 +1549,25 @@ impl ObjectMesh {
             .map(|v| arm.get((v.node & NODE).wrapping_sub(first_node) as usize).copied().unwrap_or(false))
             .collect();
         let is_arm = |i: u32| on_arm.get(i as usize - first).copied().unwrap_or(false);
-        // The arms' triangles, their body corners swapped for copies.
+        // The arms' own triangles; the joining ones' arm corners swapped
+        // for copies.
         let mut copies: Vec<u32> = Vec::new();
         let mut copy_of: HashMap<u32, u32> = HashMap::new();
         let mut shell: Vec<(usize, usize)> = Vec::new();
         let next = self.vertices.len() as u32;
         for (l, (_, list)) in faces.iter_mut().enumerate() {
             for (k, f) in list.iter_mut().enumerate() {
-                let arms = f.iter().filter(|&&i| is_arm(i)).count();
-                if arms == 0 {
-                    continue;
-                }
-                shell.push((l, k));
-                for i in f.iter_mut().filter(|i| !is_arm(**i)) {
-                    *i = *copy_of.entry(*i).or_insert_with(|| {
-                        copies.push(*i);
-                        next + copies.len() as u32 - 1
-                    });
+                match f.iter().filter(|&&i| is_arm(i)).count() {
+                    0 => {}
+                    3 => shell.push((l, k)),
+                    _ => {
+                        for i in f.iter_mut().filter(|i| is_arm(**i)) {
+                            *i = *copy_of.entry(*i).or_insert_with(|| {
+                                copies.push(*i);
+                                next + copies.len() as u32 - 1
+                            });
+                        }
+                    }
                 }
             }
         }
@@ -1537,7 +1576,7 @@ impl ObjectMesh {
         }
         for &i in &copies {
             let mut v = self.vertices[i as usize];
-            v.node |= SEAM;
+            v.node |= JOIN;
             self.vertices.push(v);
             self.extras.push(self.extras[i as usize]);
             let local = i - first as u32;
@@ -1628,7 +1667,7 @@ impl ObjectMesh {
         let model = &self.vertices[first..];
         let positions: Vec<Vec3> = model.iter().map(|v| Vec3::from(v.position)).collect();
         let normals: Vec<Vec3> = model.iter().map(Vertex::normal).collect();
-        let parts: Vec<u32> = model.iter().map(|v| v.node & !SEAM).collect();
+        let parts: Vec<u32> = model.iter().map(|v| v.node & !JOIN).collect();
         let local: Vec<[u32; 3]> = faces.iter().flat_map(|(_, f)| f.iter().map(|t| t.map(|i| i - first as u32))).collect();
         let refined = crate::curves::refine(&positions, &normals, &parts, &local, self.curve_level);
         for p in &refined.points {
@@ -3419,21 +3458,27 @@ mod close_arms_tests {
         let faces = &faces[0].1;
         // The bottom stays the body's alone.
         assert_eq!(faces[..2], [[0, 1, 3], [0, 3, 2]]);
-        // The arm's triangles and its cap: shut, each edge used twice.
-        let shown: Vec<[u32; 3]> = faces[2..].to_vec();
-        assert!(shown.iter().flatten().all(|&i| mesh.vertices[i as usize].node & NODE == 3 || mesh.vertices[i as usize].node & SEAM != 0));
+        // The sides, joining arm to body: their arm corners are copies.
+        let join = |i: u32| mesh.vertices[i as usize].node & JOIN != 0;
+        for f in &faces[4..12] {
+            assert!(f.iter().all(|&i| (i < 4) != join(i)), "{f:?}");
+        }
+        // The arm's own triangles (the top) and its cap: shut, each edge
+        // used once each way.
+        let shown: Vec<[u32; 3]> = faces[2..4].iter().chain(&faces[12..]).copied().collect();
+        assert!(shown.len() > 2);
+        assert!(shown.iter().flatten().all(|&i| mesh.vertices[i as usize].node == 3));
         let q = |i: u32| mesh.vertices[i as usize].position.map(|x| (x * 1000.0).round() as i32);
         let mut uses: HashMap<([i32; 3], [i32; 3]), i32> = HashMap::new();
         for f in &shown {
             for (a, b) in [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
-                // Each way once: a closed, consistently turned surface.
                 *uses.entry((q(a), q(b))).or_default() += 1;
                 *uses.entry((q(b), q(a))).or_default() -= 1;
             }
         }
         assert!(uses.values().all(|&n| n == 0));
-        // The cap bulges out, below the bottom.
-        assert!(mesh.vertices.last().unwrap().position[1] < 0.0);
+        // The cap bulges out, below the top.
+        assert!(mesh.vertices.last().unwrap().position[1] < 1.0);
         // Every vertex past the box follows one of the box's.
         assert_eq!(mesh.derived.len(), mesh.vertices.len() - 8);
     }
