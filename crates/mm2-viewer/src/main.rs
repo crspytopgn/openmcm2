@@ -2141,10 +2141,6 @@ fn feel_riders(race: &mut Race, renderer: &TerrainRenderer) {
 const HEADLIGHT_AHEAD: f32 = 2.6;
 const HEADLIGHT_UP: f32 = 3.2;
 
-/// The rider's frames the real helmet cam still draws: the gloves on the
-/// grips. (The original rider's arms are open-ended tubes: from the eyes
-/// one sees into the sleeves, so they are left out.)
-const HANDS: [&str; 2] = ["HandL", "HandR"];
 /// How far from the eye the gloves must be to be drawn, ft.
 const HANDS_CLEAR: f32 = 1.2;
 /// How long the arms stay out after coming near the eye, s.
@@ -2184,7 +2180,7 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
     // The arms only while the gloves are well clear of the eye (on the
     // bars, not swung up at the face by a motion). Once one comes near,
     // they stay out a moment, so they never flick in and out. The
-    // shoulders sit beside the eye, out of its view, so they don't count.
+    // shoulders sit beside the eye, so they don't count.
     let me = race.racers[race.player].object + 1;
     let near = |names: [&str; 2], most: f32| {
         names.iter().any(|n| renderer.object_frame(me, n, race.time).is_some_and(|p| renderer::from_game(p).distance(eye) < most))
@@ -2204,9 +2200,9 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
         renderer.set_object_ghost(r.object + 1, ghost);
         // Seen from the player's own eyes, the player's rider is left out
         // of the picture (his shadow stays), so no arm or helmet fills it;
-        // from the real helmet cam all but the gloves on the grips, which
-        // are well clear of the eye.
-        let kept: &[&str] = if arms { &HANDS } else { &[] };
+        // from the real helmet cam all but its arms, closed off at the
+        // shoulders (objects.rs close_arms), the gloves well clear of the eye.
+        let kept: &[&str] = if arms { &objects::ARMS } else { &[] };
         // The player's own pose settles into each new one from the real
         // helmet cam, where its steps would shake the arms and the eyes.
         renderer.set_object_settle(r.object + 1, if i == race.player && real_helmet { POSE_SETTLE } else { 0.0 });
@@ -4843,7 +4839,8 @@ fn track_renderer(track: &Track, device: &wgpu::Device, queue: &wgpu::Queue, for
 /// `--film-from` s on the chase view saved 15 times a second as
 /// DIR/NNNN.png (`--size`). `MM2_WRECK_LOG=FILE` also writes the player's
 /// thrown rider each frame: t, stage, motion, the pelvis (x y z, then its
-/// x, y and z axes).
+/// x, y and z axes). `MM2_CAM_LOG=FILE`: each step's eye, look-at point,
+/// the player's bike (middle, nose, up), its rider's head and the roll.
 struct Film {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -4901,6 +4898,18 @@ impl Film {
         race.cam_head = self.renderer.object_frame(watched, "Head", race.time);
         feel_wrecks(race, &self.renderer);
         feel_riders(race, &self.renderer);
+        if let Ok(path) = std::env::var("MM2_CAM_LOG") {
+            use std::io::Write as _;
+            let b = &race.racers[race.player].bike;
+            let place = b.place();
+            let (p, f, u) = (place.w_axis.truncate(), place.transform_vector3(Vec3::Z), place.transform_vector3(Vec3::Y));
+            let head = race.cam_head.unwrap_or(Vec3::ZERO);
+            let me = race.racers[race.player].object + 1;
+            let hand = |n: &str| self.renderer.object_frame(me, n, race.time).map_or(-1.0, |h| renderer::from_game(h).distance(eye));
+            if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(out, "{clock:.4},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}", chase.0.x, chase.0.y, chase.0.z, chase.1.x, chase.1.y, chase.1.z, p.x, p.y, p.z, f.x, f.y, f.z, u.x, u.y, u.z, head.x, head.y, head.z, race.camera_roll(), hand("HandL"), hand("HandR"), self.renderer.arms_out_until);
+            }
+        }
         let shown = shown.elapsed().as_secs_f64();
         if let Some(b) = &mut self.bench {
             let (w, h) = self.size;

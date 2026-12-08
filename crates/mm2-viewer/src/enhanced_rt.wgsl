@@ -150,7 +150,7 @@ fn reflection(origin: vec3<f32>, dir: vec3<f32>, sky: vec3<f32>) -> vec3<f32> {
         }
         let node = rt_vertices[tri.x * RT_WORDS + 8u];
         if (hit.instance_index == rt_hits[1].w) {
-            n = (rt_nodes[node & 0x3fffffffu] * vec4<f32>(n, 0.0)).xyz;
+            n = (rt_nodes[node & 0x1fffffffu] * vec4<f32>(n, 0.0)).xyz;
         }
         n = normalize(n + vec3<f32>(0.0, 1e-5, 0.0));
         if (dot(n, dir) > 0.0) {

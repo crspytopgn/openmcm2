@@ -164,6 +164,9 @@ pub struct Chase {
     /// turn (rad), how far down they look (rad), and how much wider the
     /// view is with the speed (degrees).
     was_forward: Vec3,
+    /// Where the real helmet cam's head faces, flat: the bike's heading,
+    /// a moment behind.
+    gaze: Vec3,
     /// Where the eyes are from the bike's middle along its nose, its right
     /// and its up, ft, eased: the rider's motions change in steps.
     eye_from_bike: Vec3,
@@ -380,6 +383,7 @@ impl Chase {
             helmet_air: (false, 0.0),
             real_helmet: None,
             was_forward: Vec3::ZERO,
+            gaze: Vec3::ZERO,
             eye_from_bike: Vec3::ZERO,
             swing: 0.0,
             look_in: 0.0,
@@ -1157,6 +1161,10 @@ impl Chase {
     const EYES_LOWEST: f32 = 4.2;
     /// How long the eyes take to follow a step in the rider's pose, s.
     const EYE_GLIDE: f32 = 0.12;
+    /// How long the head takes to turn with the bike, s: the bike's
+    /// heading twitches back and forth for a step at times (the riding's
+    /// own), which the neck soaks up instead of the whole picture.
+    const GAZE_EASE: f32 = 0.09;
     /// How fast the bike's swing is read, s; how long ahead the eyes lead
     /// the turn, s, and the most, rad (about 11°); how fast they follow, s.
     const SWING_EASE: f32 = 0.15;
@@ -1291,7 +1299,13 @@ impl Chase {
             self.was_forward = forward;
             self.look_in = 0.0;
             self.swing = 0.0;
+            self.gaze = forward;
         }
+        let turn = {
+            let (a, b) = (self.gaze, forward);
+            (a.z * b.x - a.x * b.z).atan2(a.x * b.x + a.z * b.z)
+        };
+        self.gaze = rotate(self.gaze, Vec3::Y, turn * ease(Self::GAZE_EASE)).normalize_or(forward);
         self.head.x = want.x;
         self.head.z = want.z;
         self.head.y += bike.velocity.y * dt;
@@ -1336,7 +1350,7 @@ impl Chase {
             (self.swing * Self::LOOK_LEAD).clamp(-Self::LOOK_IN_MOST, Self::LOOK_IN_MOST)
         };
         self.look_in += (lead - self.look_in) * ease(Self::LOOK_IN_EASE);
-        let level = rotate(forward, Vec3::Y, self.look_in);
+        let level = rotate(self.gaze, Vec3::Y, self.look_in);
         // Down the track: at a spot on the ground ahead, further at speed,
         // and a little of the bike's own climb; in the air partly along
         // the way it flies, up off the lip and down toward the landing,

@@ -63,7 +63,15 @@ pub struct Extra {
 const UNLIT: u32 = 1 << 31;
 /// A vertex of an eco-system plant: lit with the sun level (0x4577d0).
 const PLANT: u32 = 1 << 30;
-const NODE: u32 = PLANT - 1;
+/// A body vertex copied into the triangles that join it to an arm, so
+/// that the Real helmet cam can draw the arms (and their closed
+/// shoulders) without the rest of its own rider (Mesh::close_arms).
+const SEAM: u32 = 1 << 29;
+const NODE: u32 = SEAM - 1;
+/// How far a closed arm's end bulges, of its width.
+const DOME: f32 = 0.5;
+/// The rider's arm parts, drawn from the eye in the Real helmet cam.
+pub const ARMS: [&str; 6] = ["UprArmL", "UprArmR", "LwrArmL", "LwrArmR", "HandL", "HandR"];
 
 /// A block's bounds and indices.
 type Block = (Vec3, Vec3, std::ops::Range<u32>);
@@ -412,8 +420,10 @@ impl AnimatedModel {
             // The rush of air rides along in the mark's fraction, under a
             // quarter, so the shader's tests of the mark (> 0.5, > 1.5)
             // read as before.
+            // 3: so, though the arms it keeps are drawn, and with them
+            // its body's corners in their triangles (SEAM).
             node.x_axis.w = if self.unseen && !self.kept.contains(&i) {
-                2.0
+                if self.kept.is_empty() { 2.0 } else { 3.0 }
             } else if self.ghost {
                 1.0
             } else {
@@ -1471,14 +1481,143 @@ impl ObjectMesh {
                 Some(tag) => format!("{texture}{tag}"),
                 None => texture,
             };
-            if self.curve_level >= 2 {
-                curved.push((key, s.faces.iter().map(|f| f.map(|i| base + i as u32)).collect()));
-            } else {
-                batches.entry(key).or_default().extend(s.faces.iter().flatten().map(|&i| base + i as u32));
+            curved.push((key, s.faces.iter().map(|f| f.map(|i| base + i as u32)).collect()));
+        }
+        if place.is_none() && crate::graphics::enhanced().is_some_and(|e| e.helmet) {
+            self.close_arms(model, first, first_node, &mut curved);
+        }
+        if self.curve_level >= 2 {
+            self.curve(first, &curved, batches);
+        } else {
+            for (key, faces) in curved {
+                batches.entry(key).or_default().extend(faces.iter().flatten());
             }
         }
-        if !curved.is_empty() {
-            self.curve(first, &curved, batches);
+    }
+
+    /// A rider's arms made whole on their own, for the Real helmet cam,
+    /// which draws them without the rest of its rider: the body's
+    /// vertices in the triangles that join each arm to it are copied
+    /// (marked SEAM, drawn with the arms), and the opening round the
+    /// shoulder that the arm's triangles leave is closed with a cap.
+    /// From anywhere else the copies sit on the originals and the caps
+    /// inside the body, so the rider looks as before.
+    fn close_arms(&mut self, model: &slb::Model, first: usize, first_node: u32, faces: &mut [(String, Vec<[u32; 3]>)]) {
+        let arm: Vec<bool> = model.frames.iter().map(|f| ARMS.iter().any(|n| f.name.eq_ignore_ascii_case(n))).collect();
+        if arm.iter().filter(|a| **a).count() < ARMS.len() {
+            return;
+        }
+        let on_arm: Vec<bool> = self.vertices[first..]
+            .iter()
+            .map(|v| arm.get((v.node & NODE).wrapping_sub(first_node) as usize).copied().unwrap_or(false))
+            .collect();
+        let is_arm = |i: u32| on_arm.get(i as usize - first).copied().unwrap_or(false);
+        // The arms' triangles, their body corners swapped for copies.
+        let mut copies: Vec<u32> = Vec::new();
+        let mut copy_of: HashMap<u32, u32> = HashMap::new();
+        let mut shell: Vec<(usize, usize)> = Vec::new();
+        let next = self.vertices.len() as u32;
+        for (l, (_, list)) in faces.iter_mut().enumerate() {
+            for (k, f) in list.iter_mut().enumerate() {
+                let arms = f.iter().filter(|&&i| is_arm(i)).count();
+                if arms == 0 {
+                    continue;
+                }
+                shell.push((l, k));
+                for i in f.iter_mut().filter(|i| !is_arm(**i)) {
+                    *i = *copy_of.entry(*i).or_insert_with(|| {
+                        copies.push(*i);
+                        next + copies.len() as u32 - 1
+                    });
+                }
+            }
+        }
+        if shell.is_empty() {
+            return;
+        }
+        for &i in &copies {
+            let mut v = self.vertices[i as usize];
+            v.node |= SEAM;
+            self.vertices.push(v);
+            self.extras.push(self.extras[i as usize]);
+            let local = i - first as u32;
+            self.derived.push(([local; 3], [1.0, 0.0, 0.0]));
+        }
+        // The shell's open edges (each used by one of its triangles), the
+        // same place on any part counted as one.
+        let q = |v: &Vertex| v.position.map(|x| (x * 4096.0).round() as i32);
+        let mut uses: HashMap<([i32; 3], [i32; 3]), u32> = HashMap::new();
+        let edges = |f: [u32; 3]| [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])];
+        let undirected = |a: [i32; 3], b: [i32; 3]| if a < b { (a, b) } else { (b, a) };
+        for &(l, k) in &shell {
+            for (a, b) in edges(faces[l].1[k]) {
+                *uses.entry(undirected(q(&self.vertices[a as usize]), q(&self.vertices[b as usize]))).or_default() += 1;
+            }
+        }
+        let mut open: HashMap<[i32; 3], Vec<(u32, u32, usize)>> = HashMap::new();
+        for &(l, k) in &shell {
+            for (a, b) in edges(faces[l].1[k]) {
+                let (pa, pb) = (q(&self.vertices[a as usize]), q(&self.vertices[b as usize]));
+                if pa != pb && uses[&undirected(pa, pb)] == 1 {
+                    open.entry(pa).or_default().push((a, b, l));
+                }
+            }
+        }
+        // Each opening walked round and fanned shut from its middle, the
+        // cap's triangles turned the other way to the shell's edges.
+        let mut starts: Vec<[i32; 3]> = open.keys().copied().collect();
+        starts.sort();
+        for start in starts {
+            let mut ring: Vec<u32> = Vec::new();
+            let mut list = 0;
+            let mut at = start;
+            while let Some((a, b, l)) = open.get_mut(&at).and_then(Vec::pop) {
+                ring.push(a);
+                list = l;
+                at = q(&self.vertices[b as usize]);
+                if at == start || ring.len() > 4096 {
+                    break;
+                }
+            }
+            if ring.len() < 3 || at != start {
+                continue;
+            }
+            let points: Vec<Vec3> = ring.iter().map(|&i| Vec3::from(self.vertices[i as usize].position)).collect();
+            let middle = points.iter().sum::<Vec3>() / points.len() as f32;
+            // Newell's normal, of the ring walked backwards.
+            let mut normal = Vec3::ZERO;
+            for (k, p) in points.iter().enumerate() {
+                let n = points[(k + 1) % points.len()];
+                normal += n.cross(*p);
+            }
+            let normal = normal.normalize_or(Vec3::Y);
+            // Domed a little, as a sleeve's rounded end.
+            let radius = points.iter().map(|p| p.distance(middle)).sum::<f32>() / points.len() as f32;
+            let middle = middle + normal * radius * DOME;
+            let base = self.vertices.len() as u32;
+            for (&i, p) in ring.iter().zip(&points) {
+                let mut v = self.vertices[i as usize];
+                // Turned out from the middle and along the cap, so the
+                // dome shades round.
+                let rim = ((*p - middle).reject_from(normal).normalize_or_zero() + normal).normalize_or(normal);
+                v.normal = pack_normal(rim.into());
+                self.vertices.push(v);
+                self.extras.push(Extra { smooth: rim.into(), ..self.extras[i as usize] });
+                self.derived.push(([i - first as u32; 3], [1.0, 0.0, 0.0]));
+            }
+            let mut centre = self.vertices[ring[0] as usize];
+            centre.position = middle.into();
+            centre.normal = pack_normal(normal.into());
+            self.vertices.push(centre);
+            self.extras.push(Extra { smooth: normal.into(), ..self.extras[ring[0] as usize] });
+            let n = ring.len();
+            let thirds = [0, n / 3, 2 * n / 3].map(|k| ring[k] - first as u32);
+            self.derived.push((thirds, [1.0 / 3.0; 3]));
+            let c = base + n as u32;
+            for k in 0..n as u32 {
+                let (a, b) = (base + k, base + (k + 1) % n as u32);
+                faces[list].1.push([b, a, c]);
+            }
         }
     }
 
@@ -1489,7 +1628,7 @@ impl ObjectMesh {
         let model = &self.vertices[first..];
         let positions: Vec<Vec3> = model.iter().map(|v| Vec3::from(v.position)).collect();
         let normals: Vec<Vec3> = model.iter().map(Vertex::normal).collect();
-        let parts: Vec<u32> = model.iter().map(|v| v.node).collect();
+        let parts: Vec<u32> = model.iter().map(|v| v.node & !SEAM).collect();
         let local: Vec<[u32; 3]> = faces.iter().flat_map(|(_, f)| f.iter().map(|t| t.map(|i| i - first as u32))).collect();
         let refined = crate::curves::refine(&positions, &normals, &parts, &local, self.curve_level);
         for p in &refined.points {
@@ -3252,5 +3391,50 @@ mod tree_band_tests {
         assert_eq!((t.edge - t.band / 2.0, t.edge + t.band / 2.0, t.reach), (50.0, 105.0, 576.0));
         assert_eq!(tree_band(9).reach, 768.0);
         assert_eq!(tree_band(20), tree_band(9));
+    }
+}
+
+#[cfg(test)]
+mod close_arms_tests {
+    use super::*;
+    use mm2_formats::slb::Frame;
+
+    #[test]
+    fn an_arm_drawn_alone_is_closed_where_it_met_the_body() {
+        let frame = |name: &str| Frame { name: name.into(), matrix: Mat4::IDENTITY.to_cols_array(), parent: None };
+        let names = ["Pelvis", "UprArmL", "UprArmR", "LwrArmL", "LwrArmR", "HandL", "HandR"];
+        let model = slb::Model { frames: names.iter().map(|n| frame(n)).collect(), materials: Vec::new(), lods: Vec::new() };
+        // A box: its top four corners on the forearm (3), its bottom
+        // four on the body (0), every face turned out.
+        let mut mesh = ObjectMesh::default();
+        for k in 0..8u32 {
+            let p = [(k & 1) as f32, (k >> 2) as f32, ((k >> 1) & 1) as f32];
+            mesh.vertices.push(Vertex { position: p, normal: pack_normal([0.0, 1.0, 0.0]), uv: [0.0; 2], color: [255; 4], node: if k >= 4 { 3 } else { 0 } });
+            mesh.extras.push(Extra { smooth: [0.0; 3], sway: [0.0; 2] });
+        }
+        let quads = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+        let tris: Vec<[u32; 3]> = quads.iter().flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]).collect();
+        let mut faces = vec![(String::new(), tris)];
+        mesh.close_arms(&model, 0, 0, &mut faces);
+        let faces = &faces[0].1;
+        // The bottom stays the body's alone.
+        assert_eq!(faces[..2], [[0, 1, 3], [0, 3, 2]]);
+        // The arm's triangles and its cap: shut, each edge used twice.
+        let shown: Vec<[u32; 3]> = faces[2..].to_vec();
+        assert!(shown.iter().flatten().all(|&i| mesh.vertices[i as usize].node & NODE == 3 || mesh.vertices[i as usize].node & SEAM != 0));
+        let q = |i: u32| mesh.vertices[i as usize].position.map(|x| (x * 1000.0).round() as i32);
+        let mut uses: HashMap<([i32; 3], [i32; 3]), i32> = HashMap::new();
+        for f in &shown {
+            for (a, b) in [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
+                // Each way once: a closed, consistently turned surface.
+                *uses.entry((q(a), q(b))).or_default() += 1;
+                *uses.entry((q(b), q(a))).or_default() -= 1;
+            }
+        }
+        assert!(uses.values().all(|&n| n == 0));
+        // The cap bulges out, below the bottom.
+        assert!(mesh.vertices.last().unwrap().position[1] < 0.0);
+        // Every vertex past the box follows one of the box's.
+        assert_eq!(mesh.derived.len(), mesh.vertices.len() - 8);
     }
 }

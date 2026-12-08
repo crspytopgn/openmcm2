@@ -173,7 +173,7 @@ fn outward(h: RayIntersection) -> vec3<f32> {
         n += vec3<f32>(unpack2x16float(vertices[i + 3u]), unpack2x16float(vertices[i + 4u]).x) * w[k];
     }
     if (h.instance_index == hits[1].w) {
-        n = (nodes[vertices[tri.x * 9u + 8u] & 0x3fffffffu] * vec4<f32>(n, 0.0)).xyz;
+        n = (nodes[vertices[tri.x * 9u + 8u] & 0x1fffffffu] * vec4<f32>(n, 0.0)).xyz;
     }
     return n;
 }

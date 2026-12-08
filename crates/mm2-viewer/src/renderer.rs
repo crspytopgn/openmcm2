@@ -9,6 +9,8 @@ use wgpu::util::DeviceExt;
 
 /// With a stencil, which the player's shadow uses so that it darkens
 /// each pixel once.
+/// The near plane from the eyes in the Real helmet cam, ft.
+const HELMET_NEAR: f32 = 0.4;
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 
 pub const SKY: wgpu::Color = wgpu::Color {
@@ -1249,7 +1251,10 @@ impl TerrainRenderer {
             }
         });
         let far = haze.map_or(end, |h| h.2);
-        let plain = Mat4::perspective_rh(camera.fovy(aspect), aspect, 1.0, far);
+        // From inside the helmet the near plane comes closer, so the
+        // shoulders and arms just beside the eye aren't cut open by it.
+        let near = if self.goggles > 0.0 { HELMET_NEAR } else { 1.0 };
+        let plain = Mat4::perspective_rh(camera.fovy(aspect), aspect, near, far);
         // Temporal anti-aliasing: each frame drawn a different fraction of
         // a pixel aside (the Halton points by 2 and 3), the steps blended
         // into one (crate::post).
