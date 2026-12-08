@@ -2489,7 +2489,6 @@ impl Bike {
         let swept = hull
             .body_tree(self.crash.is_some())
             .and_then(|tree| ground.sweep(tree, now_pose, was_pose, centre, radius));
-        let exact = swept.is_some();
         if let Some(list) = swept {
             for h in list {
                 if std::env::var_os("MM2_CRASHDBG").is_some() {
@@ -2575,7 +2574,10 @@ impl Bike {
                 self.spin += twist * j;
             }
         }
-        self.position += if exact { out } else { out + out.normalize_or_zero() * PUSH_MARGIN };
+        // The query's push out (QueryCollisions, StoreHitNormal) goes
+        // 0.075 further along itself, the swept walk's too; the body is
+        // moved back by all of it (ResolveSubstepCollisions).
+        self.position += out + crate::fastmath::fast_normalize(out) * PUSH_MARGIN;
     }
 
     /// Within 105 ft of the world's edge (0x48edd0), the bike is flung

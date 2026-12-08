@@ -466,10 +466,38 @@ impl Frame {
         if !angle.is_finite() || axis == Vec3::ZERO {
             return;
         }
-        let at = self.point(pivot);
-        self.o *= Mat3::from_axis_angle(axis.normalize(), angle);
-        self.origin = at - self.o * pivot;
+        // The game's term orders throughout (x87 single precision).
+        let m = self.o;
+        let at = Vec3::new(
+            pivot.x * m.x_axis.x + (pivot.z * m.z_axis.x + pivot.y * m.y_axis.x) + self.origin.x,
+            pivot.x * m.x_axis.y + (pivot.z * m.z_axis.y + pivot.y * m.y_axis.y) + self.origin.y,
+            pivot.x * m.x_axis.z + (pivot.z * m.z_axis.z + pivot.y * m.y_axis.z) + self.origin.z,
+        );
+        self.o = m * axis_angle(axis, angle);
+        let m = self.o;
+        let n = -pivot;
+        self.origin = Vec3::new(
+            n.x * m.x_axis.x + (n.z * m.z_axis.x + n.y * m.y_axis.x) + at.x,
+            n.z * m.z_axis.y + n.y * m.y_axis.y + n.x * m.x_axis.y + at.y,
+            n.z * m.z_axis.z + n.y * m.y_axis.z + n.x * m.x_axis.z + at.z,
+        );
     }
+}
+
+/// AxisAngleMatrix (the game's builder): the axis normalised by a full
+/// root and divide, its own term orders. Column `i` is the game's row `i`.
+fn axis_angle(axis: Vec3, angle: f32) -> Mat3 {
+    let (x, y, z) = (axis.x, axis.y, axis.z);
+    let len = (x * x + y * y + z * z).sqrt();
+    let (x, y, z) = (x / len, y / len, z / len);
+    let c = angle.cos();
+    let s = angle.sin();
+    let t = 1.0 - c;
+    Mat3::from_cols(
+        Vec3::new(t * x * x + c, t * x * y + s * z, t * x * z - s * y),
+        Vec3::new(t * x * y - s * z, t * y * y + c, t * y * z + s * x),
+        Vec3::new(t * x * z + s * y, t * y * z - s * x, t * z * z + c),
+    )
 }
 
 impl Bike {
@@ -1172,10 +1200,14 @@ impl Bike {
             self.o.wheels[1].drive_mag = 0.0;
         }
         // RotateByAngularVelocity (0x52fd10).
-        let angle = self.spin.length() * h;
+        let w = self.spin;
+        let sq = w.z * w.z + (w.x * w.x + w.y * w.y);
+        let mag = if sq == 0.0 { 0.0 } else if sq == 1.0 { 1.0 } else { 1.0 / crate::fastmath::fast_inv_sqrt(sq) };
+        let angle = mag * h;
         if angle.is_finite() && angle >= 1e-4 {
             let pivot = self.o.pivot;
-            f.rotate_about(pivot, self.spin.normalize(), angle);
+            let k = crate::fastmath::fast_inv_sqrt(sq);
+            f.rotate_about(pivot, Vec3::new(w.x * k, w.y * k, w.z * k), angle);
         }
         if crashed {
             // ApplyCrashedControl does nothing.
