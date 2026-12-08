@@ -190,7 +190,7 @@ pub struct Shot {
 }
 
 impl Shot {
-    fn new(line: usize) -> Shot {
+    pub(crate) fn new(line: usize) -> Shot {
         Shot {
             line,
             name: String::new(),

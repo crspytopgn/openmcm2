@@ -58,6 +58,7 @@ mod curves;
 #[cfg(not(target_arch = "wasm32"))]
 mod clip;
 mod replay_edit;
+mod replay_cams;
 mod trailer;
 mod trailer_run;
 mod gpu_free;
@@ -1237,8 +1238,8 @@ fn main() -> Result<(), BoxError> {
             rp.time = t.clamp(rp.start(), rp.end());
         }
         app.follow = true;
+        app.editor = tweaks::more().replay_editor.then(|| replay_edit::Editor::for_tape(&rp.path));
         app.replay = Some(rp);
-        app.editor = tweaks::more().replay_editor.then(replay_edit::Editor::new);
     }
     run(app)
 }
@@ -6114,7 +6115,7 @@ impl App {
                     _ => None,
                 };
                 self.replay = self.tape.take();
-                self.editor = (self.replay.is_some() && tweaks::more().replay_editor).then(replay_edit::Editor::new);
+                self.editor = self.replay.as_ref().filter(|_| tweaks::more().replay_editor).map(|rp| replay_edit::Editor::for_tape(&rp.path));
                 self.remote.clear();
                 if let (Some(n), Some(r)) = (self.net, &mut self.race) {
                     self.remote = (0..r.racers.len())
@@ -6787,24 +6788,49 @@ impl App {
             KeyCode::KeyT => e.flip_aim(),
             KeyCode::KeyH => e.hidden = !e.hidden,
             KeyCode::Slash => e.help(),
+            // C goes round the film cameras (in the race camera it is
+            // the race's own C, its next view).
+            KeyCode::KeyC if e.view == replay_edit::View::Film => e.next_film(),
+            KeyCode::KeyC if e.view == replay_edit::View::Tv => {
+                e.view = replay_edit::View::Film;
+                e.say(format!("Film camera: {}  |  C for the next", replay_edit::film_name(e.film_cam())));
+            }
+            // Zoom and tilt go while held (see `fly`); B puts both back.
+            KeyCode::KeyZ | KeyCode::KeyX | KeyCode::KeyN | KeyCode::KeyM => {
+                if e.view != replay_edit::View::Free {
+                    e.say("Zoom and tilt are for the free camera (Tab)");
+                }
+            }
+            KeyCode::KeyB => {
+                if let (Some(state), replay_edit::View::Free) = (&mut self.state, e.view) {
+                    state.camera.fov = camera::FOV;
+                    state.camera.roll = 0.0;
+                    e.say("Zoom and tilt back to straight");
+                }
+            }
             _ => return false,
         }
         true
     }
 
     /// The free camera turned to the rider followed, when asked to.
-    fn aim_free_camera(&mut self) {
+    fn aim_free_camera(&mut self, dt: f32) {
         let (Some(e), Some(r), Some(state)) = (&self.editor, &self.race, &mut self.state) else {
             return;
         };
         if !e.aim || e.view != replay_edit::View::Free {
             return;
         }
-        let rider = r.racers[r.watching()].bike.position();
+        // Where the rider is drawn, and turned to smoothly, as a camera
+        // operator would, not snapped to each step.
+        let rider = r.racers[r.watching()].bike.place().w_axis.truncate();
         let cam = &mut state.camera;
         let aimed = Camera::looking_at(cam.position, renderer::from_game(rider + Vec3::Y * 2.0));
-        cam.yaw = aimed.yaw;
-        cam.pitch = aimed.pitch;
+        let k = replay_edit::ease(0.12, dt);
+        let tau = std::f32::consts::TAU;
+        let turn = (aimed.yaw - cam.yaw + std::f32::consts::PI).rem_euclid(tau) - std::f32::consts::PI;
+        cam.yaw += turn * k;
+        cam.pitch += (aimed.pitch - cam.pitch) * k;
     }
 
     /// R in the replay editor: a clip starts, or ends and is kept.
@@ -6932,14 +6958,14 @@ impl App {
         if self.follow || self.editor.as_ref().is_some_and(|e| e.view != replay_edit::View::Free) {
             return;
         }
-        let Some(state) = &mut self.state else { return };
+        let (Some(state), Some(e)) = (&self.state, &mut self.editor) else { return };
         let dead = |v: f32| if v.abs() < 0.15 { 0.0 } else { (v.abs() - 0.15) / 0.85 * v.signum() };
-        let cam = &mut state.camera;
+        let cam = &state.camera;
         let speed = if fast { replay_edit::FLY.1 } else { replay_edit::FLY.0 };
         let way = cam.forward() * -dead(stick[1]) + cam.right() * dead(stick[0]) + Vec3::Y * dead(rise);
-        cam.position += way.clamp_length_max(1.0) * speed * dt;
-        cam.look(dead(right[0]) * replay_edit::FLY.2 * dt, dead(right[1]) * replay_edit::FLY.2 * dt);
-        self.aim_free_camera();
+        // The free camera eases into what the sticks ask (in `fly`).
+        let _ = dt;
+        e.pad = (way.clamp_length_max(1.0) * speed, [dead(right[0]) * replay_edit::FLY.2, dead(right[1]) * replay_edit::FLY.2]);
     }
 
     /// A pad in photo mode: the left stick flies (RB faster), the right
@@ -6996,6 +7022,21 @@ impl App {
             (200.0, 900.0, 1.5)
         };
         let speed = if key(KeyCode::ShiftLeft) || key(KeyCode::ShiftRight) { fast } else { slow };
+        // The replay editor's free camera eases into and out of moving
+        // and turning, takes the sticks' asks too, and zooms (Z, X) and
+        // tilts (N, M) while the keys are held.
+        if let (Some(e), Some(_), false) = (&mut self.editor, &self.replay, self.photo) {
+            let held = |a: KeyCode, b: KeyCode| key(a) as i32 as f32 - key(b) as i32 as f32;
+            let (pad_way, pad_turn) = std::mem::take(&mut e.pad);
+            let want = dir.normalize_or_zero() * speed + pad_way;
+            let turn = [held(KeyCode::ArrowRight, KeyCode::ArrowLeft) * turn + pad_turn[0], held(KeyCode::ArrowDown, KeyCode::ArrowUp) * turn + pad_turn[1]];
+            let (way, [yaw, pitch]) = e.smooth(want, turn, dt);
+            cam.position += way * dt;
+            cam.look(yaw * dt, pitch * dt);
+            cam.fov = replay_edit::zoomed(cam.fov, held(KeyCode::KeyZ, KeyCode::KeyX) * 3.0 * dt);
+            cam.roll = replay_edit::tilted(cam.roll, held(KeyCode::KeyM, KeyCode::KeyN) * 6.0 * dt);
+            return;
+        }
         cam.position += dir.normalize_or_zero() * speed * dt;
         let turn = turn * dt;
         if key(KeyCode::ArrowLeft) {
@@ -7882,6 +7923,9 @@ impl App {
             // tape however long each takes to draw.
             let fixed = cfg!(not(target_arch = "wasm32")) && self.editor.as_ref().is_some_and(|e| e.recording);
             let dt = if fixed { 1.0 / replay_edit::CLIP_FPS as f32 } else { dt };
+            if let Some(e) = &mut self.editor {
+                e.ease_speed(rp.time, dt);
+            }
             rp.advance(dt * self.editor.as_ref().map_or(1.0, |e| e.speed()));
             if let Some(t) = self.editor.as_ref().and_then(|e| e.wrap(rp.time, rp.rate)) {
                 rp.time = t;
@@ -7910,6 +7954,29 @@ impl App {
                 state.camera = c;
                 return;
             }
+            // A film camera, or the TV director cutting between them.
+            let film = self.editor.as_ref().and_then(|e| match e.view {
+                replay_edit::View::Film => Some(Some(e.film_cam())),
+                replay_edit::View::Tv => Some(None),
+                _ => None,
+            });
+            if let (Some(kind), Some(e)) = (film, &mut self.editor) {
+                let rider = r.watching();
+                if !e.cams.as_ref().is_some_and(|c| c.fits(kind, rider)) {
+                    e.cams = Some(replay_cams::Cams::new(rp, rider, &track.terrain, kind));
+                }
+                let drawn = |b: &race::Bike| b.place().w_axis.truncate();
+                let riders: Vec<Vec3> = r.racers.iter().enumerate().filter(|&(i, _)| i != rider && !r.away(i)).map(|(_, x)| drawn(&x.bike)).collect();
+                let b = &r.racers[rider].bike;
+                let view = trailer::View { at: drawn(b), velocity: b.velocity(), forward: b.forward(), riders: &riders };
+                let (height, solid) = trailer_run::looks(track);
+                let scene = trailer::Scene { height: &height, solid: &solid };
+                let cams = e.cams.as_mut().expect("set above");
+                let (eye, target, fov) = cams.camera(rp.time, &view, (eye, target), r.fov(), &scene);
+                state.camera = Camera::looking_at(renderer::from_game(eye), renderer::from_game(target));
+                state.camera.fov = fov;
+                return;
+            }
             if self.follow {
                 state.camera =
                     Camera::looking_at(renderer::from_game(eye), renderer::from_game(target));
@@ -7918,7 +7985,7 @@ impl App {
                 return;
             }
             self.fly(dt);
-            self.aim_free_camera();
+            self.aim_free_camera(dt);
             return;
         }
         // The podium runs its 7 s and then leaves for the results.
@@ -8518,6 +8585,18 @@ impl ApplicationHandler for App {
                     rp.mouse_move(ui, x, y);
                 }
             }
+            // The replay editor's free camera zooms with the wheel.
+            WindowEvent::MouseWheel { delta, .. }
+                if !self.in_menus() && self.replay.is_some() && self.editor.as_ref().is_some_and(|e| e.view == replay_edit::View::Free && !e.recording) =>
+            {
+                let turn = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(_, y) => y,
+                    winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
+                };
+                if let Some(state) = &mut self.state {
+                    state.camera.fov = replay_edit::zoomed(state.camera.fov, turn);
+                }
+            }
             WindowEvent::MouseWheel { delta, .. } if self.in_menus() => {
                 let lines = menu_wheel_lines(delta);
                 if let Some(f) = &mut self.front {
@@ -8835,7 +8914,13 @@ impl ApplicationHandler for App {
                         let track = self.track.as_ref().map_or("", |t| t.name.as_str());
                         if let Some(dir) = dir {
                             match replay::save(&rp.path, &dir, track) {
-                                Ok(p) => eprintln!("saved the replay as {}", p.display()),
+                                Ok(p) => {
+                                    eprintln!("saved the replay as {}", p.display());
+                                    // The editor's keys and marks go with it.
+                                    if let Some(e) = &mut self.editor {
+                                        e.kept_with(&p);
+                                    }
+                                }
                                 Err(e) => eprintln!("saving the replay: {e}"),
                             }
                         }

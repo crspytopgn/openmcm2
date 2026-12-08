@@ -580,8 +580,9 @@ pub struct More {
     /// Big Head: every rider's head grown, an old-school cheat; only the
     /// look, so laps still go on the leaderboards (`--big-head`).
     pub big_head: bool,
-    /// The replay editor: in a replay, a free camera, slow motion, In and
-    /// Out marks, camera keys and clips saved as movies
+    /// The replay editor: in a replay, a free camera, film cameras and a
+    /// TV director, slow motion, In and Out marks, camera keys (with
+    /// their own speed, zoom and tilt) and clips saved as movies
     /// (`--replay-editor`).
     pub replay_editor: bool,
     /// Cut content: what the original's files hold but the game never

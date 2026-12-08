@@ -406,7 +406,7 @@ pub(crate) fn stills(game: &Path, list: &Path, dir: &Path, size: (u32, u32), per
 
 /// The ground's height and whether a track object is in the way, for the
 /// film cameras.
-fn looks(track: &Track) -> (impl Fn(f32, f32) -> f32 + '_, impl Fn(Vec3, Vec3) -> bool + '_) {
+pub(crate) fn looks(track: &Track) -> (impl Fn(f32, f32) -> f32 + '_, impl Fn(Vec3, Vec3) -> bool + '_) {
     let terrain = &track.terrain;
     let world = &track.world;
     (move |x, z| ride::ground(terrain, x, z), move |a, b| world.crossing_among(a, b, |_| true, false).is_some())

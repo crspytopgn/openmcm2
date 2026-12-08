@@ -66,3 +66,6 @@ seconds of a real online race or free roam.
 `mm2-viewer GAME --trailer-stills DIR [--trailer FILE] [--size 640x360]
 [--per-shot 3]` works every shot out with no window and saves a few
 pictures of each to DIR, to check the cameras quickly.
+
+For your own clips from a replay, the [replay editor](replay-editor.md)
+has the same film cameras, a TV director, camera keys and slow motion.
