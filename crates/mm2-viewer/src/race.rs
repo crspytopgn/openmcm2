@@ -2456,6 +2456,13 @@ impl Race {
             && !self.racers[self.player].bike.crashed()
     }
 
+    /// The player looks out of the real helmet cam (the enhanced
+    /// drawing's `helmet`): only the rider's forearms and gloves are
+    /// drawn, and the goggles frame the view.
+    pub fn real_helmet(&self) -> bool {
+        self.first_person() && self.chase.helmet && self.chase.real()
+    }
+
     /// How far the view tilts about the way it looks, rad, as the
     /// drawing's camera takes it.
     pub fn camera_roll(&self) -> f32 {

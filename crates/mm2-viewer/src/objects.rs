@@ -219,6 +219,9 @@ pub struct AnimatedModel {
     /// Left out of the camera's picture but still casting its shadow (the
     /// player's own rider, seen from the Helmet Cam).
     unseen: bool,
+    /// The frames still drawn while it is unseen: the rider's forearms and
+    /// gloves, seen on the bars from the rider's own eyes.
+    kept: Vec<usize>,
     /// How dirty it is, 0 to 1, for the enhanced drawing; or with the
     /// dirt that builds up (crate::grime), its coat packed in two numbers,
     /// the second negative (0 without).
@@ -392,7 +395,7 @@ impl AnimatedModel {
             // The rush of air rides along in the mark's fraction, under a
             // quarter, so the shader's tests of the mark (> 0.5, > 1.5)
             // read as before.
-            node.x_axis.w = if self.unseen {
+            node.x_axis.w = if self.unseen && !self.kept.contains(&i) {
                 2.0
             } else if self.ghost {
                 1.0
@@ -981,6 +984,7 @@ impl ObjectMesh {
                 first_node,
                 ghost: false,
                 unseen: false,
+                kept: Vec::new(),
                 mud: 0.0,
                 coat: 0.0,
                 air: 0.0,
@@ -1028,6 +1032,7 @@ impl ObjectMesh {
                 first_node,
                 ghost: false,
                 unseen: false,
+                kept: Vec::new(),
                 mud: 0.0,
                 coat: 0.0,
                 air: 0.0,
@@ -2360,8 +2365,15 @@ impl ObjectRenderer {
     /// Leaves animated model `index` out of the camera's picture (its
     /// shadow stays), or draws it again.
     pub fn set_unseen(&mut self, index: usize, unseen: bool) {
+        self.set_unseen_but(index, unseen, &[]);
+    }
+
+    /// The same, though its frames called `kept` are still drawn.
+    pub fn set_unseen_but(&mut self, index: usize, unseen: bool, kept: &[&str]) {
         if let Some(a) = self.animated.get_mut(index) {
             a.unseen = unseen;
+            let kept = if unseen { kept.iter().filter_map(|n| a.frame_named(n)).collect() } else { Vec::new() };
+            a.kept = kept;
         }
     }
 

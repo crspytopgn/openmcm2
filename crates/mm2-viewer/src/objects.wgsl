@@ -449,6 +449,12 @@ fn vs_enhanced(
     if (enh.modern.z > 0.0 && out.moving > 0.5 && sway.x == 0.0 && sway.y > 0.0) {
         cloth_flutter(&out, position, node_matrix(node & 0x3fffffffu), sway.y);
     }
+    // Left out of the camera's picture (the player's own rider from the
+    // Rider Cam or Helmet Cam) stays out, whatever moved it above: the
+    // flutter's new place would otherwise draw the jersey right at the eye.
+    if (node_matrix(node & 0x3fffffffu)[0][3] > 1.5) {
+        out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
+    }
     return out;
 }
 

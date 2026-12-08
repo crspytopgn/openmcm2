@@ -197,6 +197,9 @@ pub struct TerrainRenderer {
     /// enhanced drawing then blurs what is out of focus and what the
     /// camera swings past.
     pub cinematic: Option<f32>,
+    /// How strongly the goggles' edge frames the view, 0 to 1: the
+    /// enhanced drawing's `helmet`, from the Helmet Cam.
+    pub goggles: f32,
     /// The last frame's view and projection, for that motion blur.
     last_view_proj: Option<Mat4>,
     /// Temporal anti-aliasing: frames drawn, for each one's shift, and
@@ -738,6 +741,7 @@ impl TerrainRenderer {
             env_painted: None,
             env_baked: None,
             cinematic: None,
+            goggles: 0.0,
             last_view_proj: None,
             taa_frame: 0,
             taa_last: None,
@@ -957,6 +961,13 @@ impl TerrainRenderer {
     pub fn set_object_unseen(&mut self, index: usize, unseen: bool) {
         if let Some(objects) = &mut self.objects {
             objects.set_unseen(index, unseen);
+        }
+    }
+
+    /// The same, though its frames called `kept` are still drawn.
+    pub fn set_object_unseen_but(&mut self, index: usize, unseen: bool, kept: &[&str]) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_unseen_but(index, unseen, kept);
         }
     }
 
@@ -2024,7 +2035,8 @@ impl TerrainRenderer {
                     way[n] = [ex, ey, w, ew];
                     n += 1;
                 }
-                (out, [n as f32, time, 0.0, 0.0], way)
+                let goggles = if showing.is_some_and(|s| s.helmet) { self.goggles.clamp(0.0, 1.0) } else { 0.0 };
+                (out, [n as f32, time, goggles, 0.0], way)
             };
             // The contact shadows by day, as the sun's own show; the
             // reflections as wet as the ground is.

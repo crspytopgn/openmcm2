@@ -2141,6 +2141,12 @@ fn feel_riders(race: &mut Race, renderer: &TerrainRenderer) {
 const HEADLIGHT_AHEAD: f32 = 2.6;
 const HEADLIGHT_UP: f32 = 3.2;
 
+/// The rider's frames the real helmet cam still draws: the forearms and
+/// gloves on the bars.
+const HANDS: [&str; 4] = ["LwrArmL", "LwrArmR", "HandL", "HandR"];
+/// How far from the eye the gloves must be to be drawn, ft.
+const HANDS_CLEAR: f32 = 1.8;
+
 fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, view: Option<cues::Eye>) {
     // The player's shadow: the bike and rider, seen from the sun.
     {
@@ -2167,14 +2173,27 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
     renderer.set_headlights(&lamps);
     let velocities: Vec<Vec3> = race.racers.iter().map(|r| r.bike.velocity()).collect();
     renderer.set_bike_velocities(&velocities);
+    let real_helmet = race.real_helmet();
+    renderer.goggles = if real_helmet { 1.0 } else { 0.0 };
+    // The gloves only while well clear of the eye (on the bars, not
+    // swung up near the face by a motion).
+    let gloves_clear = real_helmet
+        && ["HandL", "HandR"].iter().all(|h| {
+            renderer
+                .object_frame(race.racers[race.player].object + 1, h, race.time)
+                .is_none_or(|p| renderer::from_game(p).distance(eye) > HANDS_CLEAR)
+        });
     for (i, r) in race.racers.iter().enumerate() {
         // A ghost race's ghost is see-through.
         let ghost = race.ghost == Some(i);
         renderer.set_object_ghost(r.object, ghost);
         renderer.set_object_ghost(r.object + 1, ghost);
         // Seen from the player's own eyes, the player's rider is left out
-        // of the picture (his shadow stays), so no arm or helmet fills it.
-        renderer.set_object_unseen(r.object + 1, i == race.player && race.first_person());
+        // of the picture (his shadow stays), so no arm or helmet fills it;
+        // from the real helmet cam all but the forearms and gloves on the
+        // bars, which are well clear of the eye.
+        let kept: &[&str] = if gloves_clear { &HANDS } else { &[] };
+        renderer.set_object_unseen_but(r.object + 1, i == race.player && race.first_person(), kept);
         renderer.show_mud(i, [r.object, r.object + 1]);
         // The rider's clothes flutter with the bike's speed (only the
         // picture: the riding never sees it).
@@ -4855,9 +4874,14 @@ impl Film {
             }
             _ => chase,
         };
+        // The race's own camera (not one of the views above) tilts as on
+        // screen, and the Rider Cam and Helmet Cam find the rider's head.
+        let own_view = std::env::var_os("MM2_FILM_WATCH").is_none() && std::env::var_os("MM2_FILM_SIDE").is_none();
         let eye = renderer::from_game(chase.0);
         let shown = web_time::Instant::now();
         show(race, track, &mut self.renderer, eye, None);
+        let watched = race.racers[race.watching()].object + 1;
+        race.cam_head = self.renderer.object_frame(watched, "Head", race.time);
         feel_wrecks(race, &self.renderer);
         feel_riders(race, &self.renderer);
         let shown = shown.elapsed().as_secs_f64();
@@ -4895,6 +4919,9 @@ impl Film {
         let view = target.create_view(&Default::default());
         let mut camera = Camera::looking_at(eye, renderer::from_game(chase.1));
         camera.fov = race.fov();
+        if own_view {
+            camera.roll = race.camera_roll();
+        }
         let draw = self.renderer.render(&self.device, &self.queue, &view, (w, h), &camera, race.time);
         let encoder = self.device.create_command_encoder(&Default::default());
         self.queue.submit([draw]);

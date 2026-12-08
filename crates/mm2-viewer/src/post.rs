@@ -827,7 +827,8 @@ impl Post {
             ],
             settle_before: (before.unwrap_or(Mat4::IDENTITY) * screen_fx.view.inverse()).to_cols_array_2d(),
             heat: screen_fx.heat,
-            heat_info: if showing.is_some_and(|e| e.heat) { screen_fx.heat_info } else { [0.0; 4] },
+            // z, the goggles' edge, goes with the Helmet Cam either way.
+            heat_info: if showing.is_some_and(|e| e.heat) { screen_fx.heat_info } else { [0.0, 0.0, screen_fx.heat_info[2], 0.0] },
             heat_way: screen_fx.heat_way,
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));

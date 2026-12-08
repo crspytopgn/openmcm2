@@ -61,7 +61,8 @@ struct Post {
     settle_before: mat4x4<f32>,
     // The exhausts' heat shimmer: each one's place on the screen (0 to 1),
     // its size (of the screen's height) and strength; x how many, y the
-    // clock (s).
+    // clock (s); z how strongly the goggles' edge frames the view (the
+    // Helmet Cam's, `goggles`).
     heat: array<vec4<f32>, 8>,
     heat_info: vec4<f32>,
     // Where each plume ends on the screen, and how far its pipe and its
@@ -784,6 +785,24 @@ fn dither_8bit(p: vec2<f32>) -> f32 {
     return (a + b - 1.0) / 255.0;
 }
 
+// The Helmet Cam's goggles: the view through the lens, its edge a soft
+// shade round the picture as the goggles' foam and frame are, out of
+// focus so near the eye. The lens is wide and rounded, cut a little
+// higher over the nose at the bottom middle and darkest in the corners;
+// the middle of the view is untouched.
+fn goggles(uv: vec2<f32>) -> f32 {
+    let size = vec2<f32>(textureDimensions(hdr_tex));
+    // Measured in the screen's height, so a wider screen sees more lens.
+    var q = (uv - 0.5) * 2.0;
+    q.x *= size.x / max(size.y, 1.0) / 1.7778;
+    // The nose: the lens's lower edge rises near the middle.
+    let nose = 0.16 * exp(-(q.x * q.x) / 0.05) * step(0.0, q.y);
+    let a = abs(q) / vec2<f32>(1.14, 1.06 - nose);
+    let r = pow(pow(a.x, 4.0) + pow(a.y, 4.0), 0.25);
+    let shade = smoothstep(0.80, 1.12, r);
+    return 1.0 - shade * 0.62 * post.heat_info.z;
+}
+
 @fragment
 fn fs_composite(in: Out) -> @location(0) vec4<f32> {
     var p = vec2<i32>(in.position.xy);
@@ -876,6 +895,9 @@ fn fs_composite(in: Out) -> @location(0) vec4<f32> {
         c = grade_warm(c);
     } else if (post.flags.w > 0.5) {
         c = grade(c, in.uv);
+    }
+    if (post.heat_info.z > 0.0) {
+        c *= goggles(in.uv);
     }
     var shown = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     // For FSR (fsr.wgsl) after: in gamma 2, as it wants it.
