@@ -1,3 +1,20 @@
+# OpenMCM2 0.9.8
+
+**Riders' jerseys flap in the wind, and more realistic heat haze from the exhausts.**
+
+* **Jerseys flap in the wind.** The rider's jersey and pants now move
+  in the wind as you ride, more the faster you go. The side facing the
+  wind is pressed flat, while the back, the sleeves and under the arms
+  billow and flap. Sliding, jumping or crashing, the wind comes from
+  the way you're really moving. Helmet, gloves and boots stay put. A new
+  Enhanced switch, "Jerseys flap in the wind", on with Enhanced.
+* **Better heat haze over exhausts.** The hot air now rises over a bike
+  standing still and streams back behind a moving one, churning as it
+  goes. It only bends what's behind it, so the bike itself stays sharp.
+
+Both are looks only, cost next to nothing, and the riding is exactly
+the same. The Original look hasn't changed.
+
 # OpenMCM2 0.9.7
 
 **A big polish pass: fixes and tidy-ups across the game, the launcher, the browser page and the website.**
