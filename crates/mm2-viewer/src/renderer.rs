@@ -980,9 +980,9 @@ impl TerrainRenderer {
     /// Whether bike `index` (or its rider) draws the rider's own arms
     /// (the Real helmet cam's, crate::objects), and where the eyes are,
     /// game coordinates.
-    pub fn set_object_own_arms(&mut self, index: usize, on: bool, eye: Option<Vec3>) {
+    pub fn set_object_own_arms(&mut self, index: usize, on: bool, eye: Option<Vec3>, sink: f32) {
         if let Some(objects) = &mut self.objects {
-            objects.set_own_arms(index, on, eye);
+            objects.set_own_arms(index, on, eye, sink);
         }
     }
 

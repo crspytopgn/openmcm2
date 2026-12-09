@@ -2463,6 +2463,12 @@ impl Race {
         self.first_person() && self.chase.helmet && self.chase.real()
     }
 
+    /// How far the real helmet cam's neck gives on a landing or a bump,
+    /// ft (below 0 down): its own arms bend with it.
+    pub fn helmet_sink(&self) -> f32 {
+        self.chase.sink()
+    }
+
     /// How far the view tilts about the way it looks, rad, as the
     /// drawing's camera takes it.
     pub fn camera_roll(&self) -> f32 {

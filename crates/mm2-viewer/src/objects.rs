@@ -90,6 +90,9 @@ const OWN_ARM_FOLDED: f32 = 0.8;
 /// Each shoulder moved out and back from the rider's, ft: seen from the
 /// eyes just above, the arms would point at them, end on.
 const OWN_SHOULDER_SHIFT: Vec2 = Vec2::new(0.35, 0.3);
+/// How much more than the neck the shoulders drop toward the bars on a
+/// landing or a bump.
+const OWN_SINK: f32 = 5.0;
 /// How near the eyes an elbow comes before it drops, ft.
 const OWN_ELBOW_CLEAR: f32 = 1.1;
 /// Which way the elbows point, out and up (a rider's elbows-up stance).
@@ -267,6 +270,9 @@ pub struct AnimatedModel {
     /// Where the camera's eyes are then, as drawn (renderer coordinates, the
     /// Real helmet cam's, which may sit a little off the rider's head).
     own_eye: Option<Vec3>,
+    /// How far the camera's neck has given then, ft (below 0 down): the
+    /// shoulders sink with it, more, and the elbows bend.
+    own_sink: f32,
     /// A rider's own arms' bones, if it has them.
     own_rig: Option<OwnRig>,
     /// How dirty it is, 0 to 1, for the enhanced drawing; or with the
@@ -531,6 +537,10 @@ impl AnimatedModel {
                 let along = v.dot(ahead);
                 shoulder -= ahead * (along + (along * along + near * near - v.length_squared()).max(0.0).sqrt());
             }
+            // A landing or a bump: the body drops toward the bars and
+            // the elbows bend out, soaking it up.
+            let give = (-self.own_sink).max(0.0) * OWN_SINK;
+            shoulder += ((grip - shoulder).normalize_or(Vec3::ZERO) + Vec3::NEG_Y) * 0.5 * give;
             let to = grip - shoulder;
             let d = to.length().max((upper - fore).abs() + 0.01);
             let along = to / to.length().max(1e-4);
@@ -1158,6 +1168,7 @@ impl ObjectMesh {
                 kept: Vec::new(),
                 own_arms: false,
                 own_eye: None,
+                own_sink: 0.0,
                 own_rig: mesh.own_rig.take(),
                 mud: 0.0,
                 coat: 0.0,
@@ -1211,6 +1222,7 @@ impl ObjectMesh {
                 kept: Vec::new(),
                 own_arms: false,
                 own_eye: None,
+                own_sink: 0.0,
                 own_rig: mesh.own_rig.take(),
                 mud: 0.0,
                 coat: 0.0,
@@ -2701,10 +2713,11 @@ impl ObjectRenderer {
     /// The same, though its frames called `kept` are still drawn.
     /// Whether bike `index` draws its rider's own arms (the Real helmet
     /// cam's: gloves on its grips, ObjectMesh::own_arms).
-    pub fn set_own_arms(&mut self, index: usize, on: bool, eye: Option<Vec3>) {
+    pub fn set_own_arms(&mut self, index: usize, on: bool, eye: Option<Vec3>, sink: f32) {
         if let Some(a) = self.animated.get_mut(index) {
             a.own_arms = on;
             a.own_eye = eye;
+            a.own_sink = sink;
         }
     }
 

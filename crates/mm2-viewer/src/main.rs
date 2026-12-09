@@ -2189,8 +2189,8 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
         renderer.set_object_settle(r.object + 1, if i == race.player && real_helmet { POSE_SETTLE } else { 0.0 });
         renderer.set_object_unseen_but(r.object + 1, i == race.player && race.first_person(), &[]);
         let own = i == race.player && arms;
-        renderer.set_object_own_arms(r.object, own, None);
-        renderer.set_object_own_arms(r.object + 1, own, own.then(|| renderer::from_game(eye)));
+        renderer.set_object_own_arms(r.object, own, None, 0.0);
+        renderer.set_object_own_arms(r.object + 1, own, own.then(|| renderer::from_game(eye)), race.helmet_sink());
         renderer.show_mud(i, [r.object, r.object + 1]);
         // The rider's clothes flutter with the bike's speed (only the
         // picture: the riding never sees it).

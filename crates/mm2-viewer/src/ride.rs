@@ -156,6 +156,9 @@ pub struct Chase {
     lean: f32,
     dip: (f32, f32),
     helmet_air: (bool, f32),
+    /// The real helmet cam's bike's climb, ft/s, a step before (its
+    /// bumps' jolts).
+    was_climb: f32,
     /// The enhanced drawing's real helmet cam (`helmet`), or None to ask
     /// the drawing.
     pub real_helmet: Option<bool>,
@@ -381,6 +384,7 @@ impl Chase {
             lean: 0.0,
             dip: (0.0, 0.0),
             helmet_air: (false, 0.0),
+            was_climb: 0.0,
             real_helmet: None,
             was_forward: Vec3::ZERO,
             gaze: Vec3::ZERO,
@@ -1153,6 +1157,11 @@ impl Chase {
     const DIP_MOST: f32 = 0.15;
     const DIP_SPRING: f32 = 14.0;
     const DIP_DAMP: f32 = 0.55;
+    /// The least jolt on the ground, ft/s/s up (about two g), that the
+    /// real helmet cam's neck gives to; above it, as a landing does.
+    const BUMP_LEAST: f32 = 64.0;
+    /// The dip, ft, for each ft/s of a bump's jolt above that.
+    const DIP_PER_JOLT: f32 = 0.02;
     /// The real helmet cam's eyes from the rider's `Head` frame (the neck),
     /// ft: up and ahead to the goggles; and the least they may be above
     /// the bike's middle, so never inside the bike or at the bars.
@@ -1319,9 +1328,15 @@ impl Chase {
             if was_air {
                 let hit = (falling * Self::DIP_PER_FALL).min(Self::DIP_MOST);
                 self.dip.1 -= hit * Self::DIP_SPRING;
+            } else {
+                // A bump: the bike thrown up under the rider, whose
+                // neck and arms give with it.
+                let jolt = if dt > 0.0 { ((bike.velocity.y - self.was_climb) / dt - Self::BUMP_LEAST).max(0.0) * dt } else { 0.0 };
+                self.dip.1 -= (jolt * Self::DIP_PER_JOLT).min(Self::DIP_MOST) * Self::DIP_SPRING;
             }
             self.helmet_air = (false, 0.0);
         }
+        self.was_climb = bike.velocity.y;
         let (mut d, mut v) = self.dip;
         let w = Self::DIP_SPRING;
         v += (-w * w * d - 2.0 * Self::DIP_DAMP * w * v) * dt;
@@ -1383,6 +1398,12 @@ impl Chase {
         self.eye = eye;
         self.target = eye + dir * 30.0;
         (self.eye, self.target)
+    }
+
+    /// How far the real helmet cam's neck has given, ft (below 0 down):
+    /// the landing's and the bumps' dip.
+    pub fn sink(&self) -> f32 {
+        self.dip.0
     }
 
     /// The head's lean eases toward `want`; `roll` is zeroed each frame
