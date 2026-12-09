@@ -402,6 +402,9 @@ MM2_DATA="/path/to/Motocross Madness 2" cargo test
 * The logo, the launcher's titles and the site's headings use
   [Archivo](https://github.com/Omnibus-Type/Archivo) Expanded Black Italic,
   also under the SIL Open Font License 1.1.
+* The site's text uses [Inter](https://github.com/rsms/inter), served from the
+  site itself, under the SIL Open Font License 1.1
+  ([site/fonts/INTER-LICENSE.txt](site/fonts/INTER-LICENSE.txt)).
 
 ## Legal
 

@@ -3,17 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenMCM2</title>
-<meta name="description" content="OpenMCM2 is a free, open-source engine for Motocross Madness 2. Play with your own copy or the free demo on Mac, Windows, Linux or in your browser.">
-<meta property="og:title" content="OpenMCM2: Motocross Madness 2, back on track">
-<meta property="og:description" content="A free, open-source engine for the 2000 classic. Play on Mac, Windows, Linux, or in your browser.">
-<meta property="og:image" content="https://crspytopgn.github.io/openmcm2/img/hero-dusk.jpg">
+<title>OpenMCM2: play Motocross Madness 2 on PC, Mac, Linux or browser</title>
+<meta name="description" content="Play Motocross Madness 2 again on Windows, Mac, Linux, Steam Deck or in your browser. Free and open source. Use your own copy, the free demo or our free graphics.">
+<link rel="canonical" href="https://crspytopgn.github.io/openmcm2/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenMCM2">
+<meta property="og:url" content="https://crspytopgn.github.io/openmcm2/">
+<meta property="og:title" content="OpenMCM2: play Motocross Madness 2 on PC, Mac, Linux or browser">
+<meta property="og:description" content="Play Motocross Madness 2 again on Windows, Mac, Linux, Steam Deck or in your browser. Free and open source. Use your own copy, the free demo or our free graphics.">
+<meta property="og:image" content="https://crspytopgn.github.io/openmcm2/img/social-preview.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="OpenMCM2 logo over a motocross track">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="OpenMCM2: play Motocross Madness 2 on PC, Mac, Linux or browser">
+<meta name="twitter:description" content="Play Motocross Madness 2 again on Windows, Mac, Linux, Steam Deck or in your browser. Free and open source. Use your own copy, the free demo or our free graphics.">
+<meta name="twitter:image" content="https://crspytopgn.github.io/openmcm2/img/social-preview.jpg">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://crspytopgn.github.io/openmcm2/#site","name":"OpenMCM2","url":"https://crspytopgn.github.io/openmcm2/","inLanguage":"en"},{"@type":["VideoGame","SoftwareApplication"],"@id":"https://crspytopgn.github.io/openmcm2/#game","name":"OpenMCM2","alternateName":["Open MCM2","OpenMCM2 for Motocross Madness 2"],"description":"A free, open-source engine for Motocross Madness 2. Play your own copy, the free demo or free graphics on Windows, macOS, Linux, Steam Deck or in your browser.","url":"https://crspytopgn.github.io/openmcm2/","image":"https://crspytopgn.github.io/openmcm2/img/social-preview.jpg","screenshot":["https://crspytopgn.github.io/openmcm2/img/hero-dusk.jpg","https://crspytopgn.github.io/openmcm2/img/sx-air.jpg","https://crspytopgn.github.io/openmcm2/img/nat-palms.jpg","https://crspytopgn.github.io/openmcm2/img/baja-desert.jpg","https://crspytopgn.github.io/openmcm2/img/enduro-snow.jpg","https://crspytopgn.github.io/openmcm2/img/free-sx-night.jpg"],"applicationCategory":"GameApplication","genre":["Racing","Motocross","Sports"],"gamePlatform":["Windows","macOS","Linux","Steam Deck","Web browser"],"operatingSystem":"Windows 10, Windows 11, macOS, Linux, web browser","playMode":["SinglePlayer","MultiPlayer"],"inLanguage":"en","softwareVersion":"0.9.9","isAccessibleForFree":true,"license":"https://github.com/crspytopgn/openmcm2/blob/main/LICENSE-MIT","downloadUrl":"https://github.com/crspytopgn/openmcm2/releases/latest","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"sameAs":["https://github.com/crspytopgn/openmcm2","https://uktopgun.itch.io/openmcm2"],"isBasedOn":{"@type":"VideoGame","name":"Motocross Madness 2","datePublished":"2000","author":{"@type":"Organization","name":"Rainbow Studios"},"publisher":{"@type":"Organization","name":"Microsoft"}},"trailer":{"@type":"VideoObject","name":"OpenMCM2 showcase","description":"Motocross Madness 2 running in OpenMCM2.","embedUrl":"https://www.youtube-nocookie.com/embed/rP0TEnWLzNo","contentUrl":"https://www.youtube.com/watch?v=rP0TEnWLzNo","thumbnailUrl":"https://i.ytimg.com/vi/rP0TEnWLzNo/hqdefault.jpg","uploadDate":"2026-10-27"}}]}</script>
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="img/hero-dusk.jpg" as="image" fetchpriority="high">
 <meta name="theme-color" content="#121110">
 <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="home modern">
@@ -30,9 +41,9 @@
 <section class="m-hero" style="--hero:url(img/hero-dusk.jpg)">
   <div class="m-hero-in">
     <a class="m-status" id="live-strip" href="live/" hidden><span class="dot"></span><span id="s-riding-wrap"><b id="s-riding">0</b> riding now · </span><b id="s-players">0</b> players · <b id="s-races">0</b> races</a>
-    <h1>Back on<br>track.</h1>
+    <h1><span class="m-h1-game">Motocross Madness&nbsp;2</span>Back on<br>track.</h1>
     <div class="m-hero-foot">
-      <p>Motocross Madness&nbsp;2, free and open source. Play your own copy or the free demo on Mac, Windows, Linux or in your browser.</p>
+      <p>Free and open source. Play your own copy or the free demo on Mac, Windows, Linux or in your browser.</p>
       <div class="cta">
         <a class="btn primary big" href="play/">Play in your browser</a>
         <a class="btn big dl" href="https://github.com/crspytopgn/openmcm2/releases/latest"><span class="os" aria-hidden="true"><i class="os-apple"></i><i class="os-windows"></i><i class="os-linux"></i></span> Download</a>
@@ -89,11 +100,11 @@
 <section>
   <div class="m-head"><p class="m-kicker">What's in it</p><h2>More than a port</h2><a class="m-more" href="features/">All features &rarr;</a></div>
   <div class="m-bento">
-    <a class="m-cell big" href="img/course-builder.mp4" style="--bg:url(img/course-builder-poster.jpg)"><div><h3>Course Builder</h3><p>Draw a line, add jumps, ride it. Saves for the original MM2 too.</p></div></a>
-    <a class="m-cell" href="tools/" style="--bg:url(img/tools-garage.jpg)"><div><h3>The Tools</h3><p>Bikes, riders and tracks in 3D. Paint skins.</p></div></a>
-    <a class="m-cell" href="live/" style="--bg:url(img/nat-butte.jpg)"><div><h3>Online boards</h3><p>Checked laps, ghosts and race codes.</p></div></a>
-    <a class="m-cell" href="features/" style="--bg:url(img/drive-heli.jpg)"><div><h3>Drive the scenery</h3><p>Press V by a car, train, plane or chopper.</p></div></a>
-    <a class="m-cell" href="features/" style="--bg:url(img/free-sx-night.jpg)"><div><h3>Free Pack</h3><p>Our own bikes, riders and tracks.</p></div></a>
+    <a class="m-cell big" href="img/course-builder.mp4" style="--bg:url(img/t/course-builder-poster.jpg)"><div><h3>Course Builder</h3><p>Draw a line, add jumps, ride it. Saves for the original MM2 too.</p></div></a>
+    <a class="m-cell" href="tools/" style="--bg:url(img/t/tools-garage.jpg)"><div><h3>The Tools</h3><p>Bikes, riders and tracks in 3D. Paint skins.</p></div></a>
+    <a class="m-cell" href="live/" style="--bg:url(img/t/nat-butte.jpg)"><div><h3>Online boards</h3><p>Checked laps, ghosts and race codes.</p></div></a>
+    <a class="m-cell" href="features/" style="--bg:url(img/t/drive-heli.jpg)"><div><h3>Drive the scenery</h3><p>Press V by a car, train, plane or chopper.</p></div></a>
+    <a class="m-cell" href="features/" style="--bg:url(img/t/free-sx-night.jpg)"><div><h3>Free Pack</h3><p>Our own bikes, riders and tracks.</p></div></a>
   </div>
 </section>
 
@@ -116,14 +127,14 @@
 <section class="gallery">
   <div class="m-head"><p class="m-kicker">Gallery</p><h2>Every kind of race</h2><a class="m-more" href="gallery/">All 32 pictures &rarr;</a></div>
   <div class="thumbs m-rail">
-    <a href="img/sx-air.jpg"><img src="img/sx-air.jpg" alt="Big air in supercross" loading="lazy"><span>Big air in supercross</span></a>
-    <a href="img/nat-palms.jpg"><img src="img/nat-palms.jpg" alt="Nationals among the palms" loading="lazy"><span>Nationals among the palms</span></a>
-    <a href="img/baja-desert.jpg"><img src="img/baja-desert.jpg" alt="Baja in the desert" loading="lazy"><span>Baja in the desert</span></a>
-    <a href="img/enduro-snow.jpg"><img src="img/enduro-snow.jpg" alt="Enduro in the snow" loading="lazy"><span>Enduro in the snow</span></a>
-    <a href="img/quarry.jpg"><img src="img/quarry.jpg" alt="Stunt Quarry" loading="lazy"><span>Stunt Quarry</span></a>
-    <a href="img/sx-crash.jpg"><img src="img/sx-crash.jpg" alt="And the crashes" loading="lazy"><span>And the crashes</span></a>
-    <a href="img/enduro-airfield.jpg"><img src="img/enduro-airfield.jpg" alt="Enduro gates" loading="lazy"><span>Enduro gates</span></a>
-    <a href="img/sx-whoops.jpg"><img src="img/sx-whoops.jpg" alt="Supercross whoops" loading="lazy"><span>Supercross whoops</span></a>
+    <a href="img/sx-air.jpg"><img width="960" height="540" src="img/t/sx-air.jpg" alt="Big air in supercross" loading="lazy" decoding="async"><span>Big air in supercross</span></a>
+    <a href="img/nat-palms.jpg"><img width="960" height="540" src="img/t/nat-palms.jpg" alt="Nationals among the palms" loading="lazy" decoding="async"><span>Nationals among the palms</span></a>
+    <a href="img/baja-desert.jpg"><img width="960" height="540" src="img/t/baja-desert.jpg" alt="Baja in the desert" loading="lazy" decoding="async"><span>Baja in the desert</span></a>
+    <a href="img/enduro-snow.jpg"><img width="960" height="540" src="img/t/enduro-snow.jpg" alt="Enduro in the snow" loading="lazy" decoding="async"><span>Enduro in the snow</span></a>
+    <a href="img/quarry.jpg"><img width="960" height="540" src="img/t/quarry.jpg" alt="Stunt Quarry" loading="lazy" decoding="async"><span>Stunt Quarry</span></a>
+    <a href="img/sx-crash.jpg"><img width="960" height="540" src="img/t/sx-crash.jpg" alt="And the crashes" loading="lazy" decoding="async"><span>And the crashes</span></a>
+    <a href="img/enduro-airfield.jpg"><img width="960" height="540" src="img/t/enduro-airfield.jpg" alt="Enduro gates" loading="lazy" decoding="async"><span>Enduro gates</span></a>
+    <a href="img/sx-whoops.jpg"><img width="960" height="540" src="img/t/sx-whoops.jpg" alt="Supercross whoops" loading="lazy" decoding="async"><span>Supercross whoops</span></a>
   </div>
 </section>
 
