@@ -147,15 +147,13 @@ fn vs_main(
 }
 
 // A part's mark of 2 leaves it out of the camera's picture; 0.5 keeps it
-// alone in it (the Real helmet cam's own gloves), without its corners in
-// the triangles joining it to the rest (objects.rs JOIN), the rest then
-// 3. The Real helmet cam's own arms (objects.rs OWN) show only then.
+// alone in it, and draws a bike's rider's own arms (objects.rs OWN, the
+// Real helmet cam's), which show only then or on the rider then (2.5).
 fn left_out(node: u32, mark: f32) -> bool {
-    let kept = abs(mark - 0.5) < 0.1;
     if ((node & 0x10000000u) != 0u) {
-        return !(kept || abs(mark - 3.0) < 0.1);
+        return abs(mark - 0.5) > 0.1 && abs(mark - 2.5) > 0.1;
     }
-    return mark > 1.5 || ((node & 0x20000000u) != 0u && kept);
+    return mark > 1.5;
 }
 
 fn game_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, color: vec4<f32>, node: u32) -> VertexOut {

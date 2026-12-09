@@ -204,7 +204,6 @@ pub struct TerrainRenderer {
     pub goggles: f32,
     /// Race time until which the real helmet cam leaves the rider's arms
     /// out, after they last came near the eye.
-    pub arms_out_until: f32,
     /// The last frame's view and projection, for that motion blur.
     last_view_proj: Option<Mat4>,
     /// Temporal anti-aliasing: frames drawn, for each one's shift, and
@@ -747,7 +746,6 @@ impl TerrainRenderer {
             env_baked: None,
             cinematic: None,
             goggles: 0.0,
-            arms_out_until: 0.0,
             last_view_proj: None,
             taa_frame: 0,
             taa_last: None,
@@ -979,6 +977,15 @@ impl TerrainRenderer {
     }
 
     /// The same, though its frames called `kept` are still drawn.
+    /// Whether bike `index` (or its rider) draws the rider's own arms
+    /// (the Real helmet cam's, crate::objects), and where the eyes are,
+    /// game coordinates.
+    pub fn set_object_own_arms(&mut self, index: usize, on: bool, eye: Option<Vec3>) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_own_arms(index, on, eye);
+        }
+    }
+
     pub fn set_object_unseen_but(&mut self, index: usize, unseen: bool, kept: &[&str]) {
         if let Some(objects) = &mut self.objects {
             objects.set_unseen_but(index, unseen, kept);
