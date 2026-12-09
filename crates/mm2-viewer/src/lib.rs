@@ -123,6 +123,7 @@ mod job;
 mod gates;
 mod ground;
 mod hires;
+pub mod host;
 mod hud;
 mod input;
 #[cfg(feature = "gamepad")]
@@ -189,7 +190,7 @@ use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{CursorGrabMode, Window, WindowId};
+use winit::window::{Window, WindowId};
 
 pub type BoxError = Box<dyn std::error::Error>;
 
@@ -5703,7 +5704,8 @@ fn pad_device(_pads: &Option<()>) -> usize {
 }
 
 struct State {
-    window: Arc<Window>,
+    /// The window drawn in.
+    host: Box<dyn host::Host>,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -5728,8 +5730,8 @@ impl State {
     /// Makes the surface anew at the window's size; never while a frame
     /// is out.
     fn fit_surface(&mut self) {
-        let size = self.window.inner_size();
-        (self.config.width, self.config.height) = drawn_size(size.width, size.height);
+        let (w, h) = self.host.size();
+        (self.config.width, self.config.height) = drawn_size(w, h);
         self.surface.configure(&self.device, &self.config);
     }
 }
@@ -5852,7 +5854,7 @@ impl App {
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<State, BoxError> {
         let (window, instance, surface) = Self::open_window(event_loop)?;
         let gpu = pollster::block_on(gpu_from(&instance, Some(&surface)))?;
-        self.make_state(window, surface, gpu)
+        self.make_state(Box::new(host::WinitHost(window)), surface, gpu)
     }
 
     /// The window, and the GPU's way to draw in it.
@@ -5908,12 +5910,12 @@ impl App {
 
     fn make_state(
         &mut self,
-        window: Arc<Window>,
+        host: Box<dyn host::Host>,
         surface: wgpu::Surface<'static>,
         (adapter, device, queue): (wgpu::Adapter, wgpu::Device, wgpu::Queue),
     ) -> Result<State, BoxError> {
-        let size = window.inner_size();
-        let (w, h) = drawn_size(size.width, size.height);
+        let (w, h) = host.size();
+        let (w, h) = drawn_size(w, h);
         let mut config = surface
             .get_default_config(&adapter, w, h)
             .ok_or("this GPU cannot draw to the window")?;
@@ -5941,7 +5943,7 @@ impl App {
         surface.configure(&device, &config);
         let sprites = sprites::Sprites::new(&device, config.format.add_srgb_suffix());
         let mut state = State {
-            window,
+            host,
             surface,
             device,
             queue,
@@ -6515,7 +6517,7 @@ impl App {
         self.audio.set_reverb(None);
         if let Some(state) = &mut self.state {
             state.renderer = None;
-            state.window.set_title("Motocross Madness 2");
+            state.host.set_title("Motocross Madness 2");
         }
         self.title.clear();
         // A ride from the Course Builder goes back to it.
@@ -7656,7 +7658,7 @@ impl App {
                     pan[1] = stick[1];
                 }
                 b.mouse_move(nx, ny);
-                let _ = s.window.set_cursor_position(winit::dpi::PhysicalPosition::new(nx, ny));
+                s.host.set_cursor_position(nx, ny);
             }
             b.pad_view(right, zoom, pan, dt);
             if a != was_a {
@@ -7793,9 +7795,8 @@ impl App {
                 let (w, h) = (s.config.width as f32, s.config.height as f32);
                 let scale = (w / sprites::SCREEN.0).min(h / sprites::SCREEN.1);
                 let (ox, oy) = ((w - sprites::SCREEN.0 * scale) / 2.0, (h - sprites::SCREEN.1 * scale) / 2.0);
-                let at = winit::dpi::PhysicalPosition::new((x * scale + ox) as f64, (y * scale + oy) as f64);
-                let _ = s.window.set_cursor_position(at);
-                s.window.set_cursor_visible(false);
+                s.host.set_cursor_position((x * scale + ox) as f64, (y * scale + oy) as f64);
+                s.host.set_cursor_visible(false);
             }
         }
         let (x, y) = self.pointer;
@@ -8157,9 +8158,7 @@ impl App {
                 }
                 let status = r.status();
                 if status != self.title {
-                    state
-                        .window
-                        .set_title(&format!("Motocross Madness 2 - {status}"));
+                    state.host.set_title(&format!("Motocross Madness 2 - {status}"));
                     self.title = status;
                 }
                 if self.follow {
@@ -8182,11 +8181,11 @@ impl App {
             steps as f32 / LOAD_BAR_STEPS as f32
         });
         let Some(s) = &mut self.state else { return };
-        display::tick(&s.window);
+        s.host.tick();
         // In a browser the picture's size changes while racing
         // (dynres::Picture): made anew at it, before the frame is taken.
-        let size = s.window.inner_size();
-        let drawn = drawn_size(size.width, size.height);
+        let (w, h) = s.host.size();
+        let drawn = drawn_size(w, h);
         if s.config.present_mode != present_mode() || (cfg!(target_arch = "wasm32") && drawn != (s.config.width, s.config.height)) {
             s.config.present_mode = present_mode();
             (s.config.width, s.config.height) = drawn;
@@ -8444,7 +8443,7 @@ impl App {
                 hud.say(&said);
             }
         }
-        s.window.pre_present_notify();
+        s.host.pre_present();
         s.queue.present(frame);
         frame_log("presented");
         #[cfg(target_arch = "wasm32")]
@@ -8499,7 +8498,7 @@ impl ApplicationHandler for App {
         #[cfg(not(target_arch = "wasm32"))]
         match self.init(event_loop) {
             Ok(state) => {
-                state.window.request_redraw();
+                state.host.request_redraw();
                 self.state = Some(state);
             }
             Err(e) => {
@@ -8533,9 +8532,9 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         if self.state.is_none() {
             match web::take_gpu() {
-                Some((window, surface, Ok(gpu))) => match self.make_state(window, surface, gpu) {
+                Some((window, surface, Ok(gpu))) => match self.make_state(Box::new(host::WinitHost(window)), surface, gpu) {
                     Ok(state) => {
-                        state.window.request_redraw();
+                        state.host.request_redraw();
                         self.state = Some(state);
                         web::started();
                     }
@@ -8602,10 +8601,10 @@ impl App {
                     let size = (s.config.width, s.config.height);
                     // The picture may be drawn smaller than the window
                     // (`--max-pixels`) and stretched over it.
-                    let window = s.window.inner_size();
-                    if window.width > 0 && window.height > 0 {
-                        position.x *= size.0 as f64 / window.width as f64;
-                        position.y *= size.1 as f64 / window.height as f64;
+                    let (ww, wh) = s.host.size();
+                    if ww > 0 && wh > 0 {
+                        position.x *= size.0 as f64 / ww as f64;
+                        position.y *= size.1 as f64 / wh as f64;
                     }
                     // The replay player is drawn stretched over the window,
                     // or over the race between black bars.
@@ -8619,7 +8618,7 @@ impl App {
                     // pointer where its own is): the system's is back.
                     if self.pad_pointing && ((at.0 - self.pointer.0).abs() > 2.0 || (at.1 - self.pointer.1).abs() > 2.0) {
                         self.pad_pointing = false;
-                        s.window.set_cursor_visible(!ui::draws_pointer() && !self.looking);
+                        s.host.set_cursor_visible(!ui::draws_pointer() && !self.looking);
                     }
                     self.pointer = at;
                 }
@@ -8687,8 +8686,7 @@ impl App {
                     let alt = self.keys.contains(&KeyCode::AltLeft) || self.keys.contains(&KeyCode::AltRight);
                     if alt && matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) {
                         if let Some(s) = &self.state {
-                            let full = s.window.fullscreen().is_none();
-                            s.window.set_fullscreen(full.then_some(winit::window::Fullscreen::Borderless(None)));
+                            s.host.toggle_fullscreen();
                         }
                         return;
                     }
@@ -8990,17 +8988,8 @@ impl App {
             } if self.track.is_some() => {
                 self.looking = state == ElementState::Pressed;
                 if let Some(s) = &self.state {
-                    let mode = if self.looking {
-                        CursorGrabMode::Locked
-                    } else {
-                        CursorGrabMode::None
-                    };
-                    // Some platforms only support Confined; looking still works without a grab.
-                    let _ = s
-                        .window
-                        .set_cursor_grab(mode)
-                        .or_else(|_| s.window.set_cursor_grab(CursorGrabMode::Confined));
-                    s.window.set_cursor_visible(!self.looking && !ui::draws_pointer());
+                    s.host.set_cursor_grab(self.looking);
+                    s.host.set_cursor_visible(!self.looking && !ui::draws_pointer());
                 }
             }
             WindowEvent::RedrawRequested => {
@@ -9028,7 +9017,7 @@ impl App {
                 // (Asked again each second: the window may move to
                 // another screen.)
                 if self.beat.0.is_none_or(|at| now - at > std::time::Duration::from_secs(1)) {
-                    let hz = self.state.as_ref().and_then(|s| s.window.current_monitor()).and_then(|m| m.refresh_rate_millihertz());
+                    let hz = self.state.as_ref().and_then(|s| s.host.refresh_millihertz());
                     self.beat = (Some(now), hz.map(|mhz| 1000.0 / mhz.max(1) as f32));
                 }
                 let beat = self.beat.1.filter(|_| tweaks::get().vsync);
@@ -9048,8 +9037,8 @@ impl App {
                 // In a browser, the whole picture too, in either look.
                 #[cfg(target_arch = "wasm32")]
                 if let Some(s) = &self.state {
-                    let size = s.window.inner_size();
-                    self.picture.frame(racing, governing, elapsed, wanted, most_drawn(size.width, size.height));
+                    let (w, h) = s.host.size();
+                    self.picture.frame(racing, governing, elapsed, wanted, most_drawn(w, h));
                 }
                 if governing {
                     self.dynres.apply(elapsed, wanted);
@@ -9122,7 +9111,7 @@ impl App {
                     }
                 }
                 if let Some(s) = &self.state {
-                    s.window.request_redraw();
+                    s.host.request_redraw();
                 }
             }
             _ => {}
