@@ -84,7 +84,7 @@ const SINGLE_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// Copies each pixel's first depth sample, exactly (24 bits fit in a
 /// float's 32).
-const DEPTH_COPY: &str = r#"
+pub(crate) const DEPTH_COPY: &str = r#"
 @group(0) @binding(0) var src: texture_depth_multisampled_2d;
 
 @vertex

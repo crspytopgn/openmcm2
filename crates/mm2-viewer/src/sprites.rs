@@ -77,7 +77,7 @@ pub fn free_later(id: TextureId) {
     FREE_LATER.with_borrow_mut(|v| v.push(id));
 }
 
-const SHADER: &str = r#"
+pub(crate) const SHADER: &str = r#"
 struct Out {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
