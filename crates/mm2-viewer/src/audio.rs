@@ -151,6 +151,19 @@ impl Mixer {
     }
 }
 
+/// The mixer, for a front end that plays the sound itself (see
+/// [`Audio::pull`]).
+#[derive(Clone)]
+pub struct Pull(Arc<Mutex<Mixer>>);
+
+impl Pull {
+    /// Mixes the next frames into `out`: interleaved stereo, two values
+    /// a frame, at the rate `Audio::pull` was given.
+    pub fn fill(&self, out: &mut [f32]) {
+        self.0.lock().unwrap().mix(out);
+    }
+}
+
 pub struct Audio {
     mixer: Arc<Mutex<Mixer>>,
     /// Keeps the output stream open.
@@ -200,6 +213,17 @@ impl Audio {
         let mut out = vec![0.0; frames * 2];
         self.mixer.lock().unwrap().mix(&mut out);
         out
+    }
+
+    /// For a front end with its own sound output (a games console): the
+    /// mixer runs at `rate` from now on and is no longer silent, and the
+    /// front end's audio thread takes its samples with [`Pull::fill`].
+    pub fn pull(&self, rate: f32) -> Pull {
+        let mut m = self.mixer.lock().unwrap();
+        m.rate = rate;
+        m.silent = false;
+        drop(m);
+        Pull(self.mixer.clone())
     }
 
     /// Another handle on the same mixer, for whatever must start or stop
@@ -604,6 +628,26 @@ mod tests {
         assert!(left[6..10].iter().all(|&x| x > 0.5 && x < 1.3), "{left:?}");
         assert_eq!(left[11], 0.5);
         assert!(left.iter().all(|&x| x > 0.0));
+    }
+
+    #[test]
+    fn a_front_end_pulls_the_mix_at_its_rate() {
+        let a = Audio::offline(100.0);
+        a.mixer.lock().unwrap().silent = true;
+        let pull = a.pull(200.0);
+        assert!(!a.mixer.lock().unwrap().silent);
+        // A sound at 100 Hz lasts twice as many frames at 200.
+        let s = Arc::new(Sound { rate: 100, channels: 1, samples: vec![0.5; 10] });
+        let v = a.play(&s, 1.0, false);
+        let t = std::thread::spawn(move || {
+            let mut out = vec![0.0; 2 * 30];
+            pull.fill(&mut out);
+            out
+        });
+        let out = t.join().unwrap();
+        let heard = out.chunks(2).filter(|f| f[0] != 0.0).count();
+        assert!((19..=21).contains(&heard), "{heard} frames: {out:?}");
+        assert!(!a.playing(v), "it has ended");
     }
 
     #[test]

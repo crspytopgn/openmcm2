@@ -123,7 +123,10 @@ mod job;
 mod gates;
 mod ground;
 mod hires;
+mod game;
 pub mod host;
+pub use audio::Pull;
+pub use game::Game;
 mod hud;
 mod input;
 #[cfg(feature = "gamepad")]
@@ -196,6 +199,12 @@ pub type BoxError = Box<dyn std::error::Error>;
 
 /// The program: what `mm2-viewer` does with its command line (see above).
 pub fn main() -> Result<(), BoxError> {
+    prepare()?.map_or(Ok(()), run)
+}
+
+/// Does what the command line asks: the jobs with no window here, else
+/// the game to run in one.
+fn prepare() -> Result<Option<App>, BoxError> {
     #[cfg(target_arch = "wasm32")]
     console_error_panic_hook::set_once();
     let args: Vec<String> = crate::args().skip(1).collect();
@@ -205,7 +214,7 @@ pub fn main() -> Result<(), BoxError> {
     // Started with nothing (a shortcut, a double-click): as the launcher
     // starts it, with its saved settings.
     if args.is_empty() && play_with_launcher_settings() {
-        return Ok(());
+        return Ok(None);
     }
     // Older graphics cards with no Vulkan driver (or a broken one) draw
     // through OpenGL instead. Without this the GPU's best API is used, and
@@ -268,7 +277,7 @@ pub fn main() -> Result<(), BoxError> {
     #[cfg(not(target_arch = "wasm32"))]
     if args.iter().any(|a| a == "--serve") {
         let options = serve::Options::from_args(|f| flag(f).cloned())?;
-        return serve::run(options);
+        return serve::run(options).map(|()| None);
     }
     // The original game's players on this network into an OpenMCM2 race
     // anywhere, with no window (`--bridge <race code or ip:port>
@@ -303,7 +312,7 @@ pub fn main() -> Result<(), BoxError> {
                 return Err(format!("usage: {make} <GAME folder> <upscaler> <models folder> <out folder>").into());
             };
             freepack::set_game(&game);
-            return ai_bikes::make(set, &game, &exe, &models, &out).map_err(Into::into);
+            return ai_bikes::make(set, &game, &exe, &models, &out).map_err(Into::into).map(|()| None);
         }
     }
     // A Course Builder track made for the original game, with no window
@@ -328,7 +337,7 @@ pub fn main() -> Result<(), BoxError> {
         };
         std::fs::write(to, &env).map_err(|e| format!("{to}: {e}"))?;
         eprintln!("{to}: {:.1} MB for the original game", env.len() as f32 / 1e6);
-        return Ok(());
+        return Ok(None);
     }
     // A Course Builder track baked into an OpenMCM2 track, with no window
     // (`--bake-course <track.course> <out.env>`; the launcher's shared
@@ -350,7 +359,7 @@ pub fn main() -> Result<(), BoxError> {
         }
         std::fs::write(to, &env).map_err(|e| format!("{to}: {e}"))?;
         eprintln!("{to}: {:.1} MB", env.len() as f32 / 1e6);
-        return Ok(());
+        return Ok(None);
     }
     // The enhanced graphics, all of them or less those named after `=`.
     if let Some(arg) = args.iter().find(|a| *a == "--enhanced" || a.starts_with("--enhanced=")) {
@@ -414,7 +423,7 @@ pub fn main() -> Result<(), BoxError> {
             let file = i.and_then(|i| args.get(i + 1)).filter(|a| !a.starts_with("--")).map(PathBuf::from);
             let mut app = App::new(None, None, None);
             app.builder = Some(builder::Builder::new(game, file.as_deref()));
-            return run(app);
+            return Ok(Some(app));
         }
     }
     if !is_track {
@@ -460,7 +469,7 @@ pub fn main() -> Result<(), BoxError> {
             for o in outfits {
                 println!("outfit\t{o}");
             }
-            return Ok(());
+            return Ok(None);
         }
         // Trailer mode's shots checked with no window: a few pictures each.
         if let Some(dir) = flag("--trailer-stills") {
@@ -470,11 +479,11 @@ pub fn main() -> Result<(), BoxError> {
                 .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
                 .unwrap_or((640, 360));
             let per = flag("--per-shot").and_then(|n| n.parse().ok()).unwrap_or(3);
-            return trailer_run::stills(&game, &list, Path::new(dir), size, per);
+            return trailer_run::stills(&game, &list, Path::new(dir), size, per).map(|()| None);
         }
         if let Some(out) = flag("--screenshot") {
             let clicks = flag("--clicks").map(String::as_str).unwrap_or("");
-            return pollster::block_on(menu_screenshot(&game, clicks, Path::new(out), None));
+            return pollster::block_on(menu_screenshot(&game, clicks, Path::new(out), None)).map(|()| None);
         }
         let mut front =
             frontend::Frontend::new(&game).ok_or("the game's UI/MAINMENU.DAT cannot be read")?;
@@ -486,7 +495,7 @@ pub fn main() -> Result<(), BoxError> {
             front.main_menu();
             let mut app = App::new(None, None, Some(front));
             app.start_trailer(&list)?;
-            return run(app);
+            return Ok(Some(app));
         }
         // `--course-builder [file]`: straight into the Course Builder, with
         // the main menu behind it rather than the intro.
@@ -500,7 +509,7 @@ pub fn main() -> Result<(), BoxError> {
             let file = args.get(i + 1).filter(|a| !a.starts_with("--")).map(PathBuf::from);
             app.open_builder(file.as_deref());
         }
-        return run(app);
+        return Ok(Some(app));
     }
     let path = path.unwrap();
     // A tape to show at `--at` seconds instead of a race.
@@ -581,14 +590,14 @@ pub fn main() -> Result<(), BoxError> {
             let lanes: Vec<f32> = flag("--lanes")
                 .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
                 .unwrap_or_default();
-            return ai_check(&track, tape, &starts, seconds, level, &lanes, &out);
+            return ai_check(&track, tape, &starts, seconds, level, &lanes, &out).map(|()| None);
         }
         // A network race between two copies on this machine or network:
         // `--net host` waits for one player, `--net join:ADDR` joins.
         if let Some(how) = flag("--net") {
             let seconds: f32 = flag("--ride").and_then(|t| t.parse().ok()).unwrap_or(10.0);
             let roam = args.iter().any(|a| a == "--roam");
-            return net_test(&track, how, seconds, tag_flags, roam);
+            return net_test(&track, how, seconds, tag_flags, roam).map(|()| None);
         }
         // Race for a while before taking the picture.
         let mut race = None;
@@ -1187,7 +1196,7 @@ pub fn main() -> Result<(), BoxError> {
             if let (true, Some((ui, _))) = (args.iter().any(|a| a == "--results"), track.hud()) {
                 let game = track.res.as_deref().and_then(Path::parent).unwrap();
                 let lines = results(&r, &ui);
-                return pollster::block_on(menu_screenshot(game, "", Path::new(out), Some(lines)));
+                return pollster::block_on(menu_screenshot(game, "", Path::new(out), Some(lines))).map(|()| None);
             }
             race = Some(r);
             ride_dirt = Some((dirt, ride_tyres));
@@ -1224,7 +1233,7 @@ pub fn main() -> Result<(), BoxError> {
             Path::new(out),
             w,
             h,
-        ));
+        )).map(|()| None);
     }
     let laps = flag("--laps")
         .and_then(|n| n.parse().ok())
@@ -1240,7 +1249,7 @@ pub fn main() -> Result<(), BoxError> {
         app.editor = tweaks::more().replay_editor.then(|| replay_edit::Editor::for_tape(&rp.path));
         app.replay = Some(rp);
     }
-    run(app)
+    Ok(Some(app))
 }
 
 /// The command line a front end gave (see [`set_args`]).
