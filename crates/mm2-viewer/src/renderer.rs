@@ -9,6 +9,8 @@ use wgpu::util::DeviceExt;
 
 /// With a stencil, which the player's shadow uses so that it darkens
 /// each pixel once.
+/// The near plane from the eyes in the Real helmet cam, ft.
+const HELMET_NEAR: f32 = 0.4;
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 
 pub const SKY: wgpu::Color = wgpu::Color {
@@ -197,6 +199,11 @@ pub struct TerrainRenderer {
     /// enhanced drawing then blurs what is out of focus and what the
     /// camera swings past.
     pub cinematic: Option<f32>,
+    /// How strongly the goggles' edge frames the view, 0 to 1: the
+    /// enhanced drawing's `helmet`, from the Helmet Cam.
+    pub goggles: f32,
+    /// Race time until which the real helmet cam leaves the rider's arms
+    /// out, after they last came near the eye.
     /// The last frame's view and projection, for that motion blur.
     last_view_proj: Option<Mat4>,
     /// Temporal anti-aliasing: frames drawn, for each one's shift, and
@@ -738,6 +745,7 @@ impl TerrainRenderer {
             env_painted: None,
             env_baked: None,
             cinematic: None,
+            goggles: 0.0,
             last_view_proj: None,
             taa_frame: 0,
             taa_last: None,
@@ -957,6 +965,30 @@ impl TerrainRenderer {
     pub fn set_object_unseen(&mut self, index: usize, unseen: bool) {
         if let Some(objects) = &mut self.objects {
             objects.set_unseen(index, unseen);
+        }
+    }
+
+    /// How long animated object `index`'s pose takes to settle into each
+    /// new one, s; 0 for at once.
+    pub fn set_object_settle(&mut self, index: usize, time: f32) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_settle(index, time);
+        }
+    }
+
+    /// The same, though its frames called `kept` are still drawn.
+    /// Whether bike `index` (or its rider) draws the rider's own arms
+    /// (the Real helmet cam's, crate::objects), and where the eyes are,
+    /// game coordinates.
+    pub fn set_object_own_arms(&mut self, index: usize, on: bool, eye: Option<Vec3>, sink: f32) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_own_arms(index, on, eye, sink);
+        }
+    }
+
+    pub fn set_object_unseen_but(&mut self, index: usize, unseen: bool, kept: &[&str]) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_unseen_but(index, unseen, kept);
         }
     }
 
@@ -1226,7 +1258,10 @@ impl TerrainRenderer {
             }
         });
         let far = haze.map_or(end, |h| h.2);
-        let plain = Mat4::perspective_rh(camera.fovy(aspect), aspect, 1.0, far);
+        // From inside the helmet the near plane comes closer, so the
+        // shoulders and arms just beside the eye aren't cut open by it.
+        let near = if self.goggles > 0.0 { HELMET_NEAR } else { 1.0 };
+        let plain = Mat4::perspective_rh(camera.fovy(aspect), aspect, near, far);
         // Temporal anti-aliasing: each frame drawn a different fraction of
         // a pixel aside (the Halton points by 2 and 3), the steps blended
         // into one (crate::post).
@@ -2024,7 +2059,8 @@ impl TerrainRenderer {
                     way[n] = [ex, ey, w, ew];
                     n += 1;
                 }
-                (out, [n as f32, time, 0.0, 0.0], way)
+                let goggles = if showing.is_some_and(|s| s.helmet) { self.goggles.clamp(0.0, 1.0) } else { 0.0 };
+                (out, [n as f32, time, goggles, 0.0], way)
             };
             // The contact shadows by day, as the sun's own show; the
             // reflections as wet as the ground is.

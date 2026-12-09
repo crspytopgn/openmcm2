@@ -34,6 +34,12 @@ impl App {
         r.stunt_event = stunt;
         r.minutes = stunt.then_some(99.0);
         r.purse = (!stunt).then(|| mm2_physics::career::Tables::shipped().stunt_purse(shot.event as usize));
+        // `cam=race view=N`: the game's own camera, N presses on.
+        if shot.cam == trailer::Cam::Race {
+            for _ in 0..shot.view {
+                r.next_view();
+            }
+        }
         Some(r)
     }
 

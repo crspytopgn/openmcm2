@@ -53,6 +53,7 @@ export const UPGRADES = [
   ["impostors", "Better far trees", true, "Far-off trees are drawn from pictures of their own 3D model taken from many sides, so they still look round and solid from any angle instead of a flat card. Pictures taken once as the track loads. Can even save frame rate."],
   ["heat", "Heat shimmer over exhausts", true, "Hot air from each bike's exhaust gently bends what is behind it, as on a warm day: rising over a bike standing still, streaming back behind a moving one. The bike itself stays sharp. Only near the camera, fainter in the rain. Costs next to nothing."],
   ["flap", "Jerseys flap in the wind", true, "The rider's jersey and pants flap in the wind as you ride, more the faster you go: pressed flat on the side facing the wind, billowing at the back, under the arms and on the sleeves, the way the air really comes from (sliding, jumping, crashing). Still when stopped; helmet, gloves and boots stay put. Looks only, the riding is the same. Costs next to nothing."],
+  ["helmet", "Real helmet cam", true, "You see from your own eyes inside the helmet in the Helmet Cam (F1): your gloves on the bars, the head steady with the horizon nearly level, looking a little into the turns, a touch wider at speed, the goggles' edge faint round the view. Only the camera, the riding is the same. Costs nothing."],
   ["lightning", "Lightning in the rain", true, "In a rain race, now and then a flash of lightning lights up the sky and the track for a moment. Only when it rains, on open-air tracks. Costs nothing."],
   ["menus", "Sharper menu art", true, "The original menus' pictures, icons and lettering (from your own MM2 files or the demo) scaled up as they load with an edge-aware pixel-art filter (xBR), so their stair-stepped edges come out smooth on a big screen instead of blocky. Nothing is redrawn or downloaded and the colours stay the same: only the edges are rounded off. Costs nothing while you play. The new look menus are already sharp and don't change."],
 ];
@@ -71,7 +72,7 @@ const GROUPS = [
   ["Light and shadow", ["lighting", "shadows", "hillshade", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic", "lightning"]],
   ["Ground and grass", ["ground", "closeup", "tiling", "smooth", "grass", "wind", "ruts", "gouges", "distance", "impostors"]],
   ["Dirt and mud", ["dust", "roost", "mud", "heat"]],
-  ["Bikes and scenery", ["bikes", "curves", "flap", "scenery", "cinematic"]],
+  ["Bikes and scenery", ["bikes", "curves", "flap", "helmet", "scenery", "cinematic"]],
   ["Speed and sharpness", ["fsr", "sgsr", "menus"]],
 ];
 // Pairs that do one job, shown as one choice of three: off, the first

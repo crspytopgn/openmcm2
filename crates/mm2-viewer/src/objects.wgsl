@@ -146,8 +146,18 @@ fn vs_main(
     return game_vertex(position, normal, uv, color, node);
 }
 
+// A part's mark of 2 leaves it out of the camera's picture; 0.5 keeps it
+// alone in it, and draws a bike's rider's own arms (objects.rs OWN, the
+// Real helmet cam's), which show only then or on the rider then (2.5).
+fn left_out(node: u32, mark: f32) -> bool {
+    if ((node & 0x10000000u) != 0u) {
+        return abs(mark - 0.5) > 0.1 && abs(mark - 2.5) > 0.1;
+    }
+    return mark > 1.5;
+}
+
 fn game_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, color: vec4<f32>, node: u32) -> VertexOut {
-    let m = node_matrix(node & 0x3fffffffu);
+    let m = node_matrix(node & 0x0fffffffu);
     var world = (m * vec4<f32>(position, 1.0)).xyz;
     var n = (m * vec4<f32>(normal, 0.0)).xyz;
     if (surface.z > 1.5) {
@@ -163,15 +173,15 @@ fn game_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, color: vec
     out.uv = uv;
     out.color = color;
     out.world = world;
-    out.ghost = m[0][3];
+    out.ghost = select(m[0][3], 0.0, m[0][3] > 1.5);
     // 2: left out of the camera's picture (behind the near plane).
-    if (m[0][3] > 1.5) {
+    if (left_out(node, m[0][3])) {
         out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
     }
     out.light = vertex_light(node >> 30u, out.normal);
     out.mode = node >> 30u;
     // The enhanced drawing's dressing hangs on a node too, but is still.
-    out.moving = select(0.0, 1.0, (node & 0x3fffffffu) != 0u && m[2][3] < 0.5);
+    out.moving = select(0.0, 1.0, (node & 0x0fffffffu) != 0u && m[2][3] < 0.5);
     out.rest = position;
     out.rest_normal = normal;
     out.mud = m[1][3];
@@ -220,7 +230,7 @@ fn vs_caster(
     @location(3) color: vec4<f32>,
     @location(4) node: u32,
 ) -> CasterOut {
-    let m = node_matrix(node & 0x3fffffffu);
+    let m = node_matrix(node & 0x0fffffffu);
     var world = (m * vec4<f32>(position, 1.0)).xyz;
     if (surface.z > 1.5) {
         world = billboard(position, normal.xy);
@@ -281,13 +291,13 @@ fn vs_motion(
     @location(3) color: vec4<f32>,
     @location(4) node: u32,
 ) -> MotionOut {
-    let n = node & 0x3fffffffu;
+    let n = node & 0x0fffffffu;
     let world = (node_matrix(n) * vec4<f32>(position, 1.0)).xyz;
     let was = (nodes_before[n] * vec4<f32>(position, 1.0)).xyz;
     var out: MotionOut;
     // Drawn where the scene is (shifted as it is), measured unshifted.
     out.clip = globals.view_proj * vec4<f32>(world, 1.0);
-    if (node_matrix(n)[0][3] > 1.5) {
+    if (left_out(node, node_matrix(n)[0][3])) {
         out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
     }
     out.now = motion_views.now * vec4<f32>(world, 1.0);
@@ -430,7 +440,7 @@ fn vs_enhanced(
     }
     // The dirt built up on it, unpacked (grime.rs, Coat::packed).
     if (enh.traced.y > 0.5 && out.moving > 0.5) {
-        let m = node_matrix(node & 0x3fffffffu);
+        let m = node_matrix(node & 0x0fffffffu);
         if (m[2][3] < -0.5) {
             let a = u32(m[1][3] + 0.5);
             let b = u32(-m[2][3] - 0.5);
@@ -441,13 +451,20 @@ fn vs_enhanced(
         }
     }
     if (enh.surfaces.z > 0.5 && dot(smooth_normal, smooth_normal) > 0.5) {
-        let m = node_matrix(node & 0x3fffffffu);
+        let m = node_matrix(node & 0x0fffffffu);
         out.normal = (m * vec4<f32>(smooth_normal, 0.0)).xyz;
         out.rest_normal = smooth_normal;
     }
     // A rider's clothes, fluttering as it rides (flap.rs).
-    if (enh.modern.z > 0.0 && out.moving > 0.5 && sway.x == 0.0 && sway.y > 0.0) {
-        cloth_flutter(&out, position, node_matrix(node & 0x3fffffffu), sway.y);
+    // (Not an arm kept alone in the picture: its mark isn't the air's.)
+    if (enh.modern.z > 0.0 && out.moving > 0.5 && sway.x == 0.0 && sway.y > 0.0 && fract(node_matrix(node & 0x0fffffffu)[0][3]) < AIR_SHARE) {
+        cloth_flutter(&out, position, node_matrix(node & 0x0fffffffu), sway.y);
+    }
+    // Left out of the camera's picture (the player's own rider from the
+    // Rider Cam or Helmet Cam) stays out, whatever moved it above: the
+    // flutter's new place would otherwise draw the jersey right at the eye.
+    if (left_out(node, node_matrix(node & 0x0fffffffu)[0][3])) {
+        out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
     }
     return out;
 }

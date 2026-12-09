@@ -2141,6 +2141,10 @@ fn feel_riders(race: &mut Race, renderer: &TerrainRenderer) {
 const HEADLIGHT_AHEAD: f32 = 2.6;
 const HEADLIGHT_UP: f32 = 3.2;
 
+/// How long the real helmet cam's own rider takes to settle into a new
+/// pose, s.
+const POSE_SETTLE: f32 = 0.08;
+
 fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, view: Option<cues::Eye>) {
     // The player's shadow: the bike and rider, seen from the sun.
     {
@@ -2167,14 +2171,26 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
     renderer.set_headlights(&lamps);
     let velocities: Vec<Vec3> = race.racers.iter().map(|r| r.bike.velocity()).collect();
     renderer.set_bike_velocities(&velocities);
+    let real_helmet = race.real_helmet();
+    renderer.goggles = if real_helmet { 1.0 } else { 0.0 };
+    // From the real helmet cam, its own arms with the gloves on the grips
+    // (objects.rs own_arms), but not once the rider is thrown off.
+    let arms = real_helmet && !race.racers[race.player].bike.crashed();
     for (i, r) in race.racers.iter().enumerate() {
         // A ghost race's ghost is see-through.
         let ghost = race.ghost == Some(i);
         renderer.set_object_ghost(r.object, ghost);
         renderer.set_object_ghost(r.object + 1, ghost);
         // Seen from the player's own eyes, the player's rider is left out
-        // of the picture (his shadow stays), so no arm or helmet fills it.
-        renderer.set_object_unseen(r.object + 1, i == race.player && race.first_person());
+        // of the picture (his shadow stays), so no arm or helmet fills it;
+        // from the real helmet cam its bike draws arms of its own instead.
+        // The player's own pose settles into each new one from the real
+        // helmet cam, where its steps would shake the arms and the eyes.
+        renderer.set_object_settle(r.object + 1, if i == race.player && real_helmet { POSE_SETTLE } else { 0.0 });
+        renderer.set_object_unseen_but(r.object + 1, i == race.player && race.first_person(), &[]);
+        let own = i == race.player && arms;
+        renderer.set_object_own_arms(r.object, own, None, 0.0);
+        renderer.set_object_own_arms(r.object + 1, own, own.then(|| renderer::from_game(eye)), race.helmet_sink());
         renderer.show_mud(i, [r.object, r.object + 1]);
         // The rider's clothes flutter with the bike's speed (only the
         // picture: the riding never sees it).
@@ -4807,7 +4823,8 @@ fn track_renderer(track: &Track, device: &wgpu::Device, queue: &wgpu::Queue, for
 /// `--film-from` s on the chase view saved 15 times a second as
 /// DIR/NNNN.png (`--size`). `MM2_WRECK_LOG=FILE` also writes the player's
 /// thrown rider each frame: t, stage, motion, the pelvis (x y z, then its
-/// x, y and z axes).
+/// x, y and z axes). `MM2_CAM_LOG=FILE`: each step's eye, look-at point,
+/// the player's bike (middle, nose, up), its rider's head and the roll.
 struct Film {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -4855,11 +4872,28 @@ impl Film {
             }
             _ => chase,
         };
+        // The race's own camera (not one of the views above) tilts as on
+        // screen, and the Rider Cam and Helmet Cam find the rider's head.
+        let own_view = std::env::var_os("MM2_FILM_WATCH").is_none() && std::env::var_os("MM2_FILM_SIDE").is_none();
         let eye = renderer::from_game(chase.0);
         let shown = web_time::Instant::now();
         show(race, track, &mut self.renderer, eye, None);
+        let watched = race.racers[race.watching()].object + 1;
+        race.cam_head = self.renderer.object_frame(watched, "Head", race.time);
         feel_wrecks(race, &self.renderer);
         feel_riders(race, &self.renderer);
+        if let Ok(path) = std::env::var("MM2_CAM_LOG") {
+            use std::io::Write as _;
+            let b = &race.racers[race.player].bike;
+            let place = b.place();
+            let (p, f, u) = (place.w_axis.truncate(), place.transform_vector3(Vec3::Z), place.transform_vector3(Vec3::Y));
+            let head = race.cam_head.unwrap_or(Vec3::ZERO);
+            let me = race.racers[race.player].object + 1;
+            let hand = |n: &str| self.renderer.object_frame(me, n, race.time).map_or(-1.0, |h| renderer::from_game(h).distance(eye));
+            if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(out, "{clock:.4},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}", chase.0.x, chase.0.y, chase.0.z, chase.1.x, chase.1.y, chase.1.z, p.x, p.y, p.z, f.x, f.y, f.z, u.x, u.y, u.z, head.x, head.y, head.z, race.camera_roll(), hand("HandL"), hand("HandR"), 0.0);
+            }
+        }
         let shown = shown.elapsed().as_secs_f64();
         if let Some(b) = &mut self.bench {
             let (w, h) = self.size;
@@ -4895,6 +4929,9 @@ impl Film {
         let view = target.create_view(&Default::default());
         let mut camera = Camera::looking_at(eye, renderer::from_game(chase.1));
         camera.fov = race.fov();
+        if own_view {
+            camera.roll = race.camera_roll();
+        }
         let draw = self.renderer.render(&self.device, &self.queue, &view, (w, h), &camera, race.time);
         let encoder = self.device.create_command_encoder(&Default::default());
         self.queue.submit([draw]);
