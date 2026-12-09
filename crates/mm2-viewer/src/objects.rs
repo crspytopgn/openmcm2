@@ -76,16 +76,24 @@ const KEPT_MARK: f32 = 0.5;
 const OWN_REST_MARK: f32 = 2.5;
 /// The Real helmet cam's own arms: each glove a fist round its grip on
 /// the bike, the grip's end this far in and its length, ft; each arm an
-/// upper arm and forearm of a rider's lengths, ft, from a shoulder this
-/// far out, up and ahead of the eyes, ft; and along each (0 one end, 1
-/// the other) its rings' places and radii, ft.
+/// upper arm and forearm of the rider's lengths, ft, from its shoulder;
+/// and along each (0 one end, 1 the other) its rings' places and radii, ft.
 const OWN_GLOVE_IN: f32 = 0.03;
 const OWN_GLOVE_LONG: f32 = 0.4;
-const OWN_UPPER_ARM: f32 = 1.0;
-const OWN_FOREARM: f32 = 0.95;
+const OWN_UPPER_ARM: f32 = 1.1;
+const OWN_FOREARM: f32 = 0.9;
+/// Each wrist from the middle of its fist, ft: behind the bar and a little
+/// above it, the knuckles over the top as a rider holds on.
+const OWN_WRIST: Vec3 = Vec3::new(0.0, 0.06, -0.14);
 /// The least a grip is from its shoulder, of a whole arm's length.
 const OWN_ARM_FOLDED: f32 = 0.8;
-const OWN_SHOULDER: Vec3 = Vec3::new(0.65, -0.95, -0.25);
+/// Each shoulder moved out and back from the rider's, ft: seen from the
+/// eyes just above, the arms would point at them, end on.
+const OWN_SHOULDER_SHIFT: Vec2 = Vec2::new(0.35, 0.3);
+/// How near the eyes an elbow comes before it drops, ft.
+const OWN_ELBOW_CLEAR: f32 = 1.1;
+/// Which way the elbows point, out and up (a rider's elbows-up stance).
+const OWN_ELBOW_OUT: Vec2 = Vec2::new(1.0, 0.25);
 const OWN_UPPER_RINGS: [(f32, f32); 5] = [(-0.08, 0.13), (0.0, 0.165), (0.5, 0.16), (1.0, 0.14), (1.1, 0.11)];
 const OWN_FORE_RINGS: [(f32, f32); 6] = [(-0.1, 0.1), (0.0, 0.13), (0.5, 0.12), (0.85, 0.105), (0.95, 0.095), (1.03, 0.08)];
 /// Along each glove (0 its inner end, 1 its outer): each ring's place and
@@ -256,8 +264,8 @@ pub struct AnimatedModel {
     /// A bike, or the rider on it, whose rider's own arms (the Real helmet
     /// cam's) are drawn.
     own_arms: bool,
-    /// Where the camera's eyes are then, game coordinates (the Real
-    /// helmet cam's, which may sit a little off the rider's head).
+    /// Where the camera's eyes are then, as drawn (renderer coordinates, the
+    /// Real helmet cam's, which may sit a little off the rider's head).
     own_eye: Option<Vec3>,
     /// A rider's own arms' bones, if it has them.
     own_rig: Option<OwnRig>,
@@ -308,6 +316,8 @@ pub struct AnimatedModel {
 #[derive(Clone, Copy)]
 struct OwnRig {
     bars: u32,
+    /// The rider's frames at its shoulders (left, right).
+    shoulders: [u32; 2],
     wrists: [Vec3; 2],
     nodes: u32,
 }
@@ -479,17 +489,17 @@ impl AnimatedModel {
             nodes[self.first_node as usize + i] = node;
         }
         if let Some(rig) = &self.own_rig {
-            self.pose_own_arms(rig, nodes);
+            self.pose_own_arms(rig, &world, nodes);
         }
         world
     }
 
-    /// The Real helmet cam's own arms (ObjectMesh::own_arms): each a
-    /// shoulder beside and below the eyes, a wrist in the glove on its
-    /// grip, and an upper arm and forearm of real lengths between, bent
+    /// The Real helmet cam's own arms (ObjectMesh::own_arms): each from
+    /// the rider's shoulder, as its motions put it, to a wrist in the
+    /// glove on its grip, an upper arm and forearm of real lengths, bent
     /// at the elbow (two-bone IK, the elbow out and down); never longer,
     /// the shoulder coming forward instead when the grip is out of reach.
-    fn pose_own_arms(&self, rig: &OwnRig, nodes: &mut [Mat4]) {
+    fn pose_own_arms(&self, rig: &OwnRig, world: &[Mat4], nodes: &mut [Mat4]) {
         let on = self.own_arms && self.unseen;
         let (Some(eye), Some(&bars)) = (self.own_eye.filter(|_| on), nodes.get(rig.bars as usize)) else {
             for k in 0..4 {
@@ -499,33 +509,43 @@ impl AnimatedModel {
             }
             return;
         };
-        // The eyes as drawn (game coordinates turned, as the nodes are).
-        let eye = Vec3::new(eye.x, eye.y, -eye.z);
         let grips = rig.wrists.map(|w| bars.transform_point3(w));
+        let shoulders = rig.shoulders.map(|i| world.get(i as usize).map_or(Vec3::ZERO, |m| m.w_axis.truncate() * Vec3::new(1.0, 1.0, -1.0)));
         let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
-        let ahead = flat((grips[0] + grips[1]) * 0.5 - eye).normalize_or(Vec3::NEG_Z);
+        let ahead = flat((grips[0] + grips[1] - shoulders[0] - shoulders[1]) * 0.5).normalize_or(Vec3::NEG_Z);
         let across = flat(grips[1] - grips[0]).normalize_or(Vec3::Y.cross(ahead));
         let (upper, fore) = (OWN_UPPER_ARM, OWN_FOREARM);
         for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
             let grip = grips[k];
-            let mut shoulder = eye + across * side * OWN_SHOULDER.x + Vec3::Y * OWN_SHOULDER.y + ahead * OWN_SHOULDER.z;
+            let mut shoulder = shoulders[k] + across * side * OWN_SHOULDER_SHIFT.x - ahead * OWN_SHOULDER_SHIFT.y;
             let reach = upper + fore - 0.01;
-            // Not stretched, and not folded up before the eyes either (the
-            // bars at full lock bring a grip back): the shoulder goes with
-            // the grip, as a rider's body turns.
+            // Not stretched (the shoulder comes toward the grip), and not
+            // folded up before the eyes either (a crouch, or the bars at
+            // full lock bringing a grip back): the shoulder sits back, as
+            // a rider's body does.
             let near = OWN_ARM_FOLDED * (upper + fore);
-            let gap = shoulder.distance(grip);
-            if gap > reach || gap < near {
-                shoulder = grip + (shoulder - grip).normalize_or(Vec3::Y) * gap.clamp(near, reach);
+            let v = shoulder - grip;
+            if v.length() > reach {
+                shoulder = grip + v.normalize_or(Vec3::Y) * reach;
+            } else if v.length() < near {
+                let along = v.dot(ahead);
+                shoulder -= ahead * (along + (along * along + near * near - v.length_squared()).max(0.0).sqrt());
             }
             let to = grip - shoulder;
             let d = to.length().max((upper - fore).abs() + 0.01);
             let along = to / to.length().max(1e-4);
-            let pole = across * side - Vec3::Y * 0.8;
-            let out = (pole - along * pole.dot(along)).normalize_or(across * side);
             let x = (upper * upper - fore * fore + d * d) / (2.0 * d);
             let h = (upper * upper - x * x).max(0.0).sqrt();
-            let elbow = shoulder + along * x + out * h;
+            let bend = |up: f32| {
+                let pole = across * side * OWN_ELBOW_OUT.x + Vec3::Y * up;
+                let out = (pole - along * pole.dot(along)).normalize_or(across * side);
+                (out, shoulder + along * x + out * h)
+            };
+            // Elbows up, unless that brings one before the eyes (a grip
+            // pulled back at full lock): then it drops.
+            let (_, high) = bend(OWN_ELBOW_OUT.y);
+            let drop = ((OWN_ELBOW_CLEAR - high.distance(eye)) / 0.4).clamp(0.0, 1.0);
+            let (out, elbow) = bend(OWN_ELBOW_OUT.y - drop * 1.2);
             // A bone: its canonical +y from `from` to `to`, z toward the
             // elbow's outside.
             let bone = |from: Vec3, to: Vec3| {
@@ -1630,6 +1650,7 @@ impl ObjectMesh {
         }
         let rig_nodes = self.node_count;
         let mut wrists = [Vec3::ZERO; 2];
+        let mut shoulders = [u32::MAX; 2];
         let world = model.world_matrices();
         let at = |f: usize| Vec3::new(world[f][12], world[f][13], world[f][14]);
         let on = |v: &Vertex, f: usize| (v.node & NODE) == first_node + f as u32 && v.node & OWN == 0;
@@ -1728,16 +1749,17 @@ impl ObjectMesh {
             // The arm: an upper arm and a forearm, each along its own
             // bone's +y (AnimatedModel::pose_own_arms puts them), from the
             // wrist inside the glove.
-            wrists[(side > 0.0) as usize] = inner.lerp(outer, 0.3) + Vec3::new(0.0, -0.03, -0.1);
+            wrists[(side > 0.0) as usize] = inner.lerp(outer, 0.3) + OWN_WRIST;
+            shoulders[(side > 0.0) as usize] = joint(&format!("UprArm{name}")).map_or(u32::MAX, |i| i as u32);
             let k = (side > 0.0) as u32;
             let upper: Vec<_> = OWN_UPPER_RINGS.iter().map(|&(t, r)| (Vec3::Y * t * OWN_UPPER_ARM, Vec3::Y, r, rig_nodes + 2 * k)).collect();
             tube(self, faces, &upper, &sleeve_looks);
             let sleeve: Vec<_> = OWN_FORE_RINGS.iter().map(|&(t, r)| (Vec3::Y * t * OWN_FOREARM, Vec3::Y, r, rig_nodes + 2 * k + 1)).collect();
             tube(self, faces, &sleeve, &sleeve_looks);
         }
-        if wrists[0] != Vec3::ZERO && wrists[1] != Vec3::ZERO {
+        if wrists[0] != Vec3::ZERO && wrists[1] != Vec3::ZERO && !shoulders.contains(&u32::MAX) {
             self.node_count += 4;
-            self.own_rig = Some(OwnRig { bars, wrists, nodes: rig_nodes });
+            self.own_rig = Some(OwnRig { bars, shoulders, wrists, nodes: rig_nodes });
         }
     }
 
