@@ -127,9 +127,11 @@ mod game;
 pub mod host;
 pub use audio::Pull;
 pub use game::Game;
+#[cfg(feature = "pads")]
+pub use pad::{PadFamily, PadSource, PadState, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP};
 mod hud;
 mod input;
-#[cfg(feature = "gamepad")]
+#[cfg(feature = "pads")]
 mod pad;
 mod morph;
 mod skin;
@@ -5003,7 +5005,7 @@ async fn menu_screenshot(
     let mut now = 0.0;
     let mut started: Option<frontend::Setup> = None;
     // Where the pad's pointer is, and whether it was used.
-    #[cfg_attr(not(feature = "gamepad"), allow(unused_mut, unused_variables))]
+    #[cfg_attr(not(feature = "pads"), allow(unused_mut, unused_variables))]
     let (mut pad_at, mut pad_shown) = ((0.0f32, 0.0f32), false);
     for click in clicks.split(';').filter(|c| !c.trim().is_empty()) {
         // The race just started, over with the player in this place and
@@ -5088,7 +5090,7 @@ async fn menu_screenshot(
         }
         // `pad:up` (down, left, right, a, b, x, y): the pad in the menus,
         // its pointer drawn where it ends.
-        #[cfg(feature = "gamepad")]
+        #[cfg(feature = "pads")]
         if let Some(p) = click.strip_prefix("pad:") {
             let mut gfx = ui::Gfx { sprites: &mut sprites, device: &device, queue: &queue };
             front.draw(&mut gfx, now, 0.0);
@@ -5550,9 +5552,9 @@ struct App {
     /// The profile's JoyDirectionFlipped setting: the stick's Y axis
     /// the other way round (0x4c6ec0).
     joy_flipped: bool,
-    #[cfg(feature = "gamepad")]
+    #[cfg(feature = "pads")]
     pads: Option<pad::Pads>,
-    #[cfg(not(feature = "gamepad"))]
+    #[cfg(not(feature = "pads"))]
     pads: Option<()>,
     /// The pad's vibration from the player's riding, and this frame's
     /// strengths of its heavy and light motors.
@@ -5605,7 +5607,7 @@ struct App {
 
 /// The menu button the D-pad jumps to from `at`, in direction `dir`:
 /// the nearest ahead, a step off to the side counting double.
-#[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+#[cfg_attr(not(feature = "pads"), allow(dead_code))]
 fn pad_jump(at: (f32, f32), dir: (f32, f32), targets: &[(f32, f32)]) -> Option<(f32, f32)> {
     // Those within 60° of the way first (so right from a roller of the
     // main menu's chain goes into its pull-down, not to the next roller
@@ -5627,7 +5629,7 @@ fn pad_jump(at: (f32, f32), dir: (f32, f32), targets: &[(f32, f32)]) -> Option<(
 }
 
 /// What a step of the pad's D-pad or left stick did in the menus.
-#[cfg(feature = "gamepad")]
+#[cfg(feature = "pads")]
 enum MenuStep {
     /// The pointer goes here.
     Move((f32, f32)),
@@ -5641,7 +5643,7 @@ enum MenuStep {
 /// buttons on screen: left and right on a slider move it, up and down at
 /// the end of a list scroll it, and otherwise the pointer jumps to the
 /// next button that way (from off every button, to the nearest).
-#[cfg(feature = "gamepad")]
+#[cfg(feature = "pads")]
 fn menu_way(f: &mut frontend::Frontend, audio: &audio::Audio, at: (f32, f32), (sx, sy): menu_pad::Way, targets: &[(f32, f32)], now: f32) -> MenuStep {
     if sx != 0 {
         if let Some(next) = f.nudge(audio, sx as i32, now) {
@@ -5671,7 +5673,7 @@ fn menu_way(f: &mut frontend::Frontend, audio: &audio::Audio, at: (f32, f32), (s
 /// The pad typing in the edit box that has the keyboard (see
 /// [`menu_pad`]): a letter the box won't take (a figures-only box, say)
 /// is stepped over.
-#[cfg(feature = "gamepad")]
+#[cfg(feature = "pads")]
 fn pad_type(f: &mut frontend::Frontend, what: menu_pad::Typing) {
     use menu_pad::Typing;
     let text = f.typing_text().unwrap_or_default();
@@ -5713,15 +5715,15 @@ fn pad_type(f: &mut frontend::Frontend, what: menu_pad::Typing) {
 
 /// The device whose map the race uses when the profile's own is the
 /// keyboard: the joystick's kind, or the first joystick's map.
-#[cfg(feature = "gamepad")]
+#[cfg(feature = "pads")]
 fn pad_device(pads: &Option<pad::Pads>) -> usize {
     match pads {
-        Some(p) if p.pad().is_some() => p.device(),
+        Some(p) if p.has_pad() => p.device(),
         _ => 1,
     }
 }
 
-#[cfg(not(feature = "gamepad"))]
+#[cfg(not(feature = "pads"))]
 fn pad_device(_pads: &Option<()>) -> usize {
     1
 }
@@ -6983,7 +6985,7 @@ impl App {
     /// camera's view, the left stick's click aims the free camera at the
     /// rider and Start leaves; the sticks and triggers fly the free
     /// camera as in photo mode.
-    #[cfg(feature = "gamepad")]
+    #[cfg(feature = "pads")]
     fn editor_pad(&mut self, presses: &[pad::Press], [stick, right]: [[f32; 2]; 2], rise: f32, fast: bool, dt: f32) {
         let pressed = |b: i32| presses.contains(&pad::Press::Button(b));
         if pressed(7) {
@@ -7032,7 +7034,7 @@ impl App {
     /// A pad in photo mode: the left stick flies (RB faster), the right
     /// stick looks round, the right trigger rises and the left sinks, A
     /// saves a picture, and B, Start or both sticks again go back.
-    #[cfg(feature = "gamepad")]
+    #[cfg(feature = "pads")]
     fn photo_pad(&mut self, presses: &[pad::Press], [stick, right]: [[f32; 2]; 2], rise: f32, fast: bool, dt: f32) {
         let pressed = |b: i32| presses.contains(&pad::Press::Button(b));
         if pressed(1) || pressed(7) {
@@ -7467,7 +7469,7 @@ impl App {
         c
     }
 
-    #[cfg(not(feature = "gamepad"))]
+    #[cfg(not(feature = "pads"))]
     fn gamepad(&mut self, c: Controls) -> Controls {
         c
     }
@@ -7497,7 +7499,7 @@ impl App {
     /// game's analog throttle does (0.2 floor, 0.33 to count). Analog
     /// Axes off, a stick works the bars and lean like the keys. A game
     /// pad's triggers also work the gas and brake, past a third.
-    #[cfg(feature = "gamepad")]
+    #[cfg(feature = "pads")]
     fn gamepad(&mut self, mut c: Controls) -> Controls {
         // Gyro steering (an extra): the pad's tilt steers on top of the
         // stick, in straight proportion (not cubed like a stick).
@@ -7521,10 +7523,10 @@ impl App {
             return c;
         };
         let trigger = |b| pad.trigger(b);
-        if trigger(gilrs::Button::RightTrigger2) > pad::THROTTLE_ON {
+        if trigger(pad::Trigger::Right) > pad::THROTTLE_ON {
             c.throttle = 1.0;
         }
-        if trigger(gilrs::Button::LeftTrigger2) > pad::THROTTLE_ON {
+        if trigger(pad::Trigger::Left) > pad::THROTTLE_ON {
             c.brake = 1.0;
         }
         if let (2, code) = map[input::ACCELERATE] {
@@ -7604,7 +7606,7 @@ impl App {
     /// Whether the joystick holds `action`'s button, or, with Analog
     /// Axes off, pushes its axis's side over half way, as a key (the
     /// game's game pad reading, 0x4c74e0).
-    #[cfg(feature = "gamepad")]
+    #[cfg(feature = "pads")]
     fn pad_held(&self, action: usize) -> bool {
         let Some(pad) = self.pads.as_ref() else {
             return false;
@@ -7628,7 +7630,7 @@ impl App {
     /// left stick or D-pad moves it, A clicks and B goes back. On the
     /// controls page, while an action waits, a button or stick pressed
     /// goes to the page to bind instead.
-    #[cfg(feature = "gamepad")]
+    #[cfg(feature = "pads")]
     fn poll_pads(&mut self, dt: f32) {
         let Some(pads) = &mut self.pads else {
             return;
@@ -7839,14 +7841,14 @@ impl App {
         }
     }
 
-    #[cfg(not(feature = "gamepad"))]
+    #[cfg(not(feature = "pads"))]
     fn poll_pads(&mut self, _dt: f32) {}
 
     /// Runs the pad's motors at this frame's vibration, at the profile's
     /// Force Feedback strength: 0.4 times at the slider's least to three
     /// times at its most (half way about 1.1), each step a like share
     /// stronger; the box off stops it.
-    #[cfg(feature = "gamepad")]
+    #[cfg(feature = "pads")]
     fn feel_pad(&mut self) {
         let Some(pads) = &mut self.pads else { return };
         // The launcher's strength, else the profile's.
@@ -7863,9 +7865,9 @@ impl App {
         pads.rumble(self.shake.map(|s| (s * gain).min(1.0)));
     }
 
-    #[cfg(not(feature = "gamepad"))]
+    #[cfg(not(feature = "pads"))]
     fn feel_pad(&mut self) {}
-    #[cfg(not(feature = "gamepad"))]
+    #[cfg(not(feature = "pads"))]
     fn pad_held(&self, _action: usize) -> bool {
         false
     }

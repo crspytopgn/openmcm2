@@ -77,7 +77,10 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 [features]
 default = ["gamepad", "audio", "gyro"]
 # Gamepad support. On Linux it needs libudev (libudev-dev).
-gamepad = ["dep:gilrs"]
+gamepad = ["pads", "dep:gilrs"]
+# The game's pad handling, with no joysticks of its own: for a front end
+# that reads its pad itself (mm2_viewer::PadSource).
+pads = []
 # Gyro steering, off until the Extras setting turns it on. It builds SDL
 # from source (needs CMake and a C compiler); not in the browser.
 gyro = ["gamepad", "dep:sdl3-sys"]

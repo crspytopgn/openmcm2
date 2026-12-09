@@ -6,6 +6,7 @@
 //! ```text
 //! let mut game = Game::new(vec!["mm2-viewer".into(), game_folder])?;
 //! let pull = game.pull_audio(48000.0);    // to the audio thread
+//! game.set_pads(Box::new(my_pad));        // with the `pads` feature
 //! game.start(Box::new(my_host), &instance, surface)?;
 //! while game.frame() {}
 //! game.exit();
@@ -38,6 +39,13 @@ impl Game {
     /// `rate` (frames a second), and its audio thread takes the samples.
     pub fn pull_audio(&self, rate: f32) -> audio::Pull {
         self.app.audio.pull(rate)
+    }
+
+    /// The pad, from the front end's own reading of it (in place of
+    /// gilrs's joysticks).
+    #[cfg(feature = "pads")]
+    pub fn set_pads(&mut self, source: Box<dyn crate::PadSource>) {
+        self.app.pads = Some(crate::pad::Pads::from_source(source));
     }
 
     /// Starts drawing into `surface`, made by `instance` for the screen

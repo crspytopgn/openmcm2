@@ -28,6 +28,10 @@ pub struct PadInfo {
 
 static PAD: Mutex<Option<PadInfo>> = Mutex::new(None);
 
+/// Held by the tests that set the pad in use, one at a time.
+#[cfg(test)]
+pub static PAD_TESTS: Mutex<()> = Mutex::new(());
+
 /// Sets (or clears) the pad in use.
 pub fn set_pad(info: Option<PadInfo>) {
     if let Ok(mut p) = PAD.lock() {
@@ -363,6 +367,7 @@ mod tests {
 
     #[test]
     fn names() {
+        let _one = PAD_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let lang = |id: u32| match id {
             5126 => "Keyboard".to_string(),
             5063 => "Keyboard Left CTRL".to_string(),

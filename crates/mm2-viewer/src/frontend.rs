@@ -807,13 +807,13 @@ impl Frontend {
     }
 
     /// Whether the screen up waits for a joystick input to bind.
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn wants_pad(&self) -> bool {
         matches!(&self.screen, Screen::Extra(s) if s.wants_pad())
     }
 
     /// A joystick button or axis, for the controls page.
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn pad_input(&mut self, audio: &Audio, input: (i32, i32)) -> Next {
         let Screen::Extra(s) = &mut self.screen else {
             return Next::Stay;
@@ -874,7 +874,7 @@ impl Frontend {
 
     /// Where the pad's D-pad can jump the pointer to (see
     /// [`Dlg::targets`]).
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn targets(&mut self) -> Vec<(f32, f32)> {
         let mut targets: Vec<(f32, f32)> = self.dialogs().iter().flat_map(|d| d.targets()).collect();
         // The update note's link and its close box, over the main menu.
@@ -885,14 +885,14 @@ impl Frontend {
     }
 
     /// Whether the pointer is on a slider (see [`Dlg::on_slider`]).
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn on_slider(&mut self) -> bool {
         self.dialogs().iter().any(|d| d.on_slider())
     }
 
     /// The pad's left or right on a slider (see [`Dlg::nudge`]): what it
     /// does, or None when the pointer is on no slider.
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn nudge(&mut self, audio: &Audio, by: i32, now: f32) -> Option<Next> {
         let events = self.dialogs().into_iter().find_map(|d| d.nudge(by))?;
         Some(self.handle(audio, events, now))
@@ -900,7 +900,7 @@ impl Frontend {
 
     /// The pad's up or down at the end of a list (see
     /// [`Dlg::pad_scroll`]): whether the list scrolled.
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn pad_scroll(&mut self, at: (f32, f32), down: bool) -> bool {
         let dialogs = self.dialogs();
         let with_list = dialogs.iter().position(|d| d.list_open());
@@ -913,7 +913,7 @@ impl Frontend {
 
     /// The pad's shoulder buttons: the next tab along (`step` 1) or the
     /// one before (−1), as clicked.
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn step_tab(&mut self, audio: &Audio, step: i32, now: f32) -> Next {
         if self.ghost_ask.is_some() || self.dialogs().iter().any(|d| d.list_open()) {
             return Next::Stay;
