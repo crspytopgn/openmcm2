@@ -83,7 +83,9 @@ const OWN_GLOVE_IN: f32 = 0.03;
 const OWN_GLOVE_LONG: f32 = 0.4;
 const OWN_UPPER_ARM: f32 = 1.0;
 const OWN_FOREARM: f32 = 0.95;
-const OWN_SHOULDER: Vec3 = Vec3::new(0.62, -0.6, -0.1);
+/// The least a grip is from its shoulder, of a whole arm's length.
+const OWN_ARM_FOLDED: f32 = 0.8;
+const OWN_SHOULDER: Vec3 = Vec3::new(0.65, -0.95, -0.25);
 const OWN_UPPER_RINGS: [(f32, f32); 5] = [(-0.08, 0.13), (0.0, 0.165), (0.5, 0.16), (1.0, 0.14), (1.1, 0.11)];
 const OWN_FORE_RINGS: [(f32, f32); 6] = [(-0.1, 0.1), (0.0, 0.13), (0.5, 0.12), (0.85, 0.105), (0.95, 0.095), (1.03, 0.08)];
 /// Along each glove (0 its inner end, 1 its outer): each ring's place and
@@ -508,13 +510,18 @@ impl AnimatedModel {
             let grip = grips[k];
             let mut shoulder = eye + across * side * OWN_SHOULDER.x + Vec3::Y * OWN_SHOULDER.y + ahead * OWN_SHOULDER.z;
             let reach = upper + fore - 0.01;
-            if shoulder.distance(grip) > reach {
-                shoulder = grip + (shoulder - grip).normalize_or(Vec3::Y) * reach;
+            // Not stretched, and not folded up before the eyes either (the
+            // bars at full lock bring a grip back): the shoulder goes with
+            // the grip, as a rider's body turns.
+            let near = OWN_ARM_FOLDED * (upper + fore);
+            let gap = shoulder.distance(grip);
+            if gap > reach || gap < near {
+                shoulder = grip + (shoulder - grip).normalize_or(Vec3::Y) * gap.clamp(near, reach);
             }
             let to = grip - shoulder;
             let d = to.length().max((upper - fore).abs() + 0.01);
             let along = to / to.length().max(1e-4);
-            let pole = across * side - Vec3::Y * 0.5;
+            let pole = across * side - Vec3::Y * 0.8;
             let out = (pole - along * pole.dot(along)).normalize_or(across * side);
             let x = (upper * upper - fore * fore + d * d) / (2.0 * d);
             let h = (upper * upper - x * x).max(0.0).sqrt();
