@@ -8550,33 +8550,13 @@ impl App {
         }
         match event {
             WindowEvent::CloseRequested => self.quit = true,
-            WindowEvent::Focused(on) => {
-                eprintln!("{now:.2}s: the game {} focus", if on { "has" } else { "lost" });
-                self.quiet = !on;
-                // Keys let go while another window had focus (Alt+Tab,
-                // another browser tab) send no release here, so they
-                // would stay held: the gas or a lean stuck on, or Alt
-                // still down so the next Enter goes full screen.
-                if !on {
-                    self.keys.clear();
-                }
-                // An extra: the original played on in the background.
-                if tweaks::get().mute_in_background {
-                    self.audio.set_muted(!on);
-                }
-                self.feel_pad();
-            }
+            WindowEvent::Focused(on) => self.focus(on),
             WindowEvent::Occluded(hidden) => {
                 eprintln!("{now:.2}s: the game is {}", if hidden { "covered" } else { "uncovered" });
                 self.quiet = hidden;
                 self.feel_pad();
             }
-            WindowEvent::Resized(size) => {
-                if let Some(s) = &mut self.state {
-                    (s.config.width, s.config.height) = drawn_size(size.width, size.height);
-                    s.surface.configure(&s.device, &s.config);
-                }
-            }
+            WindowEvent::Resized(size) => self.resize(size.width, size.height),
             // A finger on a touch screen works as the mouse: the menus and
             // the replay player take a tap as a click. The race's own
             // touch buttons are the page's (web/touch.js).
@@ -8992,129 +8972,161 @@ impl App {
                     s.host.set_cursor_visible(!self.looking && !ui::draws_pointer());
                 }
             }
-            WindowEvent::RedrawRequested => {
-                if let Some(n) = self.front.as_mut().and_then(|f| f.take_next()) {
-                    self.next(n);
-                }
-                if self.builder_waiting.is_some() && crate::fs::all_read() {
-                    let file = self.builder_waiting.take().flatten();
-                    #[cfg(target_arch = "wasm32")]
-                    web::track_loading(false);
-                    self.open_builder(file.as_deref());
-                }
-                let now = Instant::now();
-                // The pacing stays capped at a tenth of a second, so a
-                // stall never jumps the world forward; but dynamic
-                // resolution is told the true gap. A phone at a few frames
-                // a second was capped to 0.1 s here, so its governor took
-                // about 6 s of real time to see 1.5 s of frames and step
-                // the picture down.
-                let elapsed = (now - self.last).as_secs_f32();
-                let real = elapsed.min(0.1);
-                self.last = now;
-                // Waiting for the screen, the world moves on in whole beats
-                // of it, so what moves across it does so evenly.
-                // (Asked again each second: the window may move to
-                // another screen.)
-                if self.beat.0.is_none_or(|at| now - at > std::time::Duration::from_secs(1)) {
-                    let hz = self.state.as_ref().and_then(|s| s.host.refresh_millihertz());
-                    self.beat = (Some(now), hz.map(|mhz| 1000.0 / mhz.max(1) as f32));
-                }
-                let beat = self.beat.1.filter(|_| tweaks::get().vsync);
-                let dt = self.pace.even(real, beat);
-                self.frame = dt;
-                // Dynamic resolution: the time a frame should take is the
-                // screen's beat with VSync (60 fps on a faster screen:
-                // sharpness first past that), else the frame cap's or 60 fps.
-                #[cfg(not(target_arch = "wasm32"))]
-                let cap = tweaks::more().fps_cap;
-                #[cfg(target_arch = "wasm32")]
-                let cap = 0;
-                let free = if cap > 0 { 1.0 / cap as f32 } else { 1.0 / 60.0 };
-                let wanted = if tweaks::get().vsync { self.beat.1.unwrap_or(0.0).max(1.0 / 60.0) } else { free };
-                let racing = self.track.is_some() && self.loading.is_none();
-                let governing = racing && self.trailer.is_none() && graphics::showing().is_some_and(|e| e.dynamic);
-                // In a browser, the whole picture too, in either look.
-                #[cfg(target_arch = "wasm32")]
-                if let Some(s) = &self.state {
-                    let (w, h) = s.host.size();
-                    self.picture.frame(racing, governing, elapsed, wanted, most_drawn(w, h));
-                }
-                if governing {
-                    self.dynres.apply(elapsed, wanted);
-                } else if self.track.is_none() {
-                    self.dynres = dynres::Governor::default();
-                    dynres::reset();
-                }
-                self.poll_pads(dt);
-                frame_log("riding");
-                let prep = Instant::now();
-                self.update(dt);
-                let prep = prep.elapsed().as_secs_f32();
-                self.builder_tick(dt);
-                if self.quit {
-                    return;
-                }
-                self.feel_pad();
-                frame_log("drawing");
-                let drawn = Instant::now();
-                self.redraw();
-                if self.dev.page().is_some() {
-                    self.dev.times(elapsed, prep, drawn.elapsed().as_secs_f32());
-                }
-                if let (Some(r), true) = (&self.race, tweaks::more().cut_content && !self.held && !self.in_menus()) {
-                    if self.replay.is_none() {
-                        self.dev.ride(r.racers[r.player].bike.speed(), dt);
-                    }
-                }
-                frame_log("shown");
-                if racing {
-                    let _ = RACE_FRAMES.fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |n| (n < LOGGED_FRAMES).then_some(n + 1));
-                }
-                #[cfg(target_arch = "wasm32")]
-                web::racing(self.race.is_some() && self.replay.is_none() && !self.in_menus());
-                #[cfg(target_arch = "wasm32")]
-                web::building(self.in_builder());
-                #[cfg(target_arch = "wasm32")]
-                web::typing(self.typing_text());
-                if tweaks::get().show_fps != self.fps.is_some() {
-                    self.fps = self.fps.is_none().then(|| (Instant::now(), 0, 0.0));
-                    self.fps_shown = None;
-                }
-                if let Some((since, frames, slowest)) = &mut self.fps {
-                    *frames += 1;
-                    *slowest = slowest.max(dt);
-                    let span = since.elapsed().as_secs_f32();
-                    if span >= 1.0 {
-                        let text = format!(
-                            "{:.0} fps ({:.1} ms a frame, slowest {:.1} ms)",
-                            *frames as f32 / span,
-                            span * 1000.0 / *frames as f32,
-                            *slowest * 1000.0
-                        );
-                        eprintln!("{text}");
-                        self.fps_shown = Some((*frames as f32 / span).round() as u32);
-                        self.fps = Some((Instant::now(), 0, 0.0));
-                    }
-                }
-                // The frame cap extra: a frame no sooner than its share of a
-                // second after the last began.
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let cap = tweaks::more().fps_cap;
-                    if cap > 0 {
-                        let next = now + std::time::Duration::from_secs_f64(1.0 / cap as f64);
-                        let left = next.saturating_duration_since(Instant::now());
-                        if !left.is_zero() {
-                            std::thread::sleep(left);
-                        }
-                    }
-                }
-                if let Some(s) = &self.state {
-                    s.host.request_redraw();
+            WindowEvent::RedrawRequested => self.frame(),
+            _ => {}
+        }
+    }
+
+    /// One frame: the menus' requests, the pads, the world moved on by
+    /// the time since the last, drawn and shown. Sets `quit` to end the
+    /// game.
+    fn frame(&mut self) {
+        if let Some(n) = self.front.as_mut().and_then(|f| f.take_next()) {
+            self.next(n);
+        }
+        if self.builder_waiting.is_some() && crate::fs::all_read() {
+            let file = self.builder_waiting.take().flatten();
+            #[cfg(target_arch = "wasm32")]
+            web::track_loading(false);
+            self.open_builder(file.as_deref());
+        }
+        let now = Instant::now();
+        // The pacing stays capped at a tenth of a second, so a
+        // stall never jumps the world forward; but dynamic
+        // resolution is told the true gap. A phone at a few frames
+        // a second was capped to 0.1 s here, so its governor took
+        // about 6 s of real time to see 1.5 s of frames and step
+        // the picture down.
+        let elapsed = (now - self.last).as_secs_f32();
+        let real = elapsed.min(0.1);
+        self.last = now;
+        // Waiting for the screen, the world moves on in whole beats
+        // of it, so what moves across it does so evenly.
+        // (Asked again each second: the window may move to
+        // another screen.)
+        if self.beat.0.is_none_or(|at| now - at > std::time::Duration::from_secs(1)) {
+            let hz = self.state.as_ref().and_then(|s| s.host.refresh_millihertz());
+            self.beat = (Some(now), hz.map(|mhz| 1000.0 / mhz.max(1) as f32));
+        }
+        let beat = self.beat.1.filter(|_| tweaks::get().vsync);
+        let dt = self.pace.even(real, beat);
+        self.frame = dt;
+        // Dynamic resolution: the time a frame should take is the
+        // screen's beat with VSync (60 fps on a faster screen:
+        // sharpness first past that), else the frame cap's or 60 fps.
+        #[cfg(not(target_arch = "wasm32"))]
+        let cap = tweaks::more().fps_cap;
+        #[cfg(target_arch = "wasm32")]
+        let cap = 0;
+        let free = if cap > 0 { 1.0 / cap as f32 } else { 1.0 / 60.0 };
+        let wanted = if tweaks::get().vsync { self.beat.1.unwrap_or(0.0).max(1.0 / 60.0) } else { free };
+        let racing = self.track.is_some() && self.loading.is_none();
+        let governing = racing && self.trailer.is_none() && graphics::showing().is_some_and(|e| e.dynamic);
+        // In a browser, the whole picture too, in either look.
+        #[cfg(target_arch = "wasm32")]
+        if let Some(s) = &self.state {
+            let (w, h) = s.host.size();
+            self.picture.frame(racing, governing, elapsed, wanted, most_drawn(w, h));
+        }
+        if governing {
+            self.dynres.apply(elapsed, wanted);
+        } else if self.track.is_none() {
+            self.dynres = dynres::Governor::default();
+            dynres::reset();
+        }
+        self.poll_pads(dt);
+        frame_log("riding");
+        let prep = Instant::now();
+        self.update(dt);
+        let prep = prep.elapsed().as_secs_f32();
+        self.builder_tick(dt);
+        if self.quit {
+            return;
+        }
+        self.feel_pad();
+        frame_log("drawing");
+        let drawn = Instant::now();
+        self.redraw();
+        if self.dev.page().is_some() {
+            self.dev.times(elapsed, prep, drawn.elapsed().as_secs_f32());
+        }
+        if let (Some(r), true) = (&self.race, tweaks::more().cut_content && !self.held && !self.in_menus()) {
+            if self.replay.is_none() {
+                self.dev.ride(r.racers[r.player].bike.speed(), dt);
+            }
+        }
+        frame_log("shown");
+        if racing {
+            let _ = RACE_FRAMES.fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |n| (n < LOGGED_FRAMES).then_some(n + 1));
+        }
+        #[cfg(target_arch = "wasm32")]
+        web::racing(self.race.is_some() && self.replay.is_none() && !self.in_menus());
+        #[cfg(target_arch = "wasm32")]
+        web::building(self.in_builder());
+        #[cfg(target_arch = "wasm32")]
+        web::typing(self.typing_text());
+        if tweaks::get().show_fps != self.fps.is_some() {
+            self.fps = self.fps.is_none().then(|| (Instant::now(), 0, 0.0));
+            self.fps_shown = None;
+        }
+        if let Some((since, frames, slowest)) = &mut self.fps {
+            *frames += 1;
+            *slowest = slowest.max(dt);
+            let span = since.elapsed().as_secs_f32();
+            if span >= 1.0 {
+                let text = format!(
+                    "{:.0} fps ({:.1} ms a frame, slowest {:.1} ms)",
+                    *frames as f32 / span,
+                    span * 1000.0 / *frames as f32,
+                    *slowest * 1000.0
+                );
+                eprintln!("{text}");
+                self.fps_shown = Some((*frames as f32 / span).round() as u32);
+                self.fps = Some((Instant::now(), 0, 0.0));
+            }
+        }
+        // The frame cap extra: a frame no sooner than its share of a
+        // second after the last began.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let cap = tweaks::more().fps_cap;
+            if cap > 0 {
+                let next = now + std::time::Duration::from_secs_f64(1.0 / cap as f64);
+                let left = next.saturating_duration_since(Instant::now());
+                if !left.is_zero() {
+                    std::thread::sleep(left);
                 }
             }
-            _ => {}
+        }
+        if let Some(s) = &self.state {
+            s.host.request_redraw();
+        }
+    }
+
+    /// The game's window got or lost the keyboard's focus.
+    fn focus(&mut self, on: bool) {
+        let now = self.start.elapsed().as_secs_f32();
+        eprintln!("{now:.2}s: the game {} focus", if on { "has" } else { "lost" });
+        self.quiet = !on;
+        // Keys let go while another window had focus (Alt+Tab,
+        // another browser tab) send no release here, so they
+        // would stay held: the gas or a lean stuck on, or Alt
+        // still down so the next Enter goes full screen.
+        if !on {
+            self.keys.clear();
+        }
+        // An extra: the original played on in the background.
+        if tweaks::get().mute_in_background {
+            self.audio.set_muted(!on);
+        }
+        self.feel_pad();
+    }
+
+    /// The window's inside is now this many pixels.
+    fn resize(&mut self, width: u32, height: u32) {
+        if let Some(s) = &mut self.state {
+            (s.config.width, s.config.height) = drawn_size(width, height);
+            s.surface.configure(&s.device, &s.config);
         }
     }
 }
