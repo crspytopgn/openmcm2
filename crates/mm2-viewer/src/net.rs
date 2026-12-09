@@ -445,7 +445,11 @@ impl std::str::FromStr for Addr {
 }
 
 /// Desktop WebRTC, for races with browsers and without port forwarding.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "online"))]
+mod rtc;
+/// Without the internet services: local network races only.
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "online")))]
+#[path = "net/rtc_off.rs"]
 mod rtc;
 
 /// Racing with the original game on the local network.

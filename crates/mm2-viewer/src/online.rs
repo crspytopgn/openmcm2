@@ -37,7 +37,13 @@ pub fn post_v4(url: String, body: String) -> Reply {
     request(url, Some(body), true, 1 << 20)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+/// A build without the internet services: every request fails at once.
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "online")))]
+fn request(_url: String, _body: Option<String>, _v4: bool, _limit: u64) -> Reply {
+    Arc::new(Mutex::new(Some(Err("this build has no internet services".into()))))
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "online"))]
 fn request(url: String, body: Option<String>, v4: bool, limit: u64) -> Reply {
     let reply: Reply = Arc::default();
     let out = reply.clone();

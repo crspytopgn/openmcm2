@@ -31,9 +31,9 @@ enum Own {
     /// Not asked for, or not got to yet.
     None,
     /// Opening (its first picture decoding), since this time.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "video"))]
     Opening(crate::own_video::OwnVideo, std::time::Instant),
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "video"))]
     Playing(crate::own_video::OwnVideo),
     /// The browser page is playing it over the game.
     #[cfg(target_arch = "wasm32")]
@@ -108,7 +108,7 @@ impl Screen for Intro {
         }
         match &mut self.own {
             Own::None => {}
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), feature = "video"))]
             Own::Opening(v, since) => {
                 // Give a file that won't decode a few seconds, then the
                 // game's own.
@@ -124,7 +124,7 @@ impl Screen for Intro {
                 }
                 return Go::Stay;
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), feature = "video"))]
             Own::Playing(v) => return if v.done(cx.now) { Go::Back } else { Go::Stay },
             #[cfg(target_arch = "wasm32")]
             Own::Page => {
@@ -149,7 +149,7 @@ impl Screen for Intro {
             .and_then(|p| Dlg::open(cx.ui, p, (0.0, 0.0)))
         else {
             if let Some(path) = own_intro() {
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(all(not(target_arch = "wasm32"), feature = "video"))]
                 match crate::own_video::OwnVideo::open(std::path::Path::new(path)) {
                     Ok(v) => {
                         self.own = Own::Opening(v, std::time::Instant::now());
@@ -157,6 +157,8 @@ impl Screen for Intro {
                     }
                     Err(e) => eprintln!("intro video {path}: {e}; playing the game's own"),
                 }
+                #[cfg(all(not(target_arch = "wasm32"), not(feature = "video")))]
+                eprintln!("intro video {path}: this build plays no videos of its own; playing the game's own");
                 #[cfg(target_arch = "wasm32")]
                 {
                     let _ = path;
@@ -179,13 +181,13 @@ impl Screen for Intro {
             (Some(m), _) => m.draw(gfx, now, [0.0, 0.0, 640.0, 480.0]),
             // The player's own, its shape kept, as big as the window
             // allows.
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), feature = "video"))]
             (None, Own::Playing(v)) => {
                 let rect = gfx.sprites.fit_window(v.aspect());
                 v.draw(gfx, now, rect);
             }
             // Black while it opens, and under the page's.
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), feature = "video"))]
             (None, Own::Opening(..)) => {}
             #[cfg(target_arch = "wasm32")]
             (None, Own::Page) => {}

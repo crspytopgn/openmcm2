@@ -136,7 +136,7 @@ mod pad;
 mod morph;
 mod skin;
 mod movie;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "video"))]
 mod own_video;
 mod net;
 mod objects;
