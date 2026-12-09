@@ -107,6 +107,11 @@ name="MM1 track"            track=MM1_NATION01 riders=8 at=start for=5 cam=pack
 name="MM1 jump"             at=jump@5 for=5 cam=low slow=0.4 slowat=1.0
 name="MM1 bikes, MM2 dome"  track=SX11 riders=8 bikes=mm1 at=start for=5 cam=pack
 
+# From the rider's own eyes: the real helmet cam (enhanced look), arms
+# on the bars, over a jump and soaking up the landing
+name="Helmet cam, jump"     track=NAT01 riders=8 at=jump@20 for=6 cam=race view=5 look=enhanced
+name="Helmet cam, rhythm"   at=jump@30 for=7 cam=race view=5 look=enhanced
+
 # Night Supercross and the last word
 name="Night SX jump"        track=SX11 riders=8 at=jump@8 for=5 cam=front slow=0.35 slowat=1.0 slowfor=1.6
 name="Finale"               track=NAT03 riders=8 at=jump3@30 for=7 cam=low side=34 height=1.5 fov=45 slow=0.25 slowat=1.0

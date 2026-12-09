@@ -70,7 +70,7 @@ pub fn read_list(path: &std::path::Path) -> Result<(Settings, Vec<Shot>), String
 
 /// The earlier versions' default lists ([`fnv`] of each), replaced by the
 /// new one when found unchanged.
-const OLD_DEFAULTS: [u64; 2] = [0x6a65_fef1_2bb6_36af, 0xa4be_8f5c_4627_3649];
+const OLD_DEFAULTS: [u64; 3] = [0x6a65_fef1_2bb6_36af, 0xa4be_8f5c_4627_3649, 0xc76b_1637_6128_8c29];
 
 /// The 64-bit FNV-1a hash.
 fn fnv(bytes: &[u8]) -> u64 {
