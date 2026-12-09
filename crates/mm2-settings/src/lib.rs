@@ -97,9 +97,23 @@ pub fn fitting(sizes: &[(u32, u32, &str)], monitor: Option<(u32, u32)>) -> Optio
     best.map(|z| (z.0, z.1))
 }
 
+/// The folder a front end chose (see [`set_user_dir`]).
+static USER_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Keeps the saves in `dir` from now on, above `MM2_USER_DIR`: for a
+/// front end with no home folder (a games console). Only the first call
+/// counts; false if the folder was already chosen.
+pub fn set_user_dir(dir: PathBuf) -> bool {
+    USER_DIR.set(dir).is_ok()
+}
+
 /// The folder the port keeps its saves in (the same as `mm2-viewer`'s),
-/// where the launcher puts the copied game and its settings too.
+/// where the launcher puts the copied game and its settings too: the one
+/// [`set_user_dir`] chose, else `MM2_USER_DIR`, else the system's place.
 pub fn user_dir() -> PathBuf {
+    if let Some(dir) = USER_DIR.get() {
+        return dir.clone();
+    }
     let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
     if let Some(dir) = env("MM2_USER_DIR") {
         return dir;

@@ -1243,9 +1243,23 @@ pub fn main() -> Result<(), BoxError> {
     run(app)
 }
 
-/// The command line; in a browser, the page address's options, so that
-/// `index.html?enhanced` is `--enhanced`.
+/// The command line a front end gave (see [`set_args`]).
+static ARGS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+/// The command line from now on, the program's name first, for a front
+/// end that has none (a games console). Only the first call counts; false
+/// if it was already set.
+pub fn set_args(args: Vec<String>) -> bool {
+    ARGS.set(args).is_ok()
+}
+
+/// The command line: a front end's ([`set_args`]); else in a browser,
+/// the page address's options, so that `index.html?enhanced` is
+/// `--enhanced`.
 fn args() -> std::vec::IntoIter<String> {
+    if let Some(args) = ARGS.get() {
+        return args.clone().into_iter();
+    }
     #[cfg(target_arch = "wasm32")]
     {
         let query = web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default();
