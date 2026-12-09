@@ -5571,8 +5571,9 @@ struct App {
     /// The Course Builder was asked for while the page was still reading
     /// files in (the browser): it opens on this once they are.
     builder_waiting: Option<Option<PathBuf>>,
-    /// Leave the game at the end of this frame (the builder on its own
-    /// was closed).
+    /// Leave the game: the menus' Quit, Escape, the window's close
+    /// button, or the builder on its own was closed. Whatever drives the
+    /// game (the event loop) ends on it; a frame stops before drawing.
     quit: bool,
     /// Trailer mode (`--trailer`): the game plays its shot list by itself.
     trailer: Option<trailer::Trailer>,
@@ -7603,7 +7604,7 @@ impl App {
     /// controls page, while an action waits, a button or stick pressed
     /// goes to the page to bind instead.
     #[cfg(feature = "gamepad")]
-    fn poll_pads(&mut self, event_loop: &ActiveEventLoop, dt: f32) {
+    fn poll_pads(&mut self, dt: f32) {
         let Some(pads) = &mut self.pads else {
             return;
         };
@@ -7714,7 +7715,7 @@ impl App {
                 let Some(f) = &mut self.front else { return };
                 let next = f.pad_input(&self.audio, input);
                 if !matches!(next, frontend::Next::Stay) {
-                    self.next(next, event_loop);
+                    self.next(next);
                     return;
                 }
             }
@@ -7726,7 +7727,7 @@ impl App {
                 let Some(f) = &mut self.front else { return };
                 let next = f.step_tab(&self.audio, step, now);
                 if !matches!(next, frontend::Next::Stay) {
-                    self.next(next, event_loop);
+                    self.next(next);
                     return;
                 }
             }
@@ -7779,7 +7780,7 @@ impl App {
                 MenuStep::Move(t) => to = Some(t),
                 MenuStep::Done => self.pad_pointing = true,
                 MenuStep::Go(next) => {
-                    self.next(next, event_loop);
+                    self.next(next);
                     return;
                 }
             }
@@ -7805,17 +7806,17 @@ impl App {
             f.mouse_down(x, y);
         } else if !a && was_a && !on_slider {
             let next = f.mouse_up(&self.audio, x, y, now);
-            self.next(next, event_loop);
+            self.next(next);
             return;
         }
         if b && !was_b {
             let next = f.escape(now);
-            self.next(next, event_loop);
+            self.next(next);
         }
     }
 
     #[cfg(not(feature = "gamepad"))]
-    fn poll_pads(&mut self, _event_loop: &ActiveEventLoop, _dt: f32) {}
+    fn poll_pads(&mut self, _dt: f32) {}
 
     /// Runs the pad's motors at this frame's vibration, at the profile's
     /// Force Feedback strength: 0.4 times at the slider's least to three
@@ -8464,10 +8465,10 @@ impl App {
     }
 
     /// Acts on what the menus ask.
-    fn next(&mut self, next: frontend::Next, event_loop: &ActiveEventLoop) {
+    fn next(&mut self, next: frontend::Next) {
         match next {
             frontend::Next::Stay => {}
-            frontend::Next::Quit => event_loop.exit(),
+            frontend::Next::Quit => self.quit = true,
             frontend::Next::Race(setup) => self.load(setup),
             frontend::Next::Replay(path) => self.start_replay(&path),
         }
@@ -8509,6 +8510,26 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        self.on_window_event(id, event);
+        if self.quit {
+            event_loop.exit();
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: winit::event::DeviceId, event: DeviceEvent) {
+        if let (true, DeviceEvent::MouseMotion { delta }, Some(s)) =
+            (self.looking, event, &mut self.state)
+        {
+            s.camera
+                .look(delta.0 as f32 * 0.003, delta.1 as f32 * 0.003);
+        }
+    }
+}
+
+impl App {
+    /// Handles one of the window's events. Quitting sets `quit`; the
+    /// event loop (or whatever drives the game) ends on it.
+    fn on_window_event(&mut self, id: WindowId, event: WindowEvent) {
         #[cfg(target_arch = "wasm32")]
         if self.state.is_none() {
             match web::take_gpu() {
@@ -8529,7 +8550,7 @@ impl ApplicationHandler for App {
             return;
         }
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => self.quit = true,
             WindowEvent::Focused(on) => {
                 eprintln!("{now:.2}s: the game {} focus", if on { "has" } else { "lost" });
                 self.quiet = !on;
@@ -8563,13 +8584,13 @@ impl ApplicationHandler for App {
             WindowEvent::Touch(t) => {
                 use winit::event::TouchPhase;
                 let device_id = t.device_id;
-                self.window_event(event_loop, id, WindowEvent::CursorMoved { device_id, position: t.location });
+                self.on_window_event(id, WindowEvent::CursorMoved { device_id, position: t.location });
                 let state = match t.phase {
                     TouchPhase::Started => ElementState::Pressed,
                     TouchPhase::Ended | TouchPhase::Cancelled => ElementState::Released,
                     TouchPhase::Moved => return,
                 };
-                self.window_event(event_loop, id, WindowEvent::MouseInput { device_id, state, button: MouseButton::Left });
+                self.on_window_event(id, WindowEvent::MouseInput { device_id, state, button: MouseButton::Left });
                 // Told now, not at the next frame: the page opens the
                 // phone's keyboard as this same tap ends, which is the
                 // only time a phone lets it.
@@ -8653,7 +8674,7 @@ impl ApplicationHandler for App {
                 } else {
                     self.preview_drag = None;
                     let next = f.mouse_up(&self.audio, x, y, now);
-                    self.next(next, event_loop);
+                    self.next(next);
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -8686,7 +8707,7 @@ impl ApplicationHandler for App {
                 // Trailer mode: Escape stops it, the right arrow skips a shot.
                 if let (Some(t), ElementState::Pressed, PhysicalKey::Code(code)) = (&mut self.trailer, event.state, event.physical_key) {
                     match code {
-                        KeyCode::Escape => event_loop.exit(),
+                        KeyCode::Escape => self.quit = true,
                         KeyCode::ArrowRight if !event.repeat => t.skip(),
                         _ => {}
                     }
@@ -8700,7 +8721,7 @@ impl ApplicationHandler for App {
                             if code != KeyCode::Escape && !event.repeat {
                                 let next = f.key(&self.audio, code);
                                 if !matches!(next, frontend::Next::Stay) {
-                                    self.next(next, event_loop);
+                                    self.next(next);
                                     return;
                                 }
                             }
@@ -8726,14 +8747,14 @@ impl ApplicationHandler for App {
                         } else if self.in_menus() {
                             if let Some(f) = &mut self.front {
                                 let next = f.escape(now);
-                                self.next(next, event_loop);
+                                self.next(next);
                             }
                         } else if self.front.is_some() || self.builder.is_some() {
                             if self.loading.is_none() {
                                 self.end_race();
                             }
                         } else {
-                            event_loop.exit();
+                            self.quit = true;
                         }
                     }
                     // Photo mode takes the keys: F or Escape goes back,
@@ -8984,7 +9005,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::RedrawRequested => {
                 if let Some(n) = self.front.as_mut().and_then(|f| f.take_next()) {
-                    self.next(n, event_loop);
+                    self.next(n);
                 }
                 if self.builder_waiting.is_some() && crate::fs::all_read() {
                     let file = self.builder_waiting.take().flatten();
@@ -9036,14 +9057,13 @@ impl ApplicationHandler for App {
                     self.dynres = dynres::Governor::default();
                     dynres::reset();
                 }
-                self.poll_pads(event_loop, dt);
+                self.poll_pads(dt);
                 frame_log("riding");
                 let prep = Instant::now();
                 self.update(dt);
                 let prep = prep.elapsed().as_secs_f32();
                 self.builder_tick(dt);
                 if self.quit {
-                    event_loop.exit();
                     return;
                 }
                 self.feel_pad();
@@ -9106,15 +9126,6 @@ impl ApplicationHandler for App {
                 }
             }
             _ => {}
-        }
-    }
-
-    fn device_event(&mut self, _: &ActiveEventLoop, _: winit::event::DeviceId, event: DeviceEvent) {
-        if let (true, DeviceEvent::MouseMotion { delta }, Some(s)) =
-            (self.looking, event, &mut self.state)
-        {
-            s.camera
-                .look(delta.0 as f32 * 0.003, delta.1 as f32 * 0.003);
         }
     }
 }
