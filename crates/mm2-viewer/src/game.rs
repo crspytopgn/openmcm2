@@ -7,7 +7,7 @@
 //! let mut game = Game::new(vec!["mm2-viewer".into(), game_folder])?;
 //! let pull = game.pull_audio(48000.0);    // to the audio thread
 //! game.set_pads(Box::new(my_pad));        // with the `pads` feature
-//! game.start(Box::new(my_host), &instance, surface)?;
+//! game.start(Box::new(my_host), &instance, surface)?;  // or start_on(…, adapter)
 //! while game.frame() {}
 //! game.exit();
 //! ```
@@ -53,12 +53,18 @@ impl Game {
     pub fn start(&mut self, host: Box<dyn Host>, instance: &wgpu::Instance, surface: wgpu::Surface<'static>) -> Result<(), BoxError> {
         graphics::set_screen(host.size());
         let gpu = pollster::block_on(crate::gpu_from(instance, Some(&surface)))?;
-        self.start_with(host, surface, gpu)
+        self.state(host, surface, gpu)
     }
 
-    /// Starts drawing into `surface` with a GPU the front end opened
-    /// itself.
-    pub fn start_with(
+    /// Starts drawing into `surface` on a GPU the front end found itself
+    /// (`adapter`); the game opens the device on it as it wants it.
+    pub fn start_on(&mut self, host: Box<dyn Host>, surface: wgpu::Surface<'static>, adapter: wgpu::Adapter) -> Result<(), BoxError> {
+        graphics::set_screen(host.size());
+        let gpu = pollster::block_on(crate::gpu_on(adapter))?;
+        self.state(host, surface, gpu)
+    }
+
+    fn state(
         &mut self,
         host: Box<dyn Host>,
         surface: wgpu::Surface<'static>,

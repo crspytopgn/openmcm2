@@ -4581,6 +4581,12 @@ async fn gpu_from(
             ..Default::default()
         })
         .await?;
+    gpu_on(adapter).await
+}
+
+/// Opens the device on `adapter` as the game wants it, choosing the
+/// graphics for the card first (the `quality=auto` preset, ray tracing).
+async fn gpu_on(adapter: wgpu::Adapter) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), BoxError> {
     // `quality=auto`: the preset for this card and screen.
     graphics::pick_auto(&adapter.get_info());
     graphics::fit_screen();
