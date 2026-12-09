@@ -1,3 +1,31 @@
+# OpenMCM2 0.9.9
+
+**A real helmet cam, better replay cameras, and the last bits of 1:1 physics.**
+
+* **Real helmet cam.** The Helmet Cam now looks out from the rider's
+  own eyes: your hands stay on the bars, your head stays steadier than
+  the bike, your eyes lead into turns and look down the track, and the
+  view widens a little at speed with a faint goggle edge. It never sees
+  through the bike, the bars or your own helmet. A new Enhanced switch,
+  "Real helmet cam", on with Enhanced.
+* **Fixed: see-through jersey up close.** Since 0.9.8 your own rider
+  could show see-through right at the eye in the Rider Cam and Helmet
+  Cam. That's fixed.
+* **Better replay cameras.** In the Replay editor extra: film cameras
+  (chase, trackside, alongside, helicopter and more, C to switch), a TV
+  director that cuts between cameras by itself and sets one up for
+  each big jump and crash, slow motion that eases in and out, smooth
+  free camera, zoom and tilt, and camera keys kept beside a saved
+  replay. With the extra off, replays are exactly the original's.
+* **Even closer to the original's physics.** The game's own fast
+  square root, its rotation maths in the same order, and the small push
+  out after hitting trees and fences. Rides line up with the original
+  for longer, and stay the same at any frame rate.
+* **New trailer shots** with the helmet cam.
+
+Thanks as always to Andrew Boudreau, whose Motocross Madness 2
+decompilation helps us match the original.
+
 # OpenMCM2 0.9.8
 
 **Riders' jerseys flap in the wind, and more realistic heat haze from the exhausts.**
