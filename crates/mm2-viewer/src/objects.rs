@@ -97,11 +97,26 @@ const OWN_SINK: f32 = 5.0;
 const OWN_ELBOW_CLEAR: f32 = 1.1;
 /// Which way the elbows point, out and up (a rider's elbows-up stance).
 const OWN_ELBOW_OUT: Vec2 = Vec2::new(1.0, 0.25);
-const OWN_UPPER_RINGS: [(f32, f32); 5] = [(-0.08, 0.13), (0.0, 0.165), (0.5, 0.16), (1.0, 0.14), (1.1, 0.11)];
-const OWN_FORE_RINGS: [(f32, f32); 6] = [(-0.1, 0.1), (0.0, 0.13), (0.5, 0.12), (0.85, 0.105), (0.95, 0.095), (1.03, 0.08)];
+/// A ring along an arm: where (0 one joint, 1 the next), its radius, ft,
+/// and how oval (wider out toward the elbow's side, flatter across).
+type OwnRing = (f32, f32, f32);
+/// The upper arm: round at the shoulder, the biceps' swell, rounded off
+/// over the elbow.
+const OWN_UPPER_RINGS: [OwnRing; 8] = [(-0.1, 0.1, 0.0), (-0.04, 0.15, 0.0), (0.1, 0.165, 0.0), (0.45, 0.16, 0.06), (0.8, 0.135, 0.04), (0.98, 0.12, 0.0), (1.06, 0.1, 0.0), (1.11, 0.06, 0.0)];
+/// The forearm: a rounded elbow, the muscle's swell just below it, flat
+/// and narrowing to the wrist.
+const OWN_FORE_RINGS: [OwnRing; 8] = [(-0.11, 0.06, 0.0), (-0.07, 0.1, 0.0), (0.0, 0.12, 0.05), (0.2, 0.135, 0.12), (0.45, 0.12, 0.15), (0.75, 0.095, 0.18), (0.92, 0.08, 0.2), (1.0, 0.075, 0.2)];
+/// The glove's cuff, over the sleeve's end.
+const OWN_CUFF_RINGS: [OwnRing; 5] = [(0.8, 0.085, 0.15), (0.83, 0.1, 0.15), (0.9, 0.1, 0.15), (1.0, 0.095, 0.15), (1.06, 0.08, 0.1)];
 /// Along each glove (0 its inner end, 1 its outer): each ring's place and
 /// radius, ft, rounded at both ends.
-const OWN_GLOVE: [(f32, f32); 6] = [(0.0, 0.05), (0.08, 0.1), (0.25, 0.12), (0.75, 0.12), (0.92, 0.1), (1.0, 0.05)];
+/// The fist along its grip (0 inner end, 1 outer): place, radius, ft, and
+/// how far it rises over the bar to the knuckles (of OWN_FIST_SHIFT).
+const OWN_GLOVE: [(f32, f32, f32); 8] = [(0.0, 0.05, 0.3), (0.06, 0.1, 0.6), (0.2, 0.12, 1.0), (0.4, 0.125, 1.0), (0.6, 0.125, 1.0), (0.8, 0.12, 0.9), (0.94, 0.1, 0.6), (1.0, 0.05, 0.3)];
+/// The fist's shape: higher than deep, its middle up and back over the
+/// bar (fingers round it, knuckles on top).
+const OWN_FIST: Vec2 = Vec2::new(1.12, 0.9);
+const OWN_FIST_SHIFT: Vec3 = Vec3::new(0.0, 0.025, -0.02);
 /// Corners round each of its rings.
 const OWN_SIDES: usize = 14;
 
@@ -1712,22 +1727,55 @@ impl ObjectMesh {
             };
             let forearm = (w - e).normalize_or(Vec3::NEG_Y);
             let glove_looks: Vec<Vertex> = round(forearm).map(|out| nearest(hand, hand_middle + out * 0.12, self)).collect();
-            let sleeve_looks: Vec<Vertex> = round(forearm).map(|out| nearest(elbow, w.lerp(e, 0.5) + out * 0.2, self)).collect();
+            // The sleeves' looks ring by ring: the rider's own sleeve
+            // there, along its limb from joint to joint and round it the
+            // same way (first corner out from the body, as the elbow
+            // points), so its stripes and seams run along the arm.
+            let shoulder_at = joint(&format!("UprArm{name}")).map_or(e + Vec3::Y, at);
+            let limb_looks = |from: Vec3, to: Vec3, frame: usize, rings: &[OwnRing], mesh: &ObjectMesh| -> Vec<Vec<Vertex>> {
+                let along = (to - from).normalize_or(Vec3::NEG_Y);
+                let out = (Vec3::X * side - along * along.x * side).normalize_or(Vec3::Z);
+                let other = along.cross(out);
+                rings
+                    .iter()
+                    .map(|&(t, r, _)| {
+                        let centre = from.lerp(to, t.clamp(0.04, 0.96));
+                        (0..OWN_SIDES)
+                            .map(|k| {
+                                let a = k as f32 / OWN_SIDES as f32 * std::f32::consts::TAU;
+                                nearest(frame, centre + (out * a.cos() + other * a.sin()) * (r + 0.1), mesh)
+                            })
+                            .collect()
+                    })
+                    .collect()
+            };
+            let upper_arm = joint(&format!("UprArm{name}")).unwrap_or(elbow);
+            let upper_looks = limb_looks(shoulder_at, e, upper_arm, &OWN_UPPER_RINGS, self);
+            let fore_looks = limb_looks(e, w, elbow, &OWN_FORE_RINGS, self);
+            let cuff_looks = vec![glove_looks.clone()];
             // A tube: rings (centre, axis, radius, node) joined, both
             // ends shut.
-            let tube = |mesh: &mut ObjectMesh, faces: &mut [(String, Vec<[u32; 3]>)], rings: &[(Vec3, Vec3, f32, u32)], looks: &[Vertex]| {
+            let tube = |mesh: &mut ObjectMesh, faces: &mut [(String, Vec<[u32; 3]>)], rings: &[(Vec3, Vec3, f32, u32, Vec2)], looks: &[Vec<Vertex>]| {
                 let base = mesh.vertices.len() as u32;
                 let n = OWN_SIDES as u32;
-                for &(centre, axis, radius, node) in rings {
-                    for (out, like) in round(axis).zip(looks) {
+                for (r, &(centre, axis, radius, node, squash)) in rings.iter().enumerate() {
+                    let up = round(axis).next().unwrap_or(Vec3::Y);
+                    let other = axis.cross(up);
+                    for (out, like) in round(axis).zip(&looks[r.min(looks.len() - 1)]) {
+                        // Oval: `squash` along its first corner's way and
+                        // across, the normal kept square to the surface.
+                        let (c, s) = (out.dot(up), out.dot(other));
+                        let at = up * c * squash.x + other * s * squash.y;
+                        let normal = (up * c / squash.x + other * s / squash.y).normalize_or(out);
+                        let like = *like;
                         mesh.vertices.push(Vertex {
-                            position: (centre + out * radius).into(),
-                            normal: pack_normal(out.into()),
+                            position: (centre + at * radius).into(),
+                            normal: pack_normal(normal.into()),
                             uv: like.uv,
                             color: like.color,
                             node: node | (like.node & !(NODE | OWN)) | OWN,
                         });
-                        mesh.extras.push(Extra { smooth: out.into(), sway: [0.0; 2] });
+                        mesh.extras.push(Extra { smooth: normal.into(), sway: [0.0; 2] });
                         mesh.derived.push(([0; 3], [0.0; 3]));
                     }
                 }
@@ -1756,18 +1804,22 @@ impl ObjectMesh {
             };
             // The glove, along the grip, outward, on the bars.
             let axis = Vec3::X * side;
-            let glove: Vec<_> = OWN_GLOVE.iter().map(|&(t, r)| (inner.lerp(outer, t), axis, r, bars)).collect();
-            tube(self, faces, &glove, &glove_looks);
+            let glove: Vec<_> = OWN_GLOVE.iter().map(|&(t, r, lift)| (inner.lerp(outer, t) + OWN_FIST_SHIFT * lift, axis, r, bars, OWN_FIST)).collect();
+            tube(self, faces, &glove, &[glove_looks.clone()]);
             // The arm: an upper arm and a forearm, each along its own
             // bone's +y (AnimatedModel::pose_own_arms puts them), from the
             // wrist inside the glove.
             wrists[(side > 0.0) as usize] = inner.lerp(outer, 0.3) + OWN_WRIST;
             shoulders[(side > 0.0) as usize] = joint(&format!("UprArm{name}")).map_or(u32::MAX, |i| i as u32);
             let k = (side > 0.0) as u32;
-            let upper: Vec<_> = OWN_UPPER_RINGS.iter().map(|&(t, r)| (Vec3::Y * t * OWN_UPPER_ARM, Vec3::Y, r, rig_nodes + 2 * k)).collect();
-            tube(self, faces, &upper, &sleeve_looks);
-            let sleeve: Vec<_> = OWN_FORE_RINGS.iter().map(|&(t, r)| (Vec3::Y * t * OWN_FOREARM, Vec3::Y, r, rig_nodes + 2 * k + 1)).collect();
-            tube(self, faces, &sleeve, &sleeve_looks);
+            let ring = |&(t, r, flat): &OwnRing, long: f32, node: u32| (Vec3::Y * t * long, Vec3::Y, r, node, Vec2::new(1.0 + flat, 1.0 - flat));
+            let upper: Vec<_> = OWN_UPPER_RINGS.iter().map(|r| ring(r, OWN_UPPER_ARM, rig_nodes + 2 * k)).collect();
+            tube(self, faces, &upper, &upper_looks);
+            let sleeve: Vec<_> = OWN_FORE_RINGS.iter().map(|r| ring(r, OWN_FOREARM, rig_nodes + 2 * k + 1)).collect();
+            tube(self, faces, &sleeve, &fore_looks);
+            // The glove's cuff over the sleeve's end at the wrist.
+            let cuff: Vec<_> = OWN_CUFF_RINGS.iter().map(|r| ring(r, OWN_FOREARM, rig_nodes + 2 * k + 1)).collect();
+            tube(self, faces, &cuff, &cuff_looks);
         }
         if wrists[0] != Vec3::ZERO && wrists[1] != Vec3::ZERO && !shoulders.contains(&u32::MAX) {
             self.node_count += 4;
