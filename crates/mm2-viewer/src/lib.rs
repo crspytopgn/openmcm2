@@ -8205,6 +8205,7 @@ impl App {
                         crashed: bike.crashed(),
                         tumbling: bike.rider_touching(),
                         velocity: bike.velocity(),
+                        rider_velocity: bike.rider_velocity().unwrap_or(Vec3::ZERO),
                     };
                     self.shake = self.rumble.update(feel, dt);
                 }
