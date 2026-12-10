@@ -28,48 +28,15 @@
 //!
 //! Axis values here are DirectInput's way round, −1 to 1 with Y growing
 //! towards the rider (stick pulled back).
+//!
+//! The joysticks come through gilrs (`gilrs_pads`, the `gamepad`
+//! feature), or from a front end that reads its own pad (a games
+//! console's) through a [`PadSource`].
 
-use std::collections::{HashMap, HashSet};
-use std::time::Duration;
-use web_time::Instant;
+#[cfg(feature = "gamepad")]
+mod gilrs_pads;
 
-use gilrs::ff::{BaseEffect, BaseEffectType, Effect, EffectBuilder};
-use gilrs::{Axis, Button, Gamepad, GamepadId, Gilrs, MappingSource};
-
-/// The axes found resting at an end: each one's rest, −1 or 1, by pad
-/// and native axis code; 0 for one found part of the way out, which
-/// reads nothing until seen in the middle.
-type Rest = HashMap<(GamepadId, u32), f32>;
-
-/// How near the middle an axis must be seen to count as centred.
-const CENTRED: f32 = 0.25;
-
-/// How long after a pad is first seen its axes count as at rest.
-const SETTLE: Duration = Duration::from_millis(1500);
-
-/// The share of a stick's travel the pad in use must be pushed for the
-/// others to be passed over (stick drift is less).
-const IN_USE: f32 = 0.15;
-
-/// A known pad's buttons in DirectInput's order for an Xbox pad, then
-/// the D-pad's four (which DirectInput gave as a hat) as 10 to 13, so
-/// they can be bound too.
-const PAD_BUTTONS: [Button; 14] = [
-    Button::South,
-    Button::East,
-    Button::West,
-    Button::North,
-    Button::LeftTrigger,
-    Button::RightTrigger,
-    Button::Select,
-    Button::Start,
-    Button::LeftThumb,
-    Button::RightThumb,
-    Button::DPadUp,
-    Button::DPadDown,
-    Button::DPadLeft,
-    Button::DPadRight,
-];
+pub use crate::screens::keys::PadFamily;
 
 /// The D-pad's buttons, by DirectInput's number here.
 pub const DPAD_UP: i32 = 10;
@@ -106,84 +73,94 @@ pub enum Press {
     Axis(i32),
 }
 
+/// A pad's trigger, the left or the right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trigger {
+    Left,
+    Right,
+}
+
+/// A pad with a known layout, as a front end reads it: what DirectInput
+/// gives for an Xbox pad.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PadState {
+    /// The buttons down, bit `n` for DirectInput's button `n`: 0 the
+    /// bottom face button (A, ✕), 1 the right (B, ○), 2 the left (X, □),
+    /// 3 the top (Y, △), 4 and 5 the left and right shoulders, 6 Back
+    /// (Create), 7 Start (Options), 8 and 9 the stick clicks, then the
+    /// D-pad as [`DPAD_UP`] to [`DPAD_RIGHT`].
+    pub buttons: u32,
+    /// The left stick's X and Y, then the right's, −1 to 1, Y growing
+    /// towards the rider (the stick pulled back).
+    pub sticks: [f32; 4],
+    /// The left and right triggers, 0 to 1.
+    pub triggers: [f32; 2],
+}
+
+/// A front end's own pad (a games console's).
+pub trait PadSource {
+    /// The pad now; none when none is connected.
+    fn read(&mut self) -> Option<PadState>;
+    /// The pad's name, as people know it.
+    fn name(&self) -> String;
+    /// Whose pad it is, for the controls page to name its buttons as
+    /// they are labelled.
+    fn family(&self) -> PadFamily;
+    /// Whether it can vibrate.
+    fn can_rumble(&self) -> bool {
+        false
+    }
+    /// Runs its heavy and light motors at these strengths, 0 to 1.
+    fn rumble(&mut self, _strength: [f32; 2]) {}
+}
+
+/// Where the joysticks come from.
+enum From {
+    #[cfg(feature = "gamepad")]
+    Gilrs(gilrs_pads::GilrsPads),
+    Front { source: Box<dyn PadSource>, now: Option<PadState> },
+}
+
 pub struct Pads {
-    gilrs: Gilrs,
-    /// The pad last touched: the one that drives the bike.
-    active: Option<GamepadId>,
+    from: From,
     /// Each axis's side last frame on the active pad, to see one cross
     /// half way.
     pushed: [bool; 7],
     /// The buttons down last frame, a bit each.
     held: u32,
-    /// When each pad was first seen, to take its axes at rest.
-    first: HashMap<GamepadId, Instant>,
-    /// The axes resting at an end, and those seen in the middle while
-    /// the pad settles.
-    rest: Rest,
-    centred: HashSet<(GamepadId, u32)>,
-    /// The pads a button or stick has been used on.
-    touched: HashSet<GamepadId>,
-    /// The pads whose axes at rest have been written to the log.
-    logged: HashSet<GamepadId>,
-    /// The pad vibrating: its heavy and light motors, each a steady
-    /// effect turned up and down, and the strengths last asked.
-    motors: Option<(GamepadId, [Effect; 2], [f32; 2])>,
 }
 
 impl Pads {
+    /// The joysticks plugged in, through gilrs.
+    #[cfg(feature = "gamepad")]
     pub fn new() -> Option<Pads> {
-        let gilrs = Gilrs::new()
-            .map_err(|err| eprintln!("no gamepads: {err}"))
-            .ok()?;
-        for (_, pad) in gilrs.gamepads() {
-            eprintln!("joystick: {} ({})", pad.name(), kind_name(&pad));
-        }
-        Some(Pads {
-            gilrs,
-            active: None,
-            pushed: [false; 7],
-            held: 0,
-            first: HashMap::new(),
-            rest: HashMap::new(),
-            centred: HashSet::new(),
-            touched: HashSet::new(),
-            logged: HashSet::new(),
-            motors: None,
-        })
+        gilrs_pads::GilrsPads::new().map(|g| Pads::with(From::Gilrs(g)))
+    }
+
+    /// A front end's own pad.
+    pub fn from_source(mut source: Box<dyn PadSource>) -> Pads {
+        let now = source.read();
+        Pads::with(From::Front { source, now })
+    }
+
+    fn with(from: From) -> Pads {
+        Pads { from, pushed: [false; 7], held: 0 }
     }
 
     /// Takes the joysticks' events; the pad a button or a stick moves on
     /// becomes the one in use. Returns the active pad's new presses.
     pub fn poll(&mut self) -> Vec<Press> {
-        use gilrs::EventType::*;
-        while let Some(ev) = self.gilrs.next_event() {
-            match ev.event {
-                ButtonPressed(..) => self.take(ev.id),
-                AxisChanged(_, v, code)
-                    if v.abs() > PUSHED && !self.rest.contains_key(&(ev.id, code.into_u32())) =>
-                {
-                    self.take(ev.id)
-                }
-                Connected => {
-                    let pad = self.gilrs.gamepad(ev.id);
-                    eprintln!("joystick: {} ({})", pad.name(), kind_name(&pad));
-                }
-                Disconnected => {
-                    if self.active == Some(ev.id) {
-                        self.active = None;
-                    }
-                    self.first.remove(&ev.id);
-                    self.rest.retain(|&(id, _), _| id != ev.id);
-                    self.centred.retain(|&(id, _)| id != ev.id);
-                    self.touched.remove(&ev.id);
-                }
-                _ => {}
+        let any = match &mut self.from {
+            #[cfg(feature = "gamepad")]
+            From::Gilrs(g) => g.events(),
+            From::Front { source, now } => {
+                *now = source.read();
+                now.is_some()
             }
-        }
-        self.settle();
+        };
         // Every pad and stick plugged in counts together, so a stick and
         // a separate throttle (or a wheel and its pedals) work as one.
-        if self.gilrs.gamepads().next().is_none() {
+        if !any {
             return Vec::new();
         }
         let held = (0..32).filter(|&n| self.button(n)).fold(0u32, |m, n| m | 1 << n);
@@ -193,7 +170,7 @@ impl Pads {
             // its triggers, which rest half way.
             pushed[i] = i != 2 && self.axis(code).is_some_and(|v| v.abs() > PUSHED);
         }
-        pushed[6] = self.gilrs.gamepads().any(|(_, p)| throttle(&p).is_some_and(|v| v > PUSHED));
+        pushed[6] = self.lever_pushed();
         let fresh = held & !self.held;
         self.held = held;
         let mut out = Vec::new();
@@ -211,182 +188,119 @@ impl Pads {
         out
     }
 
+    /// Whether a stick's throttle lever is pushed over half way.
+    fn lever_pushed(&self) -> bool {
+        match &self.from {
+            #[cfg(feature = "gamepad")]
+            From::Gilrs(g) => g.lever_pushed(),
+            From::Front { .. } => false,
+        }
+    }
+
+    /// The front end's pad now.
+    fn state(&self) -> Option<&PadState> {
+        match &self.from {
+            #[cfg(feature = "gamepad")]
+            From::Gilrs(_) => None,
+            From::Front { now, .. } => now.as_ref(),
+        }
+    }
+
     /// What the pad does to the menus' pointer: the left stick's push
     /// (x, y, screen-down positive), and A and B held. (The D-pad jumps
     /// between the buttons instead: its presses.) A stick read as it
     /// comes moves the pointer with its hat too.
     pub fn pointer(&self) -> ([f32; 2], bool, bool) {
-        let Some(pad) = self.pad() else {
-            return ([0.0; 2], false, false);
-        };
-        let mut v = [
-            axis(&pad, -3, &self.rest).unwrap_or(0.0),
-            axis(&pad, -5, &self.rest).unwrap_or(0.0),
-        ];
-        if !known(&pad) {
-            for (b, i, s) in [
-                (Button::DPadLeft, 0, -1.0),
-                (Button::DPadRight, 0, 1.0),
-                (Button::DPadUp, 1, -1.0),
-                (Button::DPadDown, 1, 1.0),
-            ] {
-                if pad.is_pressed(b) {
-                    v[i] = s;
-                }
-            }
+        #[cfg(feature = "gamepad")]
+        if let From::Gilrs(g) = &self.from {
+            return g.pointer();
         }
-        (v, button(&pad, 0), button(&pad, 1))
+        match self.state() {
+            Some(s) => ([s.sticks[0], s.sticks[1]], self.button(0), self.button(1)),
+            None => ([0.0; 2], false, false),
+        }
     }
 
     /// Whether DirectInput's button `n` is down on any pad or stick.
     pub fn button(&self, n: i32) -> bool {
-        self.gilrs.gamepads().any(|(_, p)| button(&p, n))
+        #[cfg(feature = "gamepad")]
+        if let From::Gilrs(g) = &self.from {
+            return g.button(n);
+        }
+        (0..32).contains(&n) && self.state().is_some_and(|s| s.buttons >> n & 1 != 0)
     }
 
     /// An axis (−3 X to −13 RZ): the pad in use's, unless it sits in
     /// the middle, when the one pushed furthest over every pad and stick
     /// (a stick and a separate throttle, say, work as one).
     pub fn axis(&self, code: i32) -> Option<f32> {
-        let own = self.pad().and_then(|p| axis(&p, code, &self.rest));
-        if own.is_some_and(|v| v.abs() >= IN_USE) {
-            return own;
+        #[cfg(feature = "gamepad")]
+        if let From::Gilrs(g) = &self.from {
+            return g.axis(code);
         }
-        self.gilrs
-            .gamepads()
-            .filter(|(id, _)| self.touched.contains(id))
-            .filter_map(|(_, p)| axis(&p, code, &self.rest))
-            .chain(own)
-            .reduce(|a, b| if b.abs() > a.abs() { b } else { a })
+        let s = self.state()?;
+        // DirectInput gives an Xbox pad's triggers as one Z axis, the
+        // left trigger one way and the right the other; it has no RZ.
+        match code {
+            -3 => Some(s.sticks[0]),
+            -5 => Some(s.sticks[1]),
+            -7 => Some(s.triggers[0] - s.triggers[1]),
+            -9 => Some(s.sticks[2]),
+            -11 => Some(s.sticks[3]),
+            _ => None,
+        }
     }
 
     /// Accelerate on the Z axis: a stick's throttle lever (a separate
-    /// throttle counts), else a pad's Z, as `throttle_axis`.
+    /// throttle counts), else a pad's Z, as `throttle_from`.
     pub fn throttle_axis(&self, code: i32) -> Option<f32> {
-        let lever = self.gilrs.gamepads().find(|(_, p)| throttle(p).is_some());
-        match lever {
-            Some((_, p)) => throttle_axis(&p, code, &self.rest),
-            None => self.pad().and_then(|p| throttle_axis(&p, code, &self.rest)),
+        #[cfg(feature = "gamepad")]
+        if let From::Gilrs(g) = &self.from {
+            return g.throttle_axis(code);
         }
+        throttle_from(code, None, |c| self.axis(c))
     }
 
     /// A pad's trigger, the furthest pulled over every pad, 0 to 1.
-    pub fn trigger(&self, b: Button) -> f32 {
-        self.gilrs
-            .gamepads()
-            .map(|(_, p)| p.button_data(b).map_or(0.0, |d| d.value()))
-            .fold(0.0, f32::max)
+    pub fn trigger(&self, t: Trigger) -> f32 {
+        #[cfg(feature = "gamepad")]
+        if let From::Gilrs(g) = &self.from {
+            return g.trigger(t);
+        }
+        self.state().map_or(0.0, |s| s.triggers[t as usize])
     }
 
     /// The pad in use as the controls page names it.
     pub fn info(&self) -> Option<crate::screens::keys::PadInfo> {
-        use crate::screens::keys::{PadFamily, PadInfo};
-        let pad = self.pad()?;
-        let family = known(&pad).then(|| match pad.vendor_id() {
-            Some(0x054c) => PadFamily::PlayStation,
-            Some(0x057e) => PadFamily::Nintendo,
-            _ => PadFamily::Xbox,
-        });
-        Some(PadInfo {
-            family,
-            name: plain_name(pad.name()),
-            device: self.device(),
-            rumble: can_rumble(&pad),
-        })
+        match &self.from {
+            #[cfg(feature = "gamepad")]
+            From::Gilrs(g) => g.info(),
+            From::Front { source, now } => now.map(|_| crate::screens::keys::PadInfo {
+                family: Some(source.family()),
+                name: source.name(),
+                device: self.device(),
+                rumble: source.can_rumble(),
+            }),
+        }
     }
 
     /// Runs the pad in use's heavy and light motors at these strengths,
     /// 0 to 1 (the others stop).
     pub fn rumble(&mut self, strength: [f32; 2]) {
-        // In a browser the page vibrates the pad (gilrs has no motors there).
-        #[cfg(target_arch = "wasm32")]
-        {
-            let name = self.pad().map(|p| p.name().to_string());
-            crate::web::rumble(name.as_deref(), strength);
-            return;
-        }
-        #[allow(unreachable_code)]
-        let id = self.pad().filter(|p| p.is_ff_supported()).map(|p| p.id());
-        if self.motors.as_ref().map(|m| m.0) != id {
-            self.motors = id.and_then(|id| Some((id, motors(&mut self.gilrs, id)?, [0.0; 2])));
-            if let Some((id, ..)) = &self.motors {
-                eprintln!("vibration: on {}", self.gilrs.gamepad(*id).name());
-            }
-        }
-        let Some((_, effects, was)) = &mut self.motors else { return };
-        for ((effect, was), s) in effects.iter().zip(was.iter_mut()).zip(strength) {
-            // Each change is a message to gilrs's effect thread.
-            if (s - *was).abs() > 0.02 || (s == 0.0 && *was != 0.0) {
-                let _ = effect.set_gain(s);
-                *was = s;
-            }
+        match &mut self.from {
+            #[cfg(feature = "gamepad")]
+            From::Gilrs(g) => g.rumble(strength),
+            From::Front { source, .. } => source.rumble(strength),
         }
     }
 
-    /// Takes each pad's axes at rest in its first moments: one past nine
-    /// tenths and not seen in the middle rests at that end; one part of
-    /// the way out reads nothing until it comes back to the middle.
-    fn settle(&mut self) {
-        let now = Instant::now();
-        for (id, pad) in self.gilrs.gamepads() {
-            let since = *self.first.entry(id).or_insert(now);
-            let settling = now.duration_since(since) <= SETTLE;
-            if !settling && self.logged.insert(id) {
-                // For a player's log: what the pad is and where it rests.
-                let axes: Vec<String> = pad
-                    .state()
-                    .axes()
-                    .map(|(code, data)| format!("{:#x}={:+.2}", code.into_u32() & 0xffff, data.value()))
-                    .collect();
-                eprintln!(
-                    "joystick: {} ({:04x}:{:04x}, {:?}) axes at rest: {}",
-                    pad.name(),
-                    pad.vendor_id().unwrap_or(0),
-                    pad.product_id().unwrap_or(0),
-                    pad.mapping_source(),
-                    if axes.is_empty() { "none moved".to_string() } else { axes.join(" ") },
-                );
-            }
-            for (code, data) in pad.state().axes() {
-                let key = (id, code.into_u32());
-                let v = data.value();
-                if !settling {
-                    // A doubtful axis is trusted once seen in the middle.
-                    if self.rest.get(&key) == Some(&0.0) && v.abs() < CENTRED {
-                        eprintln!("joystick: {} axis {:#x} centred", pad.name(), key.1);
-                        self.rest.remove(&key);
-                    }
-                    continue;
-                }
-                if v.abs() < CENTRED {
-                    self.centred.insert(key);
-                    self.rest.remove(&key);
-                } else if !self.centred.contains(&key) && !self.rest.contains_key(&key) {
-                    let r = if v.abs() > 0.9 { v.signum() } else { 0.0 };
-                    eprintln!("joystick: {} axis {:#x} rests at {v:+.2}", pad.name(), key.1);
-                    self.rest.insert(key, r);
-                }
-            }
+    /// Whether a pad or stick is plugged in.
+    pub fn has_pad(&self) -> bool {
+        match &self.from {
+            #[cfg(feature = "gamepad")]
+            From::Gilrs(g) => g.has_pad(),
+            From::Front { now, .. } => now.is_some(),
         }
-    }
-
-    fn take(&mut self, id: GamepadId) {
-        self.touched.insert(id);
-        if self.active != Some(id) {
-            let pad = self.gilrs.gamepad(id);
-            eprintln!("joystick in use: {} ({})", pad.name(), kind_name(&pad));
-            self.active = Some(id);
-        }
-    }
-
-    /// The pad in use: the last one touched, else the first game pad
-    /// connected, else the first stick.
-    pub fn pad(&self) -> Option<Gamepad<'_>> {
-        if let Some(p) = self.active.and_then(|id| self.gilrs.connected_gamepad(id)) {
-            return Some(p);
-        }
-        let mut all = self.gilrs.gamepads().map(|(_, p)| p);
-        let first = self.gilrs.gamepads().next().map(|(_, p)| p);
-        all.find(|p| known(p)).or(first)
     }
 
     /// The device the controls page and `control.ctl` file the pad
@@ -395,45 +309,33 @@ impl Pads {
     /// stick 1 (2 Axis, 4+ Button Joystick). With none it is 6, the
     /// keyboard.
     pub fn device(&self) -> usize {
-        match self.pad() {
-            Some(p) if known(&p) => 3,
-            Some(_) => 1,
-            None => crate::input::KEYBOARD,
+        match &self.from {
+            #[cfg(feature = "gamepad")]
+            From::Gilrs(g) => g.device(),
+            From::Front { now: Some(_), .. } => 3,
+            From::Front { now: None, .. } => crate::input::KEYBOARD,
         }
     }
 }
 
-/// A pad's heavy and light motors, each running for good at no strength.
-fn motors(gilrs: &mut Gilrs, id: GamepadId) -> Option<[Effect; 2]> {
-    let mut motor = |kind| {
-        let effect = EffectBuilder::new()
-            .add_effect(BaseEffect { kind, ..Default::default() })
-            .gamepads(&[id])
-            .gain(0.0)
-            .finish(gilrs)
-            .map_err(|err| eprintln!("no vibration: {err}"))
-            .ok()?;
-        effect.play().ok()?;
-        Some(effect)
+/// Accelerate bound to the Z axis (−7, or its other half −6): how far
+/// open, 0 to 1, from a stick's throttle lever when it has one (`lever`),
+/// else the pad's Z. The game makes this axis 0 to 1 over Z's range
+/// (0x449e20), Z read as range − Z, with nothing below 0.2. (Bound to RZ
+/// the game's axis is stuck at 1; here RZ reads like Z.)
+fn throttle_from(code: i32, lever: Option<f32>, axis: impl Fn(i32) -> Option<f32>) -> Option<f32> {
+    let v = match code {
+        -7 | -6 => lever.or_else(|| axis(-7).map(|z| (1.0 - z) * 0.5))?,
+        -13 | -12 => (1.0 - axis(-13)?) * 0.5,
+        _ => return None,
     };
-    Some([
-        motor(BaseEffectType::Strong { magnitude: u16::MAX })?,
-        motor(BaseEffectType::Weak { magnitude: u16::MAX })?,
-    ])
-}
-
-/// Whether the pad can vibrate: through gilrs, or in a browser through
-/// the page.
-fn can_rumble(pad: &Gamepad) -> bool {
-    #[cfg(target_arch = "wasm32")]
-    return crate::web::can_rumble(pad.name());
-    #[cfg(not(target_arch = "wasm32"))]
-    pad.is_ff_supported()
+    Some(if v <= THROTTLE_FLOOR { 0.0 } else { v })
 }
 
 /// A pad's name as people know it. Browsers add their own tags: Chrome
 /// "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product:
 /// 0b13)", Firefox "045e-0b13-Xbox Wireless Controller".
+#[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
 fn plain_name(name: &str) -> String {
     let mut n = name.trim();
     if let Some(at) = n.rfind(" (") {
@@ -453,177 +355,9 @@ fn plain_name(name: &str) -> String {
     n.trim().to_string()
 }
 
-/// Whether gilrs knows the pad's layout (an Xbox, PlayStation, Switch or
-/// other pad in the SDL list), rather than a stick read as it comes.
-fn known(pad: &Gamepad) -> bool {
-    pad.mapping_source() != MappingSource::None
-}
-
-fn kind_name(pad: &Gamepad) -> &'static str {
-    if known(pad) {
-        "game pad"
-    } else {
-        "joystick"
-    }
-}
-
-/// Whether DirectInput's button `n` is down.
-pub fn button(pad: &Gamepad, n: i32) -> bool {
-    let Ok(n) = usize::try_from(n) else {
-        return false;
-    };
-    if known(pad) {
-        return PAD_BUTTONS.get(n).is_some_and(|&b| pad.is_pressed(b));
-    }
-    pad.state()
-        .buttons()
-        .any(|(code, data)| data.is_pressed() && raw_button(code.into_u32()) == Some(n))
-}
-
-/// An axis (−3 X to −13 RZ), DirectInput's way round; `None` when the
-/// stick has no such axis.
-pub fn axis(pad: &Gamepad, code: i32, rest: &Rest) -> Option<f32> {
-    let i = AXES.iter().position(|&c| c == code)?;
-    if known(pad) {
-        // DirectInput gives an Xbox pad's triggers as one Z axis, the
-        // left trigger one way and the right the other.
-        if i == 2 {
-            let t = |b| pad.button_data(b).map_or(0.0, |d| d.value());
-            return Some(t(Button::LeftTrigger2) - t(Button::RightTrigger2));
-        }
-        let (a, sign) = [
-            (Axis::LeftStickX, 1.0),
-            (Axis::LeftStickY, -1.0),
-            (Axis::LeftZ, 1.0),
-            (Axis::RightStickX, 1.0),
-            (Axis::RightStickY, -1.0),
-            (Axis::RightZ, 1.0),
-        ][i];
-        let code = pad.axis_code(a)?;
-        let v = pad.state().axis_data(code)?.value();
-        return Some(from_rest(pad, code.into_u32(), v, rest) * sign);
-    }
-    raw_axis(pad, i, Some(rest))
-}
-
-/// An axis's value from its rest: as it is if it rests in the middle,
-/// else 0 at rest to ±1 at its other end.
-fn from_rest(pad: &Gamepad, code: u32, v: f32, rest: &Rest) -> f32 {
-    match rest.get(&(pad.id(), code)) {
-        Some(&r) if r == 0.0 => 0.0,
-        Some(r) => (v - r) * 0.5,
-        None => v,
-    }
-}
-
-/// A stick's throttle lever, 0 pulled back to 1 pushed forward: its Z
-/// axis, which the game reads the other way round (0x4c7ee0 takes
-/// range − Z), or a slider when it has no Z, as many sticks report
-/// their throttle.
-pub fn throttle(pad: &Gamepad) -> Option<f32> {
-    if known(pad) {
-        return None;
-    }
-    let z = raw_axis(pad, 2, None).or_else(|| raw_axis(pad, 6, None))?;
-    Some((1.0 - z) * 0.5)
-}
-
-/// Accelerate bound to the Z axis (−7, or its other half −6): how far
-/// open, 0 to 1. The game makes this axis 0 to 1 over Z's range
-/// (0x449e20), Z read as range − Z, with nothing below 0.2. (Bound to RZ
-/// the game's axis is stuck at 1; here RZ reads like Z.)
-pub fn throttle_axis(pad: &Gamepad, code: i32, rest: &Rest) -> Option<f32> {
-    let v = match code {
-        -7 | -6 => throttle(pad).or_else(|| axis(pad, -7, rest).map(|z| (1.0 - z) * 0.5))?,
-        -13 | -12 => (1.0 - axis(pad, -13, rest)?) * 0.5,
-        _ => return None,
-    };
-    Some(if v <= THROTTLE_FLOOR { 0.0 } else { v })
-}
-
-/// A stick's own axis by DirectInput's place (0 X to 5 RZ, 6 the
-/// slider), the way round DirectInput gives it; read from its rest when
-/// given the rests (not for a throttle lever, which rests at an end).
-fn raw_axis(pad: &Gamepad, i: usize, rest: Option<&Rest>) -> Option<f32> {
-    let (code, data) = pad
-        .state()
-        .axes()
-        .find(|(code, _)| raw_axis_place(code.into_u32()) == Some(i))?;
-    // gilrs turns the axes it takes for Y round so that up is positive;
-    // DirectInput (and the HID report) has down positive.
-    let flipped = [Axis::LeftStickY, Axis::RightStickY]
-        .into_iter()
-        .any(|a| pad.axis_code(a) == Some(code));
-    let v = match rest {
-        Some(rest) => from_rest(pad, code.into_u32(), data.value(), rest),
-        None => data.value(),
-    };
-    Some(if flipped { -v } else { v })
-}
-
-/// The DirectInput button number of a stick's native button code.
-fn raw_button(code: u32) -> Option<usize> {
-    let (kind, n) = (code >> 16, (code & 0xffff) as usize);
-    if cfg!(target_os = "macos") {
-        // HID: the button page, usages from 1.
-        (kind == 0x09 && n >= 1).then(|| n - 1)
-    } else if cfg!(target_os = "linux") {
-        // evdev: BTN_JOYSTICK on, then the pad block, then BTN_TRIGGER_HAPPY.
-        match (kind, n) {
-            (1, 0x120..=0x12f) => Some(n - 0x120),
-            (1, 0x130..=0x13f) => Some(n - 0x130),
-            (1, 0x2c0..=0x2e7) => Some(n - 0x2c0 + 16),
-            _ => None,
-        }
-    } else {
-        // Windows.Gaming.Input: kind 0 buttons, by index.
-        (kind == 0).then_some(n)
-    }
-}
-
-/// DirectInput's place (0 X to 5 RZ, 6 a slider or throttle) of a
-/// stick's native axis code.
-fn raw_axis_place(code: u32) -> Option<usize> {
-    let (kind, n) = (code >> 16, code & 0xffff);
-    if cfg!(target_os = "macos") {
-        match (kind, n) {
-            // Generic desktop X, Y, Z, Rx, Ry, Rz, then the slider and dial.
-            (0x01, 0x30..=0x35) => Some((n - 0x30) as usize),
-            (0x01, 0x36 | 0x37) => Some(6),
-            // Simulation controls: the throttle.
-            (0x02, 0xbb) => Some(6),
-            _ => None,
-        }
-    } else if cfg!(target_os = "linux") {
-        // evdev ABS_X to ABS_RZ, then ABS_THROTTLE.
-        match (kind, n) {
-            (3, 0..=5) => Some(n as usize),
-            (3, 6) => Some(6),
-            _ => None,
-        }
-    } else {
-        // Windows.Gaming.Input: kind 1 axes, by index.
-        match (kind, n) {
-            (1, 0..=5) => Some(n as usize),
-            (1, 6) => Some(6),
-            _ => None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn native_codes() {
-        if cfg!(target_os = "linux") {
-            assert_eq!(raw_button((1 << 16) | 0x120), Some(0));
-            assert_eq!(raw_button((1 << 16) | 0x12b), Some(11));
-            assert_eq!(raw_axis_place((3 << 16) | 2), Some(2));
-            assert_eq!(raw_axis_place((3 << 16) | 0x10), None);
-        }
-    }
 
     #[test]
     fn browser_names() {
@@ -634,5 +368,81 @@ mod tests {
         assert_eq!(plain_name("054c-05c4-Wireless Controller"), "Wireless Controller");
         assert_eq!(plain_name("Xbox 360 Controller (XInput STANDARD GAMEPAD)"), "Xbox 360 Controller");
         assert_eq!(plain_name("Logitech Extreme 3D (rev 2)"), "Logitech Extreme 3D (rev 2)");
+    }
+
+    /// A front end's pad, read from a list of states.
+    struct Script(Vec<Option<PadState>>);
+
+    impl PadSource for Script {
+        fn read(&mut self) -> Option<PadState> {
+            if self.0.is_empty() { None } else { self.0.remove(0) }
+        }
+        fn name(&self) -> String {
+            "Wireless Controller".into()
+        }
+        fn family(&self) -> PadFamily {
+            PadFamily::PlayStation
+        }
+    }
+
+    #[test]
+    fn a_front_ends_pad_reads_as_directinput_would() {
+        // Polling names the pad in use for the controls page.
+        let _one = crate::screens::keys::PAD_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let idle = PadState::default();
+        let cross = PadState { buttons: 1, ..idle };
+        let up = PadState { buttons: 1 << DPAD_UP, ..idle };
+        let leaned = PadState { sticks: [0.0, 0.8, 0.0, 0.0], triggers: [0.0, 1.0], ..idle };
+        let mut pads = Pads::from_source(Box::new(Script(vec![
+            Some(idle),
+            Some(idle),
+            Some(cross),
+            Some(cross),
+            Some(up),
+            Some(leaned),
+            Some(leaned),
+            None,
+        ])));
+        // Read once on making: a game pad, before the first poll.
+        assert!(pads.has_pad());
+        assert_eq!(pads.device(), 3);
+        assert_eq!(pads.poll(), vec![]);
+        // A press counts once, while held it doesn't again.
+        assert_eq!(pads.poll(), vec![Press::Button(0)]);
+        assert_eq!(pads.pointer(), ([0.0, 0.0], true, false));
+        assert_eq!(pads.poll(), vec![]);
+        assert_eq!(pads.poll(), vec![Press::Button(DPAD_UP)]);
+        // Y pulled back crosses half way; the right trigger is Z's other
+        // side and full gas.
+        assert_eq!(pads.poll(), vec![Press::Axis(-5)]);
+        assert_eq!(pads.axis(-5), Some(0.8));
+        assert_eq!(pads.axis(-7), Some(-1.0));
+        assert_eq!(pads.axis(-13), None);
+        assert_eq!(pads.trigger(Trigger::Right), 1.0);
+        assert_eq!(pads.throttle_axis(-7), Some(1.0));
+        let info = pads.info().unwrap();
+        assert_eq!((info.family, info.name.as_str(), info.device), (Some(PadFamily::PlayStation), "Wireless Controller", 3));
+        assert_eq!(pads.poll(), vec![]);
+        // Gone: nothing held, and the keyboard's again.
+        assert_eq!(pads.poll(), vec![]);
+        assert!(!pads.has_pad());
+        assert!(!pads.button(0));
+        assert_eq!(pads.device(), crate::input::KEYBOARD);
+        // As with gilrs, the page keeps naming the pad last used.
+        assert!(crate::screens::keys::pad().is_some());
+        crate::screens::keys::set_pad(None);
+    }
+
+    #[test]
+    fn the_throttle_from_z_or_a_lever() {
+        let z = |v: f32| move |c: i32| (c == -7).then_some(v);
+        // Z: the left trigger one way (no gas), the right the other.
+        assert_eq!(throttle_from(-7, None, z(1.0)), Some(0.0));
+        assert_eq!(throttle_from(-7, None, z(-1.0)), Some(1.0));
+        // Nothing below 0.2.
+        assert_eq!(throttle_from(-7, None, z(0.7)), Some(0.0));
+        assert_eq!(throttle_from(-7, Some(0.6), z(1.0)), Some(0.6));
+        assert_eq!(throttle_from(-13, None, z(0.0)), None);
+        assert_eq!(throttle_from(-3, None, z(0.0)), None);
     }
 }

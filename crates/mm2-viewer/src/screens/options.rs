@@ -182,6 +182,59 @@ fn sound_sliders(p: &mut Profile) -> [(&'static str, &mut u32); 2] {
     ]
 }
 
+/// The fork's Music Volume slider on the Sound page (music in races, which
+/// the original has none of; see crate::music).
+const MUSIC_SLIDER: &str = "MusicVolumeSlider";
+
+/// Fits the Music Volume slider into the Sound page's volume box, under
+/// In-game Volume as far below it as that is below User Interface Volume,
+/// with Quality and its two choices moved onto one line under it.
+fn add_music_slider(d: &mut Dlg, volume: u32) {
+    let at = |n: &str| d.place_of(n);
+    let (Some(ui_text), Some(text), Some(slider), Some(quality), Some(eight), Some(sixteen)) = (
+        at("UserInterfaceVolumeText"),
+        at("InGameVolumeText"),
+        at("InGameVolumeSlider"),
+        at("rbwLabel1"),
+        at("Rad8Bit"),
+        at("Rad16Bit"),
+    ) else {
+        return;
+    };
+    // Under both boxes, in their labels' letters: where the songs go.
+    if let (Some(left), Some(right)) = (at("SoundSettingsBox"), at("VolumeSettingsBox")) {
+        let top = left[1].max(right[1]) + left[3].max(right[3]) + 10;
+        d.add_copy("InGameVolumeText", "MusicFolderText", [left[0], top, right[0] + right[2] - left[0], 36]);
+        d.set_text("MusicFolderText", music_folder_text());
+        if let Some(c) = d.ctl("MusicFolderText") {
+            c.wrap = true;
+        }
+    }
+    let step = text[1] - ui_text[1];
+    d.add_copy("InGameVolumeText", "MusicVolumeText", [text[0], text[1] + step, text[2], text[3]]);
+    d.set_text("MusicVolumeText", "Music Volume (races)");
+    d.add_copy("InGameVolumeSlider", MUSIC_SLIDER, [slider[0], slider[1] + step, slider[2], slider[3]]);
+    d.set_tip(MUSIC_SLIDER, "How loud your own songs play in races. Far left is off.");
+    d.set_slider(MUSIC_SLIDER, volume, None);
+    let y = slider[1] + step + slider[3] + 6;
+    d.move_to("rbwLabel1", [quality[0], y, quality[2], quality[3]]);
+    d.move_to("Rad8Bit", [quality[0] + 82, y, 70, eight[3]]);
+    d.move_to("Rad16Bit", [quality[0] + 152, y, 80, sixteen[3]]);
+}
+
+/// What the Sound page says about the music folder.
+fn music_folder_text() -> String {
+    let dir = crate::music::dir();
+    match crate::music::pieces(&dir).len() {
+        0 => format!(
+            "Music in races: put your own songs (.ogg or .wav) in {}. With none there, races have no music, as in the original game.",
+            dir.display()
+        ),
+        1 => format!("Music in races: 1 song of yours, from {}.", dir.display()),
+        n => format!("Music in races: {n} songs of yours, from {}, in a shuffled order.", dir.display()),
+    }
+}
+
 fn graphics_checks(p: &mut Profile) -> [(&'static str, &mut bool); 3] {
     let g = &mut p.graphics;
     [
@@ -696,6 +749,7 @@ impl Options {
                 }
                 d.set_on("Rad16Bit", p.sound.sixteen_bit);
                 d.set_on("Rad8Bit", !p.sound.sixteen_bit);
+                add_music_slider(d, crate::tweaks::get().music.unwrap_or(0));
                 // Kept, but nothing here plays through sound hardware.
                 d.enable("SoundHardwareCheckBox", false);
             }
@@ -844,6 +898,15 @@ impl Options {
         }
         p.sound.sixteen_bit = d.get("Rad16Bit").is_some_and(|c| c.on);
         ui.volume = p.sound.ui_gain();
+        // The music's slider is a tweak, kept for the launcher too.
+        if d.index(MUSIC_SLIDER).is_some() {
+            let v = d.slider(MUSIC_SLIDER).min(100);
+            let mut t = crate::tweaks::get();
+            if t.music.unwrap_or(0) != v {
+                t.music = Some(v);
+                crate::tweaks::set(t);
+            }
+        }
     }
 
     // ---- The garage page (`0x4b7be0`) ----

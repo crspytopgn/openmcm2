@@ -48,20 +48,20 @@ cpal = { version = "0.16.0", optional = true }
 jpeg-encoder = "0.6"
 # The player's own intro video (own_video.rs): an MP4's H.264 picture
 # (Cisco's OpenH264, built from source), its boxes and its AAC sound.
-openh264 = "0.9"
-mp4 = "0.14"
-symphonia = { version = "0.5", default-features = false, features = ["aac", "isomp4"] }
-ureq = "3"
+openh264 = { version = "0.9", optional = true }
+mp4 = { version = "0.14", optional = true }
+symphonia = { version = "0.5", default-features = false, features = ["aac", "isomp4"], optional = true }
+ureq = { version = "3", optional = true }
 # The Course Builder's pictures and models (pick.rs).
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
 # Network play with browsers (net/rtc.rs): WebRTC data channels, introduced
 # by the PeerJS server the browser build uses.
-bytes = "1"
-futures-util = "0.3"
-serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
-tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots", "rustls-tls-native-roots"] }
-webrtc = "0.13"
+bytes = { version = "1", optional = true }
+futures-util = { version = "0.3", optional = true }
+serde_json = { version = "1", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"], optional = true }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots", "rustls-tls-native-roots"], optional = true }
+webrtc = { version = "0.13", optional = true }
 # Gyro steering (gyro.rs): SDL reads the motion sensors of the pads that
 # have them (Steam Deck, Steam Controller, DualSense, DualShock 4, Switch
 # Pro, Joy-Cons), which gilrs can't. Built in, only its pad parts.
@@ -75,14 +75,25 @@ naga = { version = "30.0.1", features = ["wgsl-in", "spv-out", "msl-out", "hlsl-
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
-default = ["gamepad", "audio", "gyro"]
+default = ["gamepad", "audio", "gyro", "online", "video"]
 # Gamepad support. On Linux it needs libudev (libudev-dev).
-gamepad = ["dep:gilrs"]
+gamepad = ["pads", "dep:gilrs"]
+# The game's pad handling, with no joysticks of its own: for a front end
+# that reads its pad itself (mm2_viewer::PadSource).
+pads = []
 # Gyro steering, off until the Extras setting turns it on. It builds SDL
 # from source (needs CMake and a C compiler); not in the browser.
 gyro = ["gamepad", "dep:sdl3-sys"]
 # Sound. On Linux it needs ALSA (libasound2-dev).
 audio = ["dep:cpal"]
+# The internet services: races by code and the free roam room (WebRTC),
+# the online server list and records, the update note. They need a TLS
+# library (rustls on aws-lc or ring), which a games console's build may
+# not have; local network races work without them.
+online = ["dep:ureq", "dep:tokio", "dep:tokio-tungstenite", "dep:webrtc", "dep:serde_json", "dep:bytes", "dep:futures-util"]
+# The player's own intro video (MP4/H.264 through OpenH264, built from
+# source).
+video = ["dep:openh264", "dep:mp4", "dep:symphonia"]
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "=0.1.31"

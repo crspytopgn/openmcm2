@@ -573,10 +573,7 @@ pub struct Store {
 impl Store {
     /// The user's data folder (see the module's notes).
     pub fn open() -> Store {
-        let dir = std::env::var_os("MM2_USER_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(user_dir);
-        Store { dir }
+        Store { dir: user_dir() }
     }
 
     fn profiles(&self) -> PathBuf {
@@ -661,27 +658,14 @@ impl Store {
     }
 }
 
-/// The folder saves go in unless `MM2_USER_DIR` names another.
+/// The folder saves go in (see the module's notes): the launcher's, as
+/// `mm2_settings::user_dir` finds it.
 pub fn user_dir() -> PathBuf {
     // In a browser, the page keeps the saves.
     if cfg!(target_arch = "wasm32") {
         return PathBuf::from("/user");
     }
-    let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
-    if cfg!(target_os = "macos") {
-        if let Some(home) = env("HOME") {
-            return home.join("Library/Application Support/MM2");
-        }
-    } else if cfg!(windows) {
-        if let Some(app) = env("APPDATA") {
-            return app.join("MM2");
-        }
-    } else if let Some(data) = env("XDG_DATA_HOME") {
-        return data.join("mm2");
-    } else if let Some(home) = env("HOME") {
-        return home.join(".local/share/mm2");
-    }
-    PathBuf::from("mm2-user")
+    mm2_settings::user_dir()
 }
 
 /// The game's registry values, as `Name=Value` lines.

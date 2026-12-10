@@ -73,11 +73,12 @@ thread_local! {
 }
 
 /// Frees `id` at the next render.
+#[cfg_attr(not(feature = "video"), allow(dead_code))] // the own intro video's
 pub fn free_later(id: TextureId) {
     FREE_LATER.with_borrow_mut(|v| v.push(id));
 }
 
-const SHADER: &str = r#"
+pub(crate) const SHADER: &str = r#"
 struct Out {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -312,6 +313,7 @@ impl Sprites {
     /// A rectangle (in 640x480 units) of width over height `aspect`, as
     /// big as fits the whole window and centred in it, for a movie of the
     /// player's own that isn't 4:3. As the window was at the last render.
+    #[cfg_attr(not(feature = "video"), allow(dead_code))]
     pub fn fit_window(&self, aspect: f32) -> [f32; 4] {
         let (width, height) = (self.window.0.max(1) as f32, self.window.1.max(1) as f32);
         let (sx, sy) = if self.stretch {

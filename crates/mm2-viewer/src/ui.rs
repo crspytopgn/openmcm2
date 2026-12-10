@@ -1358,6 +1358,23 @@ impl Dlg {
         }
     }
 
+    /// Where control `name` sits on the dialog, its anchors followed.
+    pub fn place_of(&self, name: &str) -> Option<[i32; 4]> {
+        let i = self.index(name)?;
+        Some(self.dialog.place(&self.dialog.controls[i]))
+    }
+
+    /// Moves control `name` to `rect` on the dialog (following no anchor
+    /// from then on), for a box of the game's with one of the fork's
+    /// controls fitted in.
+    pub fn move_to(&mut self, name: &str, rect: [i32; 4]) {
+        if let Some(i) = self.index(name) {
+            let c = &mut self.dialog.controls[i];
+            c.rect = rect;
+            c.anchor = None;
+        }
+    }
+
     /// Adds a copy of control `of`, as it is now, named `name` at `rect`
     /// on the 640×480 screen (not the game's: for the fork's own boxes,
     /// made from the game's pieces).
@@ -1686,7 +1703,11 @@ impl Dlg {
         let steps = self.ctls[i].steps;
         let track = self.track(i).floor();
         if steps > 0 {
-            let v = self.value_at(i, steps) as i32;
+            // The nearest step, not the one below: the thumb sits at a
+            // step's place cut to whole pixels, which rounded down reads
+            // as the step before, and a step up would land where it was.
+            let offset = if self.ctls[i].reversed { self.length(i) - self.ctls[i].at } else { self.ctls[i].at };
+            let v = nearest_step(offset, track, steps) as i32;
             let by = if self.ctls[i].reversed { -by } else { by };
             let to = (v + by).clamp(0, steps as i32) as u32;
             self.put(i, to, steps);
@@ -2054,12 +2075,7 @@ impl Dlg {
         } else {
             value
         };
-        let track = self.track(i);
-        self.ctls[i].at = if range == 0 {
-            at as f32
-        } else {
-            ((track.floor() as u64 * at as u64) as f64 / range as f64).min(track as f64) as f32
-        };
+        self.ctls[i].at = thumb_at(self.track(i), at, range);
     }
 
     /// Moves a slider to the pointer, as dragging does (`0x476900`).
@@ -2967,9 +2983,45 @@ fn split_number(name: &str) -> (&str, u32) {
     (stem, n.parse().unwrap_or(0))
 }
 
+/// Where a slider's thumb goes on a `track` pixels long to show `at`
+/// out of `range` (`0x476360`).
+fn thumb_at(track: f32, at: u32, range: u32) -> f32 {
+    if range == 0 {
+        return at as f32;
+    }
+    ((track.floor() as u64 * at as u64) as f64 / range as f64).min(track as f64) as f32
+}
+
+/// The step of `steps` nearest a thumb `offset` pixels along its track.
+fn nearest_step(offset: f32, track: f32, steps: u32) -> u32 {
+    if track <= 0.0 {
+        return 0;
+    }
+    ((offset.max(0.0) * steps as f32 / track).round() as u32).min(steps)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pad steps a slider with ticks through every step, up to the
+    /// last and down to the first, whatever its length (the Graphics
+    /// page's quality, 10 ticks, stuck at 1 going up).
+    #[test]
+    fn a_pad_steps_a_slider_through_all_its_ticks() {
+        for track in 20..260 {
+            let track = track as f32;
+            for steps in 1..25 {
+                let mut at = thumb_at(track, 0, steps);
+                for want in (1..=steps).chain((0..steps).rev()) {
+                    let now = nearest_step(at, track, steps);
+                    let to = if want > now { now + 1 } else { now - 1 };
+                    assert_eq!(to, want, "track {track}, {steps} steps");
+                    at = thumb_at(track, to, steps);
+                }
+            }
+        }
+    }
 
     #[cfg(not(any(windows, target_os = "macos")))]
     #[test]

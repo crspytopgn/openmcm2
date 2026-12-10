@@ -2,7 +2,7 @@
 //! goes on stepping from button to button, and an edit box is typed in
 //! a letter at a time, as on an arcade machine's high-score table.
 
-#![cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+#![cfg_attr(not(feature = "pads"), allow(dead_code))]
 
 /// How long a held direction waits before it repeats, then between
 /// repeats, in seconds.

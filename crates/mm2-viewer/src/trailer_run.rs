@@ -164,7 +164,7 @@ impl App {
         self.replay = None;
         self.follow = true;
         if let Some(state) = &self.state {
-            state.window.set_cursor_visible(false);
+            state.host.set_cursor_visible(false);
         }
     }
 

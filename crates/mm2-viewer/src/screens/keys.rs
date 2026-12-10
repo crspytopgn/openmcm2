@@ -28,6 +28,10 @@ pub struct PadInfo {
 
 static PAD: Mutex<Option<PadInfo>> = Mutex::new(None);
 
+/// Held by the tests that set the pad in use, one at a time.
+#[cfg(test)]
+pub static PAD_TESTS: Mutex<()> = Mutex::new(());
+
 /// Sets (or clears) the pad in use.
 pub fn set_pad(info: Option<PadInfo>) {
     if let Ok(mut p) = PAD.lock() {
@@ -56,6 +60,21 @@ fn pad_button(family: PadFamily, code: i32) -> Option<String> {
     let code = usize::try_from(code).ok()?;
     let name = names.get(code).or_else(|| dpad.get(code.checked_sub(10)?))?;
     Some(format!("{brand} {name}"))
+}
+
+/// The note over a race the pad paused, with the pad's own names for
+/// Start (DirectInput's 7), the back button (1) and the south one (0).
+#[cfg_attr(not(feature = "pads"), allow(dead_code))]
+pub fn pause_lines(family: Option<PadFamily>) -> Vec<String> {
+    let name = |code: i32| {
+        let full = pad_button(family.unwrap_or(PadFamily::Xbox), code).unwrap_or_default();
+        full.split_once(' ').map_or(full.clone(), |(_, n)| n.to_string())
+    };
+    vec![
+        "Paused".to_string(),
+        format!("{} or {}: back to the race", name(7), name(1)),
+        format!("{}: leave the race", name(0)),
+    ]
 }
 
 /// A pad axis's own name: the sticks, and Z as the two triggers.
@@ -362,7 +381,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_pause_names_the_pads_own_buttons() {
+        let ps = pause_lines(Some(PadFamily::PlayStation));
+        assert_eq!(ps[1], "Options or Circle: back to the race");
+        assert_eq!(ps[2], "Cross: leave the race");
+        assert_eq!(pause_lines(None)[1], "Menu or B: back to the race");
+    }
+
+    #[test]
     fn names() {
+        let _one = PAD_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let lang = |id: u32| match id {
             5126 => "Keyboard".to_string(),
             5063 => "Keyboard Left CTRL".to_string(),

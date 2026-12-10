@@ -192,6 +192,17 @@ pub enum Next {
     Replay(PathBuf),
 }
 
+impl Next {
+    /// What a pad's back button does: never quit the game; on the main
+    /// menu only the Quit button does (see [`Frontend::pad_back`]).
+    fn from_pad(self) -> Self {
+        match self {
+            Next::Quit => Next::Stay,
+            next => next,
+        }
+    }
+}
+
 // There is only ever one screen, so its size does not matter.
 #[allow(clippy::large_enum_variant)]
 enum Screen {
@@ -807,13 +818,13 @@ impl Frontend {
     }
 
     /// Whether the screen up waits for a joystick input to bind.
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn wants_pad(&self) -> bool {
         matches!(&self.screen, Screen::Extra(s) if s.wants_pad())
     }
 
     /// A joystick button or axis, for the controls page.
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn pad_input(&mut self, audio: &Audio, input: (i32, i32)) -> Next {
         let Screen::Extra(s) = &mut self.screen else {
             return Next::Stay;
@@ -874,7 +885,7 @@ impl Frontend {
 
     /// Where the pad's D-pad can jump the pointer to (see
     /// [`Dlg::targets`]).
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn targets(&mut self) -> Vec<(f32, f32)> {
         let mut targets: Vec<(f32, f32)> = self.dialogs().iter().flat_map(|d| d.targets()).collect();
         // The update note's link and its close box, over the main menu.
@@ -885,14 +896,14 @@ impl Frontend {
     }
 
     /// Whether the pointer is on a slider (see [`Dlg::on_slider`]).
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn on_slider(&mut self) -> bool {
         self.dialogs().iter().any(|d| d.on_slider())
     }
 
     /// The pad's left or right on a slider (see [`Dlg::nudge`]): what it
     /// does, or None when the pointer is on no slider.
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn nudge(&mut self, audio: &Audio, by: i32, now: f32) -> Option<Next> {
         let events = self.dialogs().into_iter().find_map(|d| d.nudge(by))?;
         Some(self.handle(audio, events, now))
@@ -900,7 +911,7 @@ impl Frontend {
 
     /// The pad's up or down at the end of a list (see
     /// [`Dlg::pad_scroll`]): whether the list scrolled.
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn pad_scroll(&mut self, at: (f32, f32), down: bool) -> bool {
         let dialogs = self.dialogs();
         let with_list = dialogs.iter().position(|d| d.list_open());
@@ -913,7 +924,7 @@ impl Frontend {
 
     /// The pad's shoulder buttons: the next tab along (`step` 1) or the
     /// one before (−1), as clicked.
-    #[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
     pub fn step_tab(&mut self, audio: &Audio, step: i32, now: f32) -> Next {
         if self.ghost_ask.is_some() || self.dialogs().iter().any(|d| d.list_open()) {
             return Next::Stay;
@@ -981,6 +992,20 @@ impl Frontend {
 
     /// Esc: closes a list or a pull-down, or goes back a screen.
     pub fn escape(&mut self, now: f32) -> Next {
+        self.back(now, false)
+    }
+
+    /// A pad's back button: as Escape, except that it never goes to the
+    /// main menu from a screen a race comes back to (single player, the
+    /// pro career, a network game's lobby), nor quits the game from the
+    /// main menu. Pressed over and over to leave a race, it would
+    /// otherwise go on through them; their own buttons still do.
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
+    pub fn pad_back(&mut self, now: f32) -> Next {
+        self.back(now, true).from_pad()
+    }
+
+    fn back(&mut self, now: f32, pad: bool) -> Next {
         match &mut self.screen {
             Screen::Main(_) if self.boxes.is_open() => self.boxes.escape(),
             Screen::Extra(s) => {
@@ -990,7 +1015,7 @@ impl Frontend {
                     user: &mut self.user,
                     now,
                 };
-                let go = s.escape(&mut cx);
+                let go = if pad { s.pad_back(&mut cx) } else { s.escape(&mut cx) };
                 return self.go(go);
             }
             Screen::Main(d) => {
@@ -1008,7 +1033,7 @@ impl Frontend {
                 if page.list_open() || base.list_open() {
                     page.close_list();
                     base.close_list();
-                } else {
+                } else if !pad {
                     self.main_menu();
                 }
             }
@@ -2660,5 +2685,18 @@ mod series_tests {
         assert_eq!(p[11], 0);
         let names: Vec<String> = ["b", "a"].iter().map(|n| n.to_string()).collect();
         assert_eq!(Series::ranked(&[5, 5], &names), vec![1, 0]);
+    }
+}
+
+#[cfg(test)]
+mod pad_tests {
+    use super::Next;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_pads_back_never_quits() {
+        assert!(matches!(Next::Quit.from_pad(), Next::Stay));
+        assert!(matches!(Next::Stay.from_pad(), Next::Stay));
+        assert!(matches!(Next::Replay(PathBuf::from("a.rpl")).from_pad(), Next::Replay(_)));
     }
 }

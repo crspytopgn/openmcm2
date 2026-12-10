@@ -66,7 +66,13 @@ pub fn check() {
 /// The latest release, if it is newer than `current` and has its
 /// download for this computer up (so the note never comes before the
 /// files do).
-#[cfg(not(target_arch = "wasm32"))]
+/// A build without the internet services never hears of a release.
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "online")))]
+fn latest(_current: &str, _ending: &str) -> Option<Note> {
+    None
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "online"))]
 fn latest(current: &str, ending: &str) -> Option<Note> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(true)
@@ -87,7 +93,7 @@ fn latest(current: &str, ending: &str) -> Option<Note> {
     note_from(&serde_json::from_str(&text).ok()?, current, ending)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "online"))]
 fn note_from(json: &serde_json::Value, current: &str, ending: &str) -> Option<Note> {
     let s = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
     let tag = s(json, "tag_name")?;
@@ -165,7 +171,7 @@ pub fn open_page(url: &str) {
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, not(target_arch = "wasm32"), feature = "online"))]
 mod tests {
     use super::*;
 

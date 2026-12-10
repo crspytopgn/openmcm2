@@ -695,6 +695,14 @@ impl Bike {
         }
     }
 
+    /// The thrown rider's velocity in a crash, ft/s (the player's only).
+    pub fn rider_velocity(&self) -> Option<Vec3> {
+        match self {
+            Bike::Player(b) => b.wreck.as_ref().map(|w| w.velocity),
+            _ => None,
+        }
+    }
+
     /// The thrown rider in a crash: where to draw them and their motion.
     pub fn wreck(&self) -> Option<(Mat4, &'static str)> {
         match self {
