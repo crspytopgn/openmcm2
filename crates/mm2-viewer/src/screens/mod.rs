@@ -129,6 +129,12 @@ pub trait Screen {
         Go::Back
     }
 
+    /// A pad's back button: as Escape here; a screen a race comes back
+    /// to keeps the player instead of leaving for the main menu.
+    fn pad_back(&mut self, cx: &mut Cx) -> Go {
+        self.escape(cx)
+    }
+
     /// A key typed, for its edit boxes.
     fn type_char(&mut self, cx: &mut Cx, c: char) -> Go {
         let events = match self.layers().pop() {

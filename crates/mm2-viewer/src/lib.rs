@@ -7861,7 +7861,7 @@ impl App {
             return;
         }
         if b && !was_b {
-            let next = f.escape(now);
+            let next = f.pad_back(now);
             self.next(next);
         }
     }

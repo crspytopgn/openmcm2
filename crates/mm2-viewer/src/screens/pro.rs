@@ -1171,6 +1171,15 @@ impl Screen for Pro {
         Go::Stay
     }
 
+    /// Back from a race's results goes as far as the career's start
+    /// screen; the main menu only by its button.
+    fn pad_back(&mut self, cx: &mut Cx) -> Go {
+        match self.escape(cx) {
+            Go::Back => Go::Stay,
+            go => go,
+        }
+    }
+
     fn escape(&mut self, cx: &mut Cx) -> Go {
         if let Some(s) = &mut self.sub {
             if let Go::Back = s.escape(cx) {

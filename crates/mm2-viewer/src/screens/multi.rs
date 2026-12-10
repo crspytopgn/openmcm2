@@ -1534,6 +1534,18 @@ impl Screen for Multi {
         }
     }
 
+    /// The lobby is left, and the network game with it, only by its
+    /// button.
+    fn pad_back(&mut self, cx: &mut Cx) -> Go {
+        if matches!(&self.view, View::Lobby { sub: None, base, page, .. } if !base.list_open() && !page.list_open()) {
+            return Go::Stay;
+        }
+        match self.escape(cx) {
+            Go::Back => Go::Stay,
+            go => go,
+        }
+    }
+
     fn escape(&mut self, cx: &mut Cx) -> Go {
         match &mut self.view {
             View::HostJoin { notice: Some(_), .. } => {

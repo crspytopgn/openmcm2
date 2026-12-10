@@ -192,6 +192,17 @@ pub enum Next {
     Replay(PathBuf),
 }
 
+impl Next {
+    /// What a pad's back button does: never quit the game; on the main
+    /// menu only the Quit button does (see [`Frontend::pad_back`]).
+    fn from_pad(self) -> Self {
+        match self {
+            Next::Quit => Next::Stay,
+            next => next,
+        }
+    }
+}
+
 // There is only ever one screen, so its size does not matter.
 #[allow(clippy::large_enum_variant)]
 enum Screen {
@@ -981,6 +992,20 @@ impl Frontend {
 
     /// Esc: closes a list or a pull-down, or goes back a screen.
     pub fn escape(&mut self, now: f32) -> Next {
+        self.back(now, false)
+    }
+
+    /// A pad's back button: as Escape, except that it never goes to the
+    /// main menu from a screen a race comes back to (single player, the
+    /// pro career, a network game's lobby), nor quits the game from the
+    /// main menu. Pressed over and over to leave a race, it would
+    /// otherwise go on through them; their own buttons still do.
+    #[cfg_attr(not(feature = "pads"), allow(dead_code))]
+    pub fn pad_back(&mut self, now: f32) -> Next {
+        self.back(now, true).from_pad()
+    }
+
+    fn back(&mut self, now: f32, pad: bool) -> Next {
         match &mut self.screen {
             Screen::Main(_) if self.boxes.is_open() => self.boxes.escape(),
             Screen::Extra(s) => {
@@ -990,7 +1015,7 @@ impl Frontend {
                     user: &mut self.user,
                     now,
                 };
-                let go = s.escape(&mut cx);
+                let go = if pad { s.pad_back(&mut cx) } else { s.escape(&mut cx) };
                 return self.go(go);
             }
             Screen::Main(d) => {
@@ -1008,7 +1033,7 @@ impl Frontend {
                 if page.list_open() || base.list_open() {
                     page.close_list();
                     base.close_list();
-                } else {
+                } else if !pad {
                     self.main_menu();
                 }
             }
@@ -2660,5 +2685,18 @@ mod series_tests {
         assert_eq!(p[11], 0);
         let names: Vec<String> = ["b", "a"].iter().map(|n| n.to_string()).collect();
         assert_eq!(Series::ranked(&[5, 5], &names), vec![1, 0]);
+    }
+}
+
+#[cfg(test)]
+mod pad_tests {
+    use super::Next;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_pads_back_never_quits() {
+        assert!(matches!(Next::Quit.from_pad(), Next::Stay));
+        assert!(matches!(Next::Stay.from_pad(), Next::Stay));
+        assert!(matches!(Next::Replay(PathBuf::from("a.rpl")).from_pad(), Next::Replay(_)));
     }
 }
