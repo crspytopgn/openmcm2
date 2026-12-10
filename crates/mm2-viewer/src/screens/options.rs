@@ -201,16 +201,38 @@ fn add_music_slider(d: &mut Dlg, volume: u32) {
     ) else {
         return;
     };
+    // Under both boxes, in their labels' letters: where the songs go.
+    if let (Some(left), Some(right)) = (at("SoundSettingsBox"), at("VolumeSettingsBox")) {
+        let top = left[1].max(right[1]) + left[3].max(right[3]) + 10;
+        d.add_copy("InGameVolumeText", "MusicFolderText", [left[0], top, right[0] + right[2] - left[0], 36]);
+        d.set_text("MusicFolderText", music_folder_text());
+        if let Some(c) = d.ctl("MusicFolderText") {
+            c.wrap = true;
+        }
+    }
     let step = text[1] - ui_text[1];
     d.add_copy("InGameVolumeText", "MusicVolumeText", [text[0], text[1] + step, text[2], text[3]]);
     d.set_text("MusicVolumeText", "Music Volume (races)");
     d.add_copy("InGameVolumeSlider", MUSIC_SLIDER, [slider[0], slider[1] + step, slider[2], slider[3]]);
-    d.set_tip(MUSIC_SLIDER, "Music in races: your own in the Music folder, else the game's movie music. Far left is off, as in the original.");
+    d.set_tip(MUSIC_SLIDER, "How loud your own songs play in races. Far left is off.");
     d.set_slider(MUSIC_SLIDER, volume, None);
     let y = slider[1] + step + slider[3] + 6;
     d.move_to("rbwLabel1", [quality[0], y, quality[2], quality[3]]);
     d.move_to("Rad8Bit", [quality[0] + 82, y, 70, eight[3]]);
     d.move_to("Rad16Bit", [quality[0] + 152, y, 80, sixteen[3]]);
+}
+
+/// What the Sound page says about the music folder.
+fn music_folder_text() -> String {
+    let dir = crate::music::dir();
+    match crate::music::pieces(&dir).len() {
+        0 => format!(
+            "Music in races: put your own songs (.ogg or .wav) in {}. With none there, races have no music, as in the original game.",
+            dir.display()
+        ),
+        1 => format!("Music in races: 1 song of yours, from {}.", dir.display()),
+        n => format!("Music in races: {n} songs of yours, from {}, in a shuffled order.", dir.display()),
+    }
 }
 
 fn graphics_checks(p: &mut Profile) -> [(&'static str, &mut bool); 3] {

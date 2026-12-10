@@ -1,9 +1,8 @@
 //! Music in races: a tweak of the fork's, not the game's. The original has
 //! none in a race (docs/sound.md); this plays the player's own pieces
-//! (`.ogg` or `.wav` in the music folder) in a shuffled round, or, with
-//! none there, the sound of the game's own movies (the intro's song, the
-//! event clips' and the credits'). The Music Volume slider on the Sound
-//! page sets how loud, 0 off.
+//! (`.ogg` or `.wav` in the music folder) in a shuffled round. With none
+//! there a race has no music, as in the original. The Music Volume slider
+//! on the Sound page sets how loud, 0 off, and says where the folder is.
 //!
 //! The next piece is decoded on a thread of its own, one ahead, so a long
 //! file never holds up a frame.
@@ -13,9 +12,6 @@ use mm2_formats::wav::Sound;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
 use std::sync::Arc;
-
-/// The game's movies whose sound stands in for music of the player's own.
-const MOVIES: [&str; 3] = ["UI/INTRO.AVI", "UI/EVENTS.AVI", "UI/CREDITS.AVI"];
 
 /// Where the player's own music is: `--music-dir=PATH`, or `Music` in the
 /// saves folder.
@@ -34,9 +30,8 @@ pub fn gain(volume: u32) -> f32 {
     10f32.powf((volume.min(100) as f32 * 25.0 - 2500.0) / 2000.0)
 }
 
-/// What can play: the player's own pieces in `own`, else the game's
-/// movies under `game` that have sound.
-pub fn pieces(own: &Path, game: Option<&Path>) -> Vec<PathBuf> {
+/// The player's pieces in `own`, in name order.
+pub fn pieces(own: &Path) -> Vec<PathBuf> {
     let mut list: Vec<PathBuf> = crate::fs::read_dir(own)
         .map(|entries| {
             entries
@@ -51,36 +46,15 @@ pub fn pieces(own: &Path, game: Option<&Path>) -> Vec<PathBuf> {
         })
         .unwrap_or_default();
     list.sort();
-    if list.is_empty() {
-        if let Some(game) = game {
-            list = MOVIES
-                .iter()
-                .map(|m| game.join(m))
-                .filter(|p| crate::fs::is_file(p))
-                .collect();
-        }
-    }
     list
 }
 
-/// One piece's sound: a sound file's, or a movie's soundtrack.
+/// One piece's sound.
 fn decode(path: &Path) -> Option<Sound> {
     let bytes = crate::fs::read(path).ok()?;
-    let is_avi = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("avi"));
-    let sound = if is_avi {
-        let a = mm2_formats::avi::parse(&bytes).ok()?.audio?;
-        Sound {
-            rate: a.rate,
-            channels: a.channels,
-            samples: a.samples().iter().map(|&s| s as f32 / 32768.0).collect(),
-        }
-    } else {
-        mm2_formats::wav::decode(&bytes)
-            .map_err(|e| eprintln!("music: {}: {e}", path.display()))
-            .ok()?
-    };
+    let sound = mm2_formats::wav::decode(&bytes)
+        .map_err(|e| eprintln!("music: {}: {e}", path.display()))
+        .ok()?;
     (sound.frames() > 0).then_some(sound)
 }
 
@@ -206,27 +180,17 @@ mod tests {
     }
 
     #[test]
-    fn own_pieces_first_then_the_movies() {
+    fn the_players_pieces_only() {
         let dir = std::env::temp_dir().join(format!("mm2-music-{}", std::process::id()));
         let own = dir.join("Music");
-        let game = dir.join("GAME");
         std::fs::create_dir_all(own.join("sub")).unwrap();
-        std::fs::create_dir_all(game.join("UI")).unwrap();
-        std::fs::write(game.join("UI/INTRO.AVI"), b"x").unwrap();
-        assert_eq!(
-            pieces(&own, Some(&game)),
-            vec![game.join("UI/INTRO.AVI")],
-            "no own music: the movies"
-        );
+        assert!(pieces(&own).is_empty(), "none put there: no music");
         std::fs::write(own.join("b.ogg"), b"x").unwrap();
         std::fs::write(own.join("a.WAV"), b"x").unwrap();
         std::fs::write(own.join("notes.txt"), b"x").unwrap();
         std::fs::write(own.join("._a.ogg"), b"x").unwrap();
-        assert_eq!(
-            pieces(&own, Some(&game)),
-            vec![own.join("a.WAV"), own.join("b.ogg")]
-        );
-        assert!(pieces(&dir.join("none"), None).is_empty());
+        assert_eq!(pieces(&own), vec![own.join("a.WAV"), own.join("b.ogg")]);
+        assert!(pieces(&dir.join("none")).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

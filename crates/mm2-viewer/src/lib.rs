@@ -6343,8 +6343,7 @@ impl App {
                     }
                     s.set_scene(track.sounds.iter().cloned());
                     s.whistle = track.free && tweaks::more().whistle;
-                    let game = self.front.as_ref().and_then(|f| f.game()).map(Path::to_path_buf);
-                    s.music = music::Music::start(music::pieces(&music::dir(), game.as_deref()), music::gain(tweaks::get().music.unwrap_or(0)));
+                    s.music = music::Music::start(music::pieces(&music::dir()), music::gain(tweaks::get().music.unwrap_or(0)));
                     s
                 });
                 self.follow = self.race.is_some();
