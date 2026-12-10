@@ -92,6 +92,13 @@ impl Game {
         self.app.focus(on);
     }
 
+    /// The system's menu is over the game (`true`, a console's home
+    /// button) or gone again: a race stands still and quiet meanwhile, as
+    /// the original never did when its window went to the background.
+    pub fn hold(&mut self, on: bool) {
+        self.app.system_hold(on);
+    }
+
     /// The player left: notes the time played, as closing the window
     /// does.
     pub fn exit(&mut self) {

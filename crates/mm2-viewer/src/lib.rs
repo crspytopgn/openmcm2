@@ -5585,6 +5585,10 @@ struct App {
     /// +0x1c8).
     held: bool,
     step_once: bool,
+    /// The host's system holds the screen (a console's menu over the
+    /// game): a race stands still and is quiet until it lets go
+    /// (`Game::hold`).
+    system_hold: bool,
     /// The original's developer overlay (` + D, the cut content extra).
     dev: dev::Overlay,
     photo_follow: bool,
@@ -5868,6 +5872,7 @@ impl App {
             photo: false,
             held: false,
             step_once: false,
+            system_hold: false,
             dev: dev::Overlay::default(),
             photo_follow: false,
             photo_note: None,
@@ -6811,6 +6816,18 @@ impl App {
             r.hold_camera(self.held);
         }
         self.audio.set_muted(self.held || (self.quiet && tweaks::get().mute_in_background));
+    }
+
+    /// The host's system takes the screen (`on`) or gives it back: a race
+    /// holds still and quiet meanwhile.
+    fn system_hold(&mut self, on: bool) {
+        if self.system_hold == on {
+            return;
+        }
+        eprintln!("the system {} the screen", if on { "holds" } else { "gave back" });
+        self.system_hold = on;
+        self.audio.set_muted(on || self.held || (self.quiet && tweaks::get().mute_in_background));
+        self.feel_pad();
     }
 
     /// Back to the race as it was left.
@@ -7866,7 +7883,7 @@ impl App {
             None => controls.map_or(Some(50), |c| c.force_feedback.then_some(c.feedback)),
         };
         let gain = match strength {
-            _ if self.quiet => 0.0,
+            _ if self.quiet || self.system_hold => 0.0,
             None => 0.0,
             Some(s) => 0.4 * (3.0f32 / 0.4).powf((s as f32 / 100.0).min(1.0)),
         };
@@ -7891,6 +7908,17 @@ impl App {
         if self.track.is_none() {
             self.rumble.reset();
             self.leave_photo();
+            return;
+        }
+        // The system's menu over a race (a front end's Game::hold): nothing
+        // moves on, the race's clock neither; the picture stays as it was.
+        // Not online, where the others ride on.
+        if self.system_hold && self.race.is_some() && !self.in_menus() && self.net.is_none() {
+            if let (Some(r), Some(track), Some(state)) = (&mut self.race, &self.track, &mut self.state) {
+                if let Some(renderer) = &mut state.renderer {
+                    show(r, track, renderer, renderer::from_game(state.camera.position), None);
+                }
+            }
             return;
         }
         if self.photo {
