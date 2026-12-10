@@ -895,6 +895,9 @@ pub struct RaceSounds {
     /// The first game's engine and which racers ride its bikes.
     mm1: Option<Mm1Engine>,
     mm1_racers: Vec<bool>,
+    /// Music (a tweak: none in the original's races). Set by the race once
+    /// loaded.
+    pub music: Option<crate::music::Music>,
 }
 
 impl RaceSounds {
@@ -1027,6 +1030,7 @@ impl RaceSounds {
             tagged: None,
             emitters: Vec::new(),
             splash_wait: 0.0,
+            music: None,
             engines_only: false,
             hush: None,
             whistle: false,
@@ -1260,6 +1264,9 @@ impl RaceSounds {
 
     /// Follows the race as heard from `l` (0x4e84a0, 0x4e8720).
     pub fn update(&mut self, audio: &Audio, race: &Race, l: &Listener, dt: f32) {
+        if let Some(m) = &mut self.music {
+            m.tick(audio, self.options.gain > 0.0);
+        }
         let class = self.default_class;
         self.engines.resize_with(race.racers.len(), || Engine {
             class,
@@ -1744,6 +1751,9 @@ impl RaceSounds {
             if let Some(v) = e.voice.take() {
                 audio.stop(v);
             }
+        }
+        if let Some(m) = &mut self.music {
+            m.stop(audio);
         }
     }
 }

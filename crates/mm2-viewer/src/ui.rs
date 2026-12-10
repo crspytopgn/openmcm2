@@ -1358,6 +1358,23 @@ impl Dlg {
         }
     }
 
+    /// Where control `name` sits on the dialog, its anchors followed.
+    pub fn place_of(&self, name: &str) -> Option<[i32; 4]> {
+        let i = self.index(name)?;
+        Some(self.dialog.place(&self.dialog.controls[i]))
+    }
+
+    /// Moves control `name` to `rect` on the dialog (following no anchor
+    /// from then on), for a box of the game's with one of the fork's
+    /// controls fitted in.
+    pub fn move_to(&mut self, name: &str, rect: [i32; 4]) {
+        if let Some(i) = self.index(name) {
+            let c = &mut self.dialog.controls[i];
+            c.rect = rect;
+            c.anchor = None;
+        }
+    }
+
     /// Adds a copy of control `of`, as it is now, named `name` at `rect`
     /// on the 640×480 screen (not the game's: for the fork's own boxes,
     /// made from the game's pieces).

@@ -50,6 +50,9 @@ pub struct Tweaks {
     pub mute_in_background: bool,
     /// Ctrl+P saves a screenshot (`--screenshot-key`).
     pub screenshot_key: bool,
+    /// Music in races, 0 to 100 (`--music=N`, the first given); None:
+    /// none asked for, so none, as in the original.
+    pub music: Option<u32>,
 }
 
 /// The field of view's range, degrees.
@@ -89,6 +92,7 @@ impl Tweaks {
             forgiving_landings: has("--forgiving-landings"),
             mute_in_background: has("--mute-in-background"),
             screenshot_key: has("--screenshot-key"),
+            music: value("--music=").and_then(|n| n.parse::<u32>().ok()).map(|n| n.min(100)),
         }
     }
 
@@ -111,6 +115,9 @@ impl Tweaks {
         s.forgiving_landings = self.forgiving_landings;
         s.mute_in_background = self.mute_in_background;
         s.screenshot_key = self.screenshot_key;
+        if self.music.is_some() {
+            s.music = self.music;
+        }
         match self.vibration {
             Some(Some(n)) => {
                 s.vibration = true;
@@ -173,6 +180,7 @@ mod tests {
             quick_get_up: true,
             sharp_display: true,
             kmh: true,
+            music: Some(35),
             ..Default::default()
         };
         let mut args = vec!["mm2-viewer".to_string()];
@@ -181,7 +189,7 @@ mod tests {
         assert_eq!(t.difficulty[2][0], 9);
         assert_eq!((t.air_steer, t.air_brake), (0, 150));
         assert!(t.quick_get_up && t.modern_hud && t.kmh && !t.vsync && t.show_fps);
-        assert_eq!((t.fov, t.vibration), (100, Some(Some(30))));
+        assert_eq!((t.fov, t.vibration, t.music), (100, Some(Some(30)), Some(35)));
         let before = s.clone();
         t.into_settings(&mut s);
         assert_eq!(s, before);
@@ -195,5 +203,9 @@ mod tests {
         assert_eq!((t.vibration, t.fov, t.modern_hud, t.quick_get_up), (None, 85, false, false));
         let t = Tweaks::from_args(&["mm2-viewer".into(), "--air-steer".into()]);
         assert_eq!((t.air_steer, t.air_brake), (100, 0));
+        assert_eq!(t.music, None, "no music unless asked for");
+        // The first one given counts (a front end's saved choice before its default).
+        let t = Tweaks::from_args(&["mm2-viewer".into(), "--music=0".into(), "--music=70".into()]);
+        assert_eq!(t.music, Some(0));
     }
 }

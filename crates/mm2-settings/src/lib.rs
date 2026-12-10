@@ -468,6 +468,9 @@ pub struct Settings {
     /// (`--vibration=N`, or `off`).
     pub vibration: bool,
     pub vibration_strength: u32,
+    /// Music in races, 0 (off) to 100 (`--music=N`; the original has none
+    /// in a race). None: not chosen, the build's own default.
+    pub music: Option<u32>,
     /// The modernised HUD (`--modern-hud`).
     pub sharp_display: bool,
     /// How much steering in the air bends the flight, % of the fork's
@@ -953,6 +956,7 @@ impl Default for Settings {
             // the game plays as it did unless the player turns it on.
             vibration: false,
             vibration_strength: 50,
+            music: None,
             sharp_display: false,
             air_steer: 0,
             air_brake: 0,
@@ -1088,6 +1092,7 @@ impl Settings {
                 "vsync" => s.vsync = yes(v),
                 "centred_display" => s.centred_display = yes(v),
                 "show_fps" => s.show_fps = yes(v),
+                "music" => s.music = v.parse::<u32>().ok().map(|n| n.min(100)),
                 "difficulty" => s.difficulty = parse_difficulty(v).unwrap_or(DIFFICULTY),
                 "vibration" => s.vibration = yes(v),
                 "sharp_display" => s.sharp_display = yes(v),
@@ -1216,6 +1221,9 @@ impl Settings {
                 None => "",
             }
         );
+        if let Some(n) = self.music {
+            t += &format!("music={n}\n");
+        }
         t += &format!("ai_bikes={}\n", b(self.ai_bikes));
         t += &format!("ai_signs={}\n", b(self.ai_signs));
         t += &self.more.text();
@@ -1407,6 +1415,9 @@ impl Settings {
             }
         }
         a.extend(self.more.args());
+        if let Some(n) = self.music {
+            a.push(format!("--music={n}"));
+        }
         a.push(match self.vibration {
             true => format!("--vibration={}", self.vibration_strength),
             false => "--vibration=off".into(),
@@ -1520,6 +1531,7 @@ mod tests {
         s.lap_gap = true;
         s.vibration = true;
         s.vibration_strength = 80;
+        s.music = Some(40);
         s.fov = 100;
         s.check_updates = false;
         s.update_notice = false;
@@ -1545,6 +1557,7 @@ mod tests {
                 "--kmh",
                 "--forgiving-landings",
                 "--screenshot-key",
+                "--music=40",
                 "--vibration=80"
             ]
         );
