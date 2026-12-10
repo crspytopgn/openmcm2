@@ -62,6 +62,21 @@ fn pad_button(family: PadFamily, code: i32) -> Option<String> {
     Some(format!("{brand} {name}"))
 }
 
+/// The note over a race the pad paused, with the pad's own names for
+/// Start (DirectInput's 7), the back button (1) and the south one (0).
+#[cfg_attr(not(feature = "pads"), allow(dead_code))]
+pub fn pause_lines(family: Option<PadFamily>) -> Vec<String> {
+    let name = |code: i32| {
+        let full = pad_button(family.unwrap_or(PadFamily::Xbox), code).unwrap_or_default();
+        full.split_once(' ').map_or(full.clone(), |(_, n)| n.to_string())
+    };
+    vec![
+        "Paused".to_string(),
+        format!("{} or {}: back to the race", name(7), name(1)),
+        format!("{}: leave the race", name(0)),
+    ]
+}
+
 /// A pad axis's own name: the sticks, and Z as the two triggers.
 fn pad_axis(family: PadFamily, code: i32) -> Option<String> {
     let brand = match family {
@@ -364,6 +379,14 @@ fn input_name_joy(code: i32, lang: &impl Fn(u32) -> String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pause_names_the_pads_own_buttons() {
+        let ps = pause_lines(Some(PadFamily::PlayStation));
+        assert_eq!(ps[1], "Options or Circle: back to the race");
+        assert_eq!(ps[2], "Cross: leave the race");
+        assert_eq!(pause_lines(None)[1], "Menu or B: back to the race");
+    }
 
     #[test]
     fn names() {

@@ -5589,6 +5589,10 @@ struct App {
     /// game): a race stands still and is quiet until it lets go
     /// (`Game::hold`).
     system_hold: bool,
+    /// The pad's Start pressed in a race: it stands still and quiet (not
+    /// online, where the others ride on) under a note of what to press,
+    /// Start or back on with it, the south button out of it.
+    pad_pause: bool,
     /// The original's developer overlay (` + D, the cut content extra).
     dev: dev::Overlay,
     photo_follow: bool,
@@ -5873,6 +5877,7 @@ impl App {
             held: false,
             step_once: false,
             system_hold: false,
+            pad_pause: false,
             dev: dev::Overlay::default(),
             photo_follow: false,
             photo_note: None,
@@ -6445,6 +6450,7 @@ impl App {
     }
 
     fn back_to_menu(&mut self) {
+        self.set_pad_pause(false);
         self.leave_vehicle(false);
         self.note_playtime();
         self.net = None;
@@ -6815,7 +6821,18 @@ impl App {
         if let Some(r) = &mut self.race {
             r.hold_camera(self.held);
         }
-        self.audio.set_muted(self.held || (self.quiet && tweaks::get().mute_in_background));
+        self.audio.set_muted(self.held || self.pad_pause || (self.quiet && tweaks::get().mute_in_background));
+    }
+
+    /// The pad's pause on (`on`) or off; see `pad_pause`.
+    fn set_pad_pause(&mut self, on: bool) {
+        if self.pad_pause == on {
+            return;
+        }
+        eprintln!("race {} by the pad", if on { "paused" } else { "goes on" });
+        self.pad_pause = on;
+        self.audio.set_muted(on || self.held || self.system_hold || (self.quiet && tweaks::get().mute_in_background));
+        self.feel_pad();
     }
 
     /// The host's system takes the screen (`on`) or gives it back: a race
@@ -6826,7 +6843,7 @@ impl App {
         }
         eprintln!("the system {} the screen", if on { "holds" } else { "gave back" });
         self.system_hold = on;
-        self.audio.set_muted(on || self.held || (self.quiet && tweaks::get().mute_in_background));
+        self.audio.set_muted(on || self.held || self.pad_pause || (self.quiet && tweaks::get().mute_in_background));
         self.feel_pad();
     }
 
@@ -7737,6 +7754,17 @@ impl App {
             let free = |b: i32| presses.contains(&pad::Press::Button(b)) && !self.pad_map.iter().any(|&(k, c)| k == 2 && c == b);
             let (back, start, view, helmet) = (free(6), free(7), free(pad::DPAD_UP), free(pad::DPAD_RIGHT));
             let vehicle = free(pad::DPAD_DOWN);
+            // Paused: Start or the back button (east) on with the race,
+            // the south button out of it; nothing else.
+            if self.pad_pause {
+                if start || (b && !was_b) {
+                    self.set_pad_pause(false);
+                } else if a && !was_a {
+                    self.set_pad_pause(false);
+                    self.end_race();
+                }
+                return;
+            }
             if back {
                 self.get_back_on();
             }
@@ -7744,8 +7772,13 @@ impl App {
             if vehicle {
                 self.toggle_drive();
             }
+            // Start pauses the race; on the podium it goes on to the menu.
             if start && self.front.is_some() && self.loading.is_none() {
-                self.end_race();
+                if self.race.as_ref().is_some_and(|r| r.podium.is_some() || r.racers[r.player].finished.is_some()) {
+                    self.end_race();
+                } else {
+                    self.set_pad_pause(true);
+                }
                 return;
             }
             if self.follow && (view || helmet) {
@@ -7883,7 +7916,7 @@ impl App {
             None => controls.map_or(Some(50), |c| c.force_feedback.then_some(c.feedback)),
         };
         let gain = match strength {
-            _ if self.quiet || self.system_hold => 0.0,
+            _ if self.quiet || self.system_hold || self.pad_pause => 0.0,
             None => 0.0,
             Some(s) => 0.4 * (3.0f32 / 0.4).powf((s as f32 / 100.0).min(1.0)),
         };
@@ -7913,7 +7946,7 @@ impl App {
         // The system's menu over a race (a front end's Game::hold): nothing
         // moves on, the race's clock neither; the picture stays as it was.
         // Not online, where the others ride on.
-        if self.system_hold && self.race.is_some() && !self.in_menus() && self.net.is_none() {
+        if (self.system_hold || self.pad_pause) && self.race.is_some() && !self.in_menus() && self.net.is_none() {
             if let (Some(r), Some(track), Some(state)) = (&mut self.race, &self.track, &mut self.state) {
                 if let Some(renderer) = &mut state.renderer {
                     show(r, track, renderer, renderer::from_game(state.camera.position), None);
@@ -8371,7 +8404,14 @@ impl App {
                     }
                     None => {
                         hud.builder_keys = self.builder_watch && self.builder.is_some() && !self.photo;
-                        hud.draw(ui, &mut gfx, race, self.frame)
+                        hud.draw(ui, &mut gfx, race, self.frame);
+                        if self.pad_pause {
+                            #[cfg(feature = "pads")]
+                            let family = self.pads.as_ref().and_then(|p| p.info()).and_then(|i| i.family);
+                            #[cfg(not(feature = "pads"))]
+                            let family = None;
+                            ui.top_lines(&mut gfx, &screens::keys::pause_lines(family));
+                        }
                     }
                 }
                 // The developer overlay, over the HUD so it can be read.
