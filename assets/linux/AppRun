@@ -2,6 +2,13 @@
 # The AppImage's entry: the launcher (`--play` starts the game straight
 # away with the launcher's saved settings), or `--tools` for mm2-tools.
 here=$(dirname "$(readlink -f "$0")")
+# The window code loads libxkbcommon-x11 at start, and some systems (minimal
+# installs, Wayland-only desktops, containers) don't have it. The AppImage
+# carries a copy in usr/lib, used only when the system has none, so the
+# system's own newer copy wins wherever there is one.
+if ! { /sbin/ldconfig -p 2>/dev/null || ldconfig -p 2>/dev/null; } | grep -q 'libxkbcommon-x11\.so\.0 '; then
+  export LD_LIBRARY_PATH="$here/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 if [ "$1" = "--tools" ]; then
   shift
   exec "$here/usr/bin/mm2-tools" "$@"
