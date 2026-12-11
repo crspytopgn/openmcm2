@@ -1,3 +1,26 @@
+# OpenMCM2 0.9.10
+
+**Enhanced is sharp and smooth in the browser on big screens.**
+
+* **Fixed: blurry, laggy Enhanced in the browser.** On a big screen
+  (4K, or a laptop at 150%) the browser's Enhanced look drew its last
+  steps over every one of the screen's pixels and shrank the 3D scene
+  twice, so it ran slowly and looked soft. It now draws at the same
+  picture size as the original look, with the scene at 1080p or more,
+  so it's much sharper and lighter on built-in graphics. On a fast
+  computer the scene grows sharper still while there's time to spare.
+  The ground's hex tiling is one of the first effects set aside when
+  frames come late.
+* **Enhanced sky without seams.** The lines where the painted sky's
+  tiles and sides meet no longer show across the clouds.
+* **Playtime on the main menu.** A small "Played ..." line in the
+  corner shows how long you've ridden. After a few hours of riding,
+  a one-time note says a small tip helps keep OpenMCM2 going; close
+  it and it never comes back.
+* **Steadier leaderboard server.** It writes far less, so the Live page
+  and shared tracks stay up on busy days.
+* **New trailer** on the site and in the README.
+
 # OpenMCM2 0.9.9
 
 **A real helmet cam, better replay cameras, and the last bits of 1:1 physics.**
