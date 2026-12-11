@@ -165,6 +165,40 @@ async function addLaps(request, env) {
 
 const allRaces = (env) => env.RACES.get(env.RACES.idFromName("all"));
 
+// Runs storage writes that may fail without harm: making tables that are
+// there already, and tidying. When the account is past Cloudflare's free
+// daily writes, every write throws until midnight UTC; reads still work,
+// so the objects must still start.
+function writeSafe(f) {
+  try {
+    f();
+  } catch (e) {
+    console.log(`a write skipped: ${e}`);
+  }
+}
+
+// The site's lists, kept in KV now and then ("snap:" and a name), so the
+// site still has something to show while the objects can't answer.
+const KEEP_EVERY = 30 * 60 * 1000;
+const keptAt = new Map();
+async function kept(env, name, make) {
+  try {
+    const body = await make();
+    const now = Date.now();
+    if (now - (keptAt.get(name) ?? 0) > KEEP_EVERY) {
+      keptAt.set(name, now);
+      try {
+        await env.LAPS.put(`snap:${name}`, body);
+      } catch {}
+    }
+    return body;
+  } catch (e) {
+    const old = await env.LAPS.get(`snap:${name}`);
+    if (old !== null) return old;
+    throw e;
+  }
+}
+
 // The boards, their index, the ghosts' list and the playtime are each one
 // KV value that a send reads, changes and writes back. KV keeps the last
 // write and its reads lag up to a minute away from where it was written,
@@ -278,7 +312,8 @@ async function ghost(url, env) {
 // The site's community page, made by the races object (browsers keep it
 // a minute).
 async function community(request, env) {
-  return new Response(JSON.stringify(await allRaces(env).community()), {
+  const body = await kept(env, "community", async () => JSON.stringify(await allRaces(env).community()));
+  return new Response(body, {
     headers: {
       "content-type": "application/json; charset=utf-8",
       "access-control-allow-origin": "*",
@@ -463,17 +498,26 @@ export class Races extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    this.sql.exec("CREATE TABLE IF NOT EXISTS rooms (name TEXT PRIMARY KEY, players INTEGER)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS hits (who TEXT, kind TEXT, at INTEGER)");
-    this.sql.exec("CREATE INDEX IF NOT EXISTS hits_who ON hits (who, kind, at)");
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS races (
-      id TEXT PRIMARY KEY, kind TEXT, address TEXT, origin TEXT, name TEXT,
-      event INTEGER, track TEXT, players INTEGER, racing INTEGER,
-      version TEXT, open INTEGER, probed INTEGER, seen INTEGER)`);
+    // Storage writes are what Cloudflare's free plan counts (100,000 rows
+    // a day for the whole account), so the busy, short-lived things are
+    // kept in memory: the open races (each host says it's there every 30
+    // seconds, and one gone quiet for 90 is dropped anyway) and the
+    // per-address send counts. Both only last while the object is awake,
+    // which it is while anyone is sending. Only the free roam rooms'
+    // counts (changed when someone comes or goes) stay in a table.
+    this.races = new Map();
+    this.hits = new Map();
+    writeSafe(() => {
+      this.sql.exec("CREATE TABLE IF NOT EXISTS rooms (name TEXT PRIMARY KEY, players INTEGER)");
+      // The tables 0.9.4 to 0.9.9 kept these in, no longer used.
+      this.sql.exec("DROP TABLE IF EXISTS hits");
+      this.sql.exec("DROP TABLE IF EXISTS races");
+    });
   }
 
   sweep() {
-    this.sql.exec("DELETE FROM races WHERE seen < ?", Date.now() - GONE);
+    const old = Date.now() - GONE;
+    for (const [id, r] of this.races) if (r.seen < old) this.races.delete(id);
   }
 
   // One send from `who` (a hashed address): false, and not counted, when
@@ -593,7 +637,9 @@ export class Races extends DurableObject {
       .slice(0, 8);
     const playtime = (await this.store().get("playtime")) ?? {};
     const rooms = this.rooms();
-    const open = this.sql.exec("SELECT COUNT(*) AS n, SUM(players) AS p FROM races WHERE open = 1 AND seen > ?", now - GONE).one();
+    this.sweep();
+    const live = [...this.races.values()].filter((r) => r.open);
+    const open = { n: live.length, p: live.reduce((a, r) => a + r.players, 0) };
     return {
       at: now,
       players: playtime.players ?? 0,
@@ -639,49 +685,55 @@ export class Races extends DurableObject {
 
   hit(who, kind, minute, day) {
     const now = Date.now();
+    const dayAgo = now - 86400 * 1000;
     if (now - (this.swept ?? 0) > 60 * 1000) {
-      this.sql.exec("DELETE FROM hits WHERE at < ?", now - 86400 * 1000);
+      for (const [k, list] of this.hits) {
+        const left = list.filter((at) => at > dayAgo);
+        if (left.length) this.hits.set(k, left);
+        else this.hits.delete(k);
+      }
       this.swept = now;
     }
-    const n = (since) => this.sql.exec("SELECT COUNT(*) AS n FROM hits WHERE who = ? AND kind = ? AND at > ?", who, kind, since).one().n;
-    if (n(now - 60 * 1000) >= minute || n(now - 86400 * 1000) >= day) return false;
-    this.sql.exec("INSERT INTO hits VALUES (?, ?, ?)", who, kind, now);
+    const key = `${who}|${kind}`;
+    const list = (this.hits.get(key) ?? []).filter((at) => at > dayAgo);
+    const lastMinute = list.filter((at) => at > now - 60 * 1000).length;
+    if (lastMinute >= minute || list.length >= day) return false;
+    list.push(now);
+    this.hits.set(key, list);
     return true;
   }
 
   // A computer's race already looked at: whether it could be reached,
   // or null to look (again: one that couldn't, two minutes on).
   probed(id, address) {
-    const r = this.sql.exec("SELECT open, probed FROM races WHERE id = ? AND address = ?", id, address).toArray()[0];
-    if (!r) return null;
+    const r = this.races.get(id);
+    if (!r || r.address !== address) return null;
     if (!r.open && Date.now() - r.probed > 120 * 1000) return null;
     return r.open;
   }
 
   put(race) {
     this.sweep();
-    const old = this.sql.exec("SELECT probed, address FROM races WHERE id = ?", race.id).toArray()[0];
+    const old = this.races.get(race.id);
     if (!old) {
-      const count = this.sql.exec("SELECT COUNT(*) AS n FROM races").one().n;
-      const mine = this.sql.exec("SELECT COUNT(*) AS n FROM races WHERE origin = ?", race.from).one().n;
-      if (count >= MOST_RACES || mine >= RACES_PER_ADDRESS) return "full";
+      let mine = 0;
+      for (const r of this.races.values()) if (r.origin === race.from) mine++;
+      if (this.races.size >= MOST_RACES || mine >= RACES_PER_ADDRESS) return "full";
     }
     const now = Date.now();
     const probed = old && !race.probedNow ? old.probed : now;
-    this.sql.exec(
-      `INSERT OR REPLACE INTO races VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      race.id, race.kind, race.address, race.from, race.name, race.event, race.track,
-      race.players, race.racing, race.version, race.open, probed, now,
-    );
+    const { probedNow, from, ...rest } = race;
+    this.races.set(race.id, { ...rest, origin: from, probed, seen: now });
     return race.open ? "ok" : "closed";
   }
 
   end(id) {
-    this.sql.exec("DELETE FROM races WHERE id = ?", id);
+    this.races.delete(id);
   }
 
   // How many are in each free roam room, as the rooms tell it.
   roomPlayers(name, players) {
+    if (this.rooms()[name] === players) return;
     this.sql.exec("INSERT OR REPLACE INTO rooms VALUES (?, ?)", name, players);
   }
 
@@ -695,35 +747,48 @@ export class Races extends DurableObject {
 
   list(kind) {
     this.sweep();
-    return this.sql
-      .exec("SELECT address, name, event, track, players, racing, version FROM races WHERE kind = ? AND open = 1 ORDER BY racing, seen DESC LIMIT 100", kind)
-      .toArray();
+    return [...this.races.values()]
+      .filter((r) => r.kind === kind && r.open)
+      .sort((a, b) => a.racing - b.racing || b.seen - a.seen)
+      .slice(0, 100);
   }
 }
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (request.method === "POST" && url.pathname === "/race") return addRace(request, env);
-    if (request.method === "POST" && url.pathname === "/race/end") return endRace(request, env);
-    if (request.method === "GET" && url.pathname === "/races") return listRaces(url, env);
-    if (url.pathname.startsWith("/room/")) return joinRoom(request, url, env);
-    if (request.method === "POST" && url.pathname === "/laps") return (await allowed(request, env, "laps")) ? addLaps(request, env) : slowDown();
-    if (request.method === "GET" && url.pathname === "/board") return board(url, env);
-    if (request.method === "GET" && url.pathname === "/boards") return boards(url, env);
-    if (request.method === "POST" && url.pathname === "/playtime") return (await allowed(request, env, "playtime")) ? addPlaytime(request, env) : slowDown();
-    if (request.method === "GET" && url.pathname === "/playtime") return playtime(env);
-    if (request.method === "POST" && url.pathname === "/ghost") return (await allowed(request, env, "ghost")) ? addGhost(request, env) : slowDown();
-    if (request.method === "GET" && url.pathname === "/ghosts") return ghosts(env);
-    if (request.method === "GET" && url.pathname === "/ghost") return ghost(url, env);
-    if (request.method === "GET" && url.pathname === "/community") return community(request, env);
-    if (request.method === "GET" && url.pathname === "/refused") return refused(env);
-    if (url.pathname === "/shared" || url.pathname.startsWith("/shared/")) return shared(request, url, env);
-    if (url.pathname === "/library" || url.pathname.startsWith("/library/")) return library(request, url, env);
-    if (request.method === "OPTIONS") return text("", 204);
-    return text("OpenMCM2 lap leaderboards\n", url.pathname === "/" ? 200 : 404);
+    try {
+      return await route(request, env);
+    } catch (e) {
+      // Past the free plan's daily writes, or Cloudflare having a bad
+      // moment: a plain answer the site and the game can read (with the
+      // CORS header, so the site shows its own "can't be reached").
+      console.log(`failed: ${new URL(request.url).pathname}: ${e}`);
+      return text("the server is busy, try again later\n", 503);
+    }
   },
 };
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  if (request.method === "POST" && url.pathname === "/race") return addRace(request, env);
+  if (request.method === "POST" && url.pathname === "/race/end") return endRace(request, env);
+  if (request.method === "GET" && url.pathname === "/races") return listRaces(url, env);
+  if (url.pathname.startsWith("/room/")) return joinRoom(request, url, env);
+  if (request.method === "POST" && url.pathname === "/laps") return (await allowed(request, env, "laps")) ? addLaps(request, env) : slowDown();
+  if (request.method === "GET" && url.pathname === "/board") return board(url, env);
+  if (request.method === "GET" && url.pathname === "/boards") return boards(url, env);
+  if (request.method === "POST" && url.pathname === "/playtime") return (await allowed(request, env, "playtime")) ? addPlaytime(request, env) : slowDown();
+  if (request.method === "GET" && url.pathname === "/playtime") return playtime(env);
+  if (request.method === "POST" && url.pathname === "/ghost") return (await allowed(request, env, "ghost")) ? addGhost(request, env) : slowDown();
+  if (request.method === "GET" && url.pathname === "/ghosts") return ghosts(env);
+  if (request.method === "GET" && url.pathname === "/ghost") return ghost(url, env);
+  if (request.method === "GET" && url.pathname === "/community") return community(request, env);
+  if (request.method === "GET" && url.pathname === "/refused") return refused(env);
+  if (url.pathname === "/shared" || url.pathname.startsWith("/shared/")) return shared(request, url, env);
+  if (url.pathname === "/library" || url.pathname.startsWith("/library/")) return library(request, url, env);
+  if (request.method === "OPTIONS") return text("", 204);
+  return text("OpenMCM2 lap leaderboards\n", url.pathname === "/" ? 200 : 404);
+}
 
 // ---------------------------------------------------------------------
 // The always-open free roam rooms. Each is one Durable Object that hosts
@@ -1110,13 +1175,16 @@ async function shared(request, url, env) {
   const box = env.SHARED.get(env.SHARED.idFromName("all"));
   const p = url.pathname;
   if (request.method === "GET" && p === "/shared") {
-    const rows = await box.list(
-      url.searchParams.get("mode") ?? "",
-      url.searchParams.get("sort") ?? "new",
-      line(url.searchParams.get("q"), 40),
-      Math.max(0, Number.parseInt(url.searchParams.get("page") ?? "0", 10) || 0),
-    );
-    return text(rows.map((r) => `${[r.id, mask(r.name), mask(r.author), r.mode, r.base, r.downloads, r.stars, r.votes, r.created, r.bytes, r.updated].join("\t")}\n`).join(""));
+    const mode = url.searchParams.get("mode") ?? "";
+    const sort = url.searchParams.get("sort") ?? "new";
+    const q = line(url.searchParams.get("q"), 40);
+    const page = Math.max(0, Number.parseInt(url.searchParams.get("page") ?? "0", 10) || 0);
+    const make = async () => {
+      const rows = await box.list(mode, sort, q, page);
+      return rows.map((r) => `${[r.id, mask(r.name), mask(r.author), r.mode, r.base, r.downloads, r.stars, r.votes, r.created, r.bytes, r.updated].join("\t")}\n`).join("");
+    };
+    // Only the first page of each list is kept for bad times (the site's).
+    return text(q || page ? await make() : await kept(env, `shared:${mode}:${sort}`, make));
   }
   if (request.method === "GET" && p === "/shared/track") {
     const id = url.searchParams.get("id") ?? "";
@@ -1345,6 +1413,10 @@ export class Shared extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    writeSafe(() => this.makeTables());
+  }
+
+  makeTables() {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS tracks (
       id TEXT PRIMARY KEY, name TEXT, author TEXT, mode TEXT, base TEXT,
       bytes INTEGER, parts INTEGER, created INTEGER, updated INTEGER,
