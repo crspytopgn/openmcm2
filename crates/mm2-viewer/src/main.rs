@@ -1283,11 +1283,16 @@ fn run(app: App) -> Result<(), BoxError> {
 /// graphics chip fill three million pixels or more every frame.
 fn drawn_size(w: u32, h: u32) -> (u32, u32) {
     let (w, h) = most_drawn(w, h);
-    // In a browser, while racing: dynres::Picture's share of it; with FSR
-    // the share is the 3D scene's (renderer.rs), stretched by FSR onto a
-    // picture at the window's own size, not by the browser.
+    // In a browser, while racing: dynres::Picture's share of it, in
+    // either look. The enhanced scene is drawn at or under it and FSR
+    // stretches it onto this picture, which the browser then stretches
+    // over the window. (Once, with FSR, this picture was the window's own
+    // size and the share came off the scene instead: on a 4K screen every
+    // last step then ran over 8 million pixels, and the scene, already
+    // held to 1080p's worth, was shrunk by the share again, some 3 times
+    // smaller each way than the screen: slow and blurry.)
     let k = dynres::picture();
-    if k >= 1.0 || (cfg!(target_arch = "wasm32") && graphics::showing().is_some_and(|e| e.fsr)) {
+    if k >= 1.0 {
         return (w, h);
     }
     (((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1))
@@ -8190,6 +8195,9 @@ impl App {
         let drawn = drawn_size(size.width, size.height);
         if s.config.present_mode != present_mode() || (cfg!(target_arch = "wasm32") && drawn != (s.config.width, s.config.height)) {
             s.config.present_mode = present_mode();
+            if cfg!(target_arch = "wasm32") && drawn != (s.config.width, s.config.height) {
+                eprintln!("picture {}x{} for a {}x{} window", drawn.0, drawn.1, size.width, size.height);
+            }
             (s.config.width, s.config.height) = drawn;
             s.surface.configure(&s.device, &s.config);
         }

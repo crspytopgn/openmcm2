@@ -1106,6 +1106,8 @@ impl Enhanced {
             self.supersample = false;
             self.bounce = false;
             self.lit_air = false;
+            // Three photo samples a pixel of ground instead of one.
+            self.hex_tiling = false;
         }
         if n >= 2 {
             self.dust_amount = self.dust_amount.min(0.5);

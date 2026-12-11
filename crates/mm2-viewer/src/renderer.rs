@@ -1217,11 +1217,13 @@ impl TerrainRenderer {
             }
             // Dynamic resolution: smaller while frames come late, bigger
             // (up to the screen's own) while they keep time.
-            // In a browser, no further than 1080p's worth (Enhanced::for_browser),
-            // so Auto's Low (720p's worth) can grow to it with time to spare.
+            // In a browser, no further than the picture's start (1440p's
+            // worth, dynres::PICTURE_START): it starts at 1080p's worth
+            // (Enhanced::for_browser) and a fast computer grows it with time
+            // to spare, up to the picture's own size.
             let room = width as f32 / size.0.max(1) as f32;
             let room = if cfg!(target_arch = "wasm32") {
-                let most = (crate::graphics::BROWSER_PIXELS as f32 / (size.0.max(1) * size.1.max(1)) as f32).sqrt();
+                let most = (crate::dynres::PICTURE_START as f32 / (size.0.max(1) * size.1.max(1)) as f32).sqrt();
                 room.min(most.max(1.0))
             } else {
                 room
@@ -1229,15 +1231,6 @@ impl TerrainRenderer {
             crate::dynres::set_room(room);
             crate::dynres::scaled(size, (width, height))
         });
-        // In a browser with FSR: the picture's share (dynres::Picture) taken
-        // by the scene alone, FSR stretching it over the window's pixels.
-        let scene = match showing {
-            Some(e) if e.fsr && cfg!(target_arch = "wasm32") && crate::dynres::picture() < 1.0 => {
-                let k = crate::dynres::picture();
-                (((scene.0 as f32 * k).round() as u32).max(1), ((scene.1 as f32 * k).round() as u32).max(1))
-            }
-            _ => scene,
-        };
         if let Some(e) = &mut self.enhanced {
             // FSR's targets made while it would be drawn.
             e.post.fsr_wanted = showing.is_some_and(|s| s.fsr || (s.sgsr && !s.taa)) && (scene != (width, height) || showing.is_some_and(|s| s.taa)) && scene.0 <= width;
