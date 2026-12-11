@@ -388,6 +388,11 @@ pub(crate) fn stills(game: &Path, list: &Path, dir: &Path, size: (u32, u32), per
         }
         let frames = (shot.length * trailer::STEP_RATE).round() as usize;
         let mut wanted: Vec<usize> = (0..per_shot).map(|k| (frames - 1) * k / per_shot.saturating_sub(1).max(1)).collect();
+        // MM2_TRAILER_EVERY=n: every n-th step saved instead (n=2 gives
+        // 30 pictures a second), to cut a film from the pictures.
+        if let Some(n) = std::env::var("MM2_TRAILER_EVERY").ok().and_then(|n| n.parse::<usize>().ok()).filter(|&n| n > 0) {
+            wanted = (0..frames).step_by(n).collect();
+        }
         wanted.dedup();
         let name: String = shot.name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
         for f in 0..frames {
