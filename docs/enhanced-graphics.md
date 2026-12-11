@@ -80,6 +80,14 @@ ground's photo detail laid on gently.
 | Light shafts | `no-shafts` | Outdoors, marching toward the sun on the screen through the open sky, so hills, trees and riders in front of a low sun cut shafts into its glow. Weaker under cloud. |
 | Replay lens | off; `cinematic` turns it on | In replays only: depth of field focused on the rider the camera follows, and motion blur from how the camera swings between frames. Racing is never blurred. |
 | Texture filtering | (with `--enhanced`) | 16× anisotropic filtering instead of 8×. |
+| No repeating ground | `no-tiling` | The ground's photo textures laid in small hexagon patches, each turned and shifted its own way and blended at the edges (after Heitz and Neyret, and Mikkelsen's practical hex tiling), so no repeat shows across a field. |
+| Shadows from far hills | `no-hillshade` | At load (and when the sun moves) the processor works out, for each terrain sample, the height below which hills more than 150 ft away hide the sun; the shaders shade beyond and with the shadow maps from it, so valleys sit in the hills' shade at sunrise and sunset. |
+| Faster upscaling | `sgsr` (on with Low and in a browser) | Qualcomm's Snapdragon Game Super Resolution 1 (BSD-3, `fsr.wgsl fs_sgsr`): a scene drawn smaller stretched to the screen in one pass, in place of FSR 1's two. |
+| Crash marks | `no-gouges` | A fallen bike lying or sliding on the ground grooves the ruts' map along the way it slides. |
+| Deeper dirt up close | `no-relief` (off on Low and Medium, and in a browser but Enhanced+) | Parallax occlusion mapping of the main ground material within 32 ft: 8 steps through its heights. |
+| Better far trees | `no-impostors` | Each kind of eco-system tree pictured from 8 ways at load (colour and leaf normals, `impostor.rs`); a far tree's card shows the two nearest pictures blended, lit from the normals. |
+| Lightning | `no-lightning` | In rain, outdoors: a strike every 22 s or so (a hash of the race clock, so replays match), two or three flickers lifting the ambient light and the sky. |
+| Heat shimmer | `no-heat` | Near the camera, the picture over each exhaust bent by up to a pixel and a half with rising ripples (`post.wgsl heat_shimmer`). |
 
 High refresh needs nothing: the bike already steps once a frame, by the
 frame's length, as the original does above 50 fps. `--no-vsync` draws

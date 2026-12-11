@@ -248,9 +248,9 @@ fn fit(name: &str) -> String {
 /// many, so both fit the box; either line picks it. What each line is.
 fn session_rows(found: &[net::Found], online: bool) -> (Vec<String>, Vec<Row>) {
     let groups: [(&str, &str, Box<dyn Fn(&net::Found) -> bool>); 3] = [
-        ("ON YOUR NETWORK", "  None found on your network", Box::new(|f: &net::Found| f.line.is_empty())),
-        ("ONLINE RACES", "  None open yet: Host one!", Box::new(|f: &net::Found| !f.line.is_empty() && !f.roam)),
-        ("FREE ROAM (join any time)", "  None open right now", Box::new(|f: &net::Found| f.roam)),
+        ("ON YOUR NETWORK", "  None found", Box::new(|f: &net::Found| f.line.is_empty())),
+        ("ONLINE RACES", "  None yet: host one!", Box::new(|f: &net::Found| !f.line.is_empty() && !f.roam)),
+        ("FREE ROAM", "  None open right now", Box::new(|f: &net::Found| f.roam)),
     ];
     let order: [usize; 3] = if online { [1, 2, 0] } else { [0, 1, 2] };
     let (mut lines, mut rows) = (Vec::new(), Vec::new());
@@ -281,7 +281,7 @@ fn session_rows(found: &[net::Found], online: bool) -> (Vec<String>, Vec<Row>) {
     }
     lines.push(String::new());
     rows.push(Row::Note);
-    lines.push("> Join by race code or address...".into());
+    lines.push("> Join by code or address".into());
     rows.push(Row::Ask);
     (lines, rows)
 }
@@ -321,7 +321,7 @@ impl Multi {
         let (title, prompt) = (cx.ui.lang(5096), cx.ui.lang(5118));
         let kind = super::MsgBox::ask(cx.ui, &title, &prompt, [5095, 5094, 5084]).map(|mut b| {
             b.dlg.set_tip("ButLeft", "Races on your home network first, then online ones. Both show the same list");
-            b.dlg.set_tip("ButMiddle", "Online races and free roam first, then your network's. Join by race code is there too");
+            b.dlg.set_tip("ButMiddle", "Online races and free roam (join any time) first, then your network's. Join by race code or address is there too");
             Box::new(b.dlg)
         });
         Some(Multi {

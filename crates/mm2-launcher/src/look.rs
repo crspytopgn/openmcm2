@@ -202,6 +202,18 @@ pub fn label(ui: &mut Ui, name: &str, about: &str) -> egui::Id {
     named.id
 }
 
+/// A slider's name, in a column of fixed width, so the sliders under one
+/// another line up instead of each starting where its name ends.
+pub fn row_name(ui: &mut Ui, name: &str) -> egui::Response {
+    const NAME_WIDTH: f32 = 168.0;
+    let h = ui.spacing().interact_size.y;
+    ui.allocate_ui_with_layout(egui::vec2(NAME_WIDTH, h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_width(NAME_WIDTH);
+        ui.add(egui::Label::new(RichText::new(name).family(bold_family())).truncate())
+    })
+    .inner
+}
+
 /// A small (i) mark: more on what's beside it when the pointer is on it,
 /// so the screen keeps to short words.
 pub fn info(ui: &mut Ui, about: &str) -> egui::Response {
@@ -343,16 +355,26 @@ pub fn switch_tile(ui: &mut Ui, on: &mut bool, name: &str, about: &str, width: f
 /// A small switch with only its name, in a tile `width` wide; what it
 /// does shows when the pointer is on it. For long lists of them.
 pub fn switch_row(ui: &mut Ui, on: &mut bool, name: &str, about: &str, width: f32) -> egui::Response {
+    // Room for a name on two lines, so a row of tiles is all one height,
+    // with the switch and the name in the middle of it.
+    const HEIGHT: f32 = 34.0;
     let tile = egui::Frame::new()
         .fill(SUNKEN)
         .corner_radius(8)
-        .inner_margin(egui::Margin::symmetric(10, 7))
+        .inner_margin(egui::Margin::symmetric(10, 4))
         .show(ui, |ui| {
             ui.set_width(width - 20.0);
-            ui.set_min_height(24.0);
-            ui.horizontal(|ui| {
+            let middle = egui::Layout::left_to_right(egui::Align::Center);
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), HEIGHT), middle, |ui| {
+                ui.set_min_height(HEIGHT);
                 let r = switch(ui, on);
-                ui.add(egui::Label::new(RichText::new(name).color(TEXT)).wrap());
+                // The name wraps short of the (i), so a long name never
+                // pushes the tile wider than its column.
+                let room = (ui.available_width() - if about.is_empty() { 0.0 } else { 22.0 }).max(40.0);
+                ui.allocate_ui_with_layout(egui::vec2(room, HEIGHT), middle, |ui| {
+                    ui.set_min_height(HEIGHT);
+                    ui.add(egui::Label::new(RichText::new(name).color(TEXT)).wrap());
+                });
                 if !about.is_empty() {
                     info(ui, about);
                 }
@@ -412,36 +434,6 @@ pub fn big_button(ui: &mut Ui, text: &str, height: f32, enabled: bool) -> egui::
         .corner_radius(10)
         .min_size(egui::vec2(ui.available_width(), height));
     ui.add_enabled(enabled, b)
-}
-
-/// One of a pair of big choices side by side: a tile with a title, a
-/// line on it and whatever `body` adds, outlined in the accent when it is
-/// the one picked. Whether it was clicked; the whole tile says `hover`.
-pub fn pick_tile(ui: &mut Ui, picked: bool, i: MaterialIcon, title: &str, about: &str, hover: &str, width: f32, body: impl FnOnce(&mut Ui)) -> bool {
-    let stroke = if picked { Stroke::new(2.0, ACCENT) } else { Stroke::new(1.0, LINE) };
-    let tile = egui::Frame::new()
-        .fill(if picked { Color32::from_rgb(34, 36, 27) } else { SUNKEN })
-        .stroke(stroke)
-        .corner_radius(10)
-        .inner_margin(egui::Margin::symmetric(14, 12))
-        .show(ui, |ui| {
-            ui.set_width(width - 30.0);
-            ui.set_min_height(132.0);
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    let mark = if picked { icon::ICON_RADIO_BUTTON_CHECKED } else { icon::ICON_RADIO_BUTTON_UNCHECKED };
-                    ui.label(RichText::new(String::from(mark)).size(20.0).color(if picked { ACCENT } else { WEAK }));
-                    ui.label(RichText::new(String::from(i)).size(20.0).color(if picked { ACCENT } else { WEAK }));
-                    ui.label(RichText::new(title.to_uppercase()).size(19.0).color(TEXT).family(title_family()));
-                });
-                ui.add_space(2.0);
-                ui.add(egui::Label::new(weak(about)).wrap());
-                ui.add_space(6.0);
-                body(ui);
-            });
-        });
-    let r = ui.interact(tile.response.rect, ui.id().with(title), Sense::click()).on_hover_text(hover).on_disabled_hover_text(hover);
-    r.clicked()
 }
 
 /// A small accent tag over a card's text, as "Recommended" or "Ready".

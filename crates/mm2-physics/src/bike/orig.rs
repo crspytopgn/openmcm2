@@ -466,10 +466,38 @@ impl Frame {
         if !angle.is_finite() || axis == Vec3::ZERO {
             return;
         }
-        let at = self.point(pivot);
-        self.o *= Mat3::from_axis_angle(axis.normalize(), angle);
-        self.origin = at - self.o * pivot;
+        // The game's term orders throughout (x87 single precision).
+        let m = self.o;
+        let at = Vec3::new(
+            pivot.x * m.x_axis.x + (pivot.z * m.z_axis.x + pivot.y * m.y_axis.x) + self.origin.x,
+            pivot.x * m.x_axis.y + (pivot.z * m.z_axis.y + pivot.y * m.y_axis.y) + self.origin.y,
+            pivot.x * m.x_axis.z + (pivot.z * m.z_axis.z + pivot.y * m.y_axis.z) + self.origin.z,
+        );
+        self.o = m * axis_angle(axis, angle);
+        let m = self.o;
+        let n = -pivot;
+        self.origin = Vec3::new(
+            n.x * m.x_axis.x + (n.z * m.z_axis.x + n.y * m.y_axis.x) + at.x,
+            n.z * m.z_axis.y + n.y * m.y_axis.y + n.x * m.x_axis.y + at.y,
+            n.z * m.z_axis.z + n.y * m.y_axis.z + n.x * m.x_axis.z + at.z,
+        );
     }
+}
+
+/// AxisAngleMatrix (the game's builder): the axis normalised by a full
+/// root and divide, its own term orders. Column `i` is the game's row `i`.
+fn axis_angle(axis: Vec3, angle: f32) -> Mat3 {
+    let (x, y, z) = (axis.x, axis.y, axis.z);
+    let len = (x * x + y * y + z * z).sqrt();
+    let (x, y, z) = (x / len, y / len, z / len);
+    let c = angle.cos();
+    let s = angle.sin();
+    let t = 1.0 - c;
+    Mat3::from_cols(
+        Vec3::new(t * x * x + c, t * x * y + s * z, t * x * z - s * y),
+        Vec3::new(t * x * y - s * z, t * y * y + c, t * y * z + s * x),
+        Vec3::new(t * x * z + s * y, t * y * z - s * x, t * z * z + c),
+    )
 }
 
 impl Bike {
@@ -485,6 +513,28 @@ impl Bike {
             Some(turn) => Frame { origin: f.origin, o: f.o * Mat3::from_quat(turn) },
             None => *f,
         }
+    }
+
+    /// The centre of mass as the game holds it (the bike's +0x18): on the
+    /// posed "Bike" frame, so it swings with the cross-up while that
+    /// plays. For comparison runs.
+    pub fn posed_centre(&self) -> Vec3 {
+        self.posed(&self.frame()).point(COM)
+    }
+
+    /// The crash's start (0x40a0c0) ends the cross-up or trick pose
+    /// (vtable +0xa4, 0x40cbd0): the bike takes the turn the pose had
+    /// drawn it at, as when the pose ends in the air.
+    fn end_pose_on_crash(&mut self, turn: Option<Quat>) {
+        // The physics frame turns about its own origin (SetOrientation
+        // 0x4fc050 on the model's frame), so the centre of mass moves.
+        if let Some(turn) = turn {
+            let mut f = self.frame();
+            f.o *= Mat3::from_quat(turn);
+            self.set_frame(f);
+            self.update_angles();
+        }
+        self.air_pose = false;
     }
 
     fn set_frame(&mut self, f: Frame) {
@@ -650,6 +700,7 @@ impl Bike {
         }
         loop {
             let crashed_now = self.tick_original(ground, c, steps);
+            self.mark_upright();
             if crashed_now {
                 steps = 1;
                 self.pending = 0.0;
@@ -819,9 +870,11 @@ impl Bike {
         let h = self.h;
         let lst = self.last_h;
         let crashed = self.crash.is_some();
-        // Mass: once the rider is thrown (the Wrecker running, IsWrecking)
-        // the bike's weight alone (UpdateMass(0), 0x52ffb0's crashed branch).
-        let rider = if crashed { 0.0 } else { RIDER };
+        // Mass: the rider's weight stays on the bike through a crash (the
+        // running game's +0x24 holds 1/12.267 slug from first to last
+        // frame of a crash, checked in mid-air, tree and full-lock ones);
+        // only the spin resistance changes, to the bike's own box.
+        let rider = RIDER;
         // The Physics Studio's weight (×1, the original's).
         let bike_weight = self.spec.weight * self.tune.weight;
         let weight = bike_weight + rider;
@@ -829,7 +882,7 @@ impl Bike {
         let inv_mass = 1.0 / mass;
         let suspension_mass = (SUSPENSION_SHARE * bike_weight + rider) * 0.031_055_9;
         let inv_inertia = if crashed {
-            Vec3::ONE / (CRASHED_INERTIA * (bike_weight * 0.031_055_9) / 12.0)
+            Vec3::ONE / (CRASHED_INERTIA * mass / 12.0)
         } else {
             Vec3::ONE / (INERTIA * mass / 12.0)
         };
@@ -876,7 +929,8 @@ impl Bike {
         self.o.prev_speed = prev_speed;
         let mut linear = prev_speed;
         let mut f = self.frame();
-        let saved = match self.body_turn() {
+        let turn = self.turn_before_pose.take().unwrap_or_else(|| self.body_turn());
+        let saved = match turn {
             Some(turn) => {
                 let posed = f.o * Mat3::from_quat(turn);
                 Angles::of(posed.z_axis, posed.y_axis)
@@ -1146,10 +1200,14 @@ impl Bike {
             self.o.wheels[1].drive_mag = 0.0;
         }
         // RotateByAngularVelocity (0x52fd10).
-        let angle = self.spin.length() * h;
+        let w = self.spin;
+        let sq = w.z * w.z + (w.x * w.x + w.y * w.y);
+        let mag = if sq == 0.0 { 0.0 } else if sq == 1.0 { 1.0 } else { 1.0 / crate::fastmath::fast_inv_sqrt(sq) };
+        let angle = mag * h;
         if angle.is_finite() && angle >= 1e-4 {
             let pivot = self.o.pivot;
-            f.rotate_about(pivot, self.spin.normalize(), angle);
+            let k = crate::fastmath::fast_inv_sqrt(sq);
+            f.rotate_about(pivot, Vec3::new(w.x * k, w.y * k, w.z * k), angle);
         }
         if crashed {
             // ApplyCrashedControl does nothing.
@@ -1177,7 +1235,9 @@ impl Bike {
                     eprintln!("crash {:?} speed {:.1} prev {:.1} roll {:.2} fwd {:.2?} align {:.2} lc {:.2} rs {:.2}", why, linear, prev_speed, saved.roll, saved.forward, alignment, self.o.lean_cos, self.o.wheels[1].tangent_sin);
                 }
                 let time = if why == Crash::Edge { CRASH_TIME } else { self.crash_time };
+                let turn = self.body_turn();
                 self.crash = Some((why, time));
+                self.end_pose_on_crash(turn);
                 self.wreck = Some(self.throw(why));
                 crashed_now = true;
             }
@@ -1186,6 +1246,7 @@ impl Bike {
         // cross-up air pose starts or ends.
         if !crashed && !crashed_now && steps == 1 && (self.fixed_step || self.pending <= 1e-4) {
             self.sync_tyres();
+            self.turn_before_pose = Some(self.body_turn());
             self.pose(self.o.frame);
         }
         // ResolveSubstepCollisions (0x52fc60): the solid objects.
@@ -1203,7 +1264,9 @@ impl Bike {
             let step = if h < STEP { (STEP * 0.8).max(h) } else { h };
             let forgiven = if self.forgiving_landings && self.lands_level() { FORGIVING } else { 1.0 };
             if after < before && after - prev_speed < (self.crash_tolerance * self.tune.toughness) * forgiven * -CRASH_DROP * step {
+                let turn = self.body_turn();
                 self.crash = Some((Crash::Impact, self.crash_time));
+                self.end_pose_on_crash(turn);
                 self.wreck = Some(self.throw(Crash::Impact));
                 crashed_now = true;
             }
@@ -1926,7 +1989,7 @@ impl Bike {
                 w.cp.friction_mag = 0.0;
                 w.cp.friction_force = Vec3::ZERO;
             } else {
-                let rc = w.cp.friction_dir.dot(w.roll).abs().min(1.0);
+                let rc = dot_yxz(w.cp.friction_dir, w.roll).abs().min(1.0);
                 w.tangent_cos = rc;
                 w.tangent_sin = (1.0 - rc * rc).sqrt();
                 let n = w.cp.normal_load;
@@ -2424,4 +2487,10 @@ mod tests {
             assert!(pelvis.transform_point3(upper).y > 1.0, "{upper:?}");
         }
     }
+}
+
+/// A dot product summed in the game's order, y then x then z (0x515ba2):
+/// near a cosine of 1 the last bit decides the side grip's sine.
+fn dot_yxz(a: Vec3, b: Vec3) -> f32 {
+    a.y * b.y + a.x * b.x + a.z * b.z
 }

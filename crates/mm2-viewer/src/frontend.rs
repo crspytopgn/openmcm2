@@ -320,6 +320,13 @@ pub struct Frontend {
     pending: Option<Next>,
     /// Where the update note was drawn last, and its ×, for clicks.
     note_at: Option<([f32; 4], [f32; 4])>,
+    /// The same for the tip note (see [`crate::played`]).
+    tip_at: Option<([f32; 4], [f32; 4])>,
+    /// Where the playtime line was drawn last.
+    played_at: Option<[f32; 4]>,
+    /// What of ours the pointer rests on (1 the playtime line, 2 the tip
+    /// note), and since when, for their tips.
+    rest: (u8, f32),
 }
 
 /// The Bike & Rider page's engine sizes (`0x44fe50`), for the bikes made
@@ -502,6 +509,9 @@ impl Frontend {
             ghost: 0,
             pending: None,
             note_at: None,
+            tip_at: None,
+            played_at: None,
+            rest: (0, 0.0),
         };
         f.fill_main();
         Some(f)
@@ -860,6 +870,18 @@ impl Frontend {
                 return if crate::update_note::open() { Next::Quit } else { Next::Stay };
             }
         }
+        // The tip note: either way it never shows again.
+        if let Some((note, close)) = self.tip_at {
+            let inside = |r: [f32; 4]| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
+            if inside(close) || inside(note) {
+                if inside(note) {
+                    crate::update_note::open_page(crate::played::LINK);
+                }
+                crate::played::close();
+                self.tip_at = None;
+                return Next::Stay;
+            }
+        }
         // An open drop-down list takes the click, wherever it lands.
         let mut events = Vec::new();
         let dialogs = self.dialogs();
@@ -878,7 +900,7 @@ impl Frontend {
     pub fn targets(&mut self) -> Vec<(f32, f32)> {
         let mut targets: Vec<(f32, f32)> = self.dialogs().iter().flat_map(|d| d.targets()).collect();
         // The update note's link and its close box, over the main menu.
-        if let Some((note, close)) = self.note_at {
+        if let Some((note, close)) = self.note_at.or(self.tip_at) {
             targets.extend([note, close].map(|r| (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)));
         }
         targets
@@ -2238,6 +2260,8 @@ impl Frontend {
         self.events_tick(dt);
         // Set again below while the main menu shows it.
         self.note_at = None;
+        self.tip_at = None;
+        self.played_at = None;
         if let Screen::Extra(s) = &mut self.screen {
             let mut cx = Cx {
                 ui: &mut self.ui,
@@ -2294,9 +2318,42 @@ impl Frontend {
                     && !self.boxes.is_open()
                     && PULL_DOWNS.iter().all(|(_, anim)| !d.is_shown(anim));
                 self.note_at = match crate::update_note::get() {
-                    Some(n) if bare => draw_note(ui, gfx, d, &n.tag),
+                    Some(n) if bare => {
+                        draw_note(ui, gfx, d, &format!("OpenMCM2 {} is out. Click here to update.", n.tag))
+                    }
                     _ => None,
                 };
+                // The playtime line in the corner, and the tip note in the
+                // update note's place when there's no update.
+                if bare {
+                    let (p, closed) = crate::played::now();
+                    if self.note_at.is_none() && crate::played::note_due(p, closed) {
+                        self.tip_at = draw_note(ui, gfx, d, crate::played::NOTE);
+                    }
+                    if let Some(line) = crate::played::line(p) {
+                        self.played_at = draw_played(ui, gfx, d, &line);
+                    }
+                    let (px, py) = d.pointer();
+                    let over = |r: [f32; 4]| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3];
+                    let on = if self.played_at.is_some_and(over) {
+                        1
+                    } else if self.tip_at.is_some_and(|(n, c)| over(n) || over(c)) {
+                        2
+                    } else {
+                        0
+                    };
+                    if on != self.rest.0 {
+                        self.rest = (on, now);
+                    } else if on != 0
+                        && self.user.profile.game.tooltips
+                        && now - self.rest.1 >= crate::ui::TIP_DELAY
+                    {
+                        let tip = if on == 1 { crate::played::line_tip(p) } else { crate::played::NOTE_TIP.into() };
+                        draw_tip(ui, gfx, (px, py), &tip);
+                    }
+                } else {
+                    self.rest = (0, now);
+                }
             }
             Screen::Extra(s) => s.draw(ui, gfx, now),
             Screen::Single { base, page } => {
@@ -2369,10 +2426,9 @@ impl Frontend {
 /// The update note just above the Current Profile bar, drawn as that bar
 /// is: a dark blue box with a grey rim and the dialogs' light blue text,
 /// white under the pointer. Where it and its × are.
-fn draw_note(ui: &mut Ui, gfx: &mut Gfx, d: &Dlg, tag: &str) -> Option<([f32; 4], [f32; 4])> {
+fn draw_note(ui: &mut Ui, gfx: &mut Gfx, d: &Dlg, text: &str) -> Option<([f32; 4], [f32; 4])> {
     let bar = d.rect_of("TxtCurrentProfile").unwrap_or([216.0, 448.0, 254.0, 26.0]);
-    let text = format!("OpenMCM2 {tag} is out. Click here to update.");
-    let t = ui.text(gfx, &text, 12.0, false)?;
+    let t = ui.text(gfx, text, 12.0, false)?;
     let x_mark = ui.text(gfx, "×", 12.0, true)?;
     let (tw, th) = gfx.sprites.size(t);
     let (xw, xh) = gfx.sprites.size(x_mark);
@@ -2396,6 +2452,42 @@ fn draw_note(ui: &mut Ui, gfx: &mut Gfx, d: &Dlg, tag: &str) -> Option<([f32; 4]
         tint(over(close)),
     );
     Some((note, close))
+}
+
+/// The playtime line, small and dim in the screen's bottom right corner,
+/// white under the pointer. Where it is.
+fn draw_played(ui: &mut Ui, gfx: &mut Gfx, d: &Dlg, text: &str) -> Option<[f32; 4]> {
+    let t = ui.text(gfx, text, 10.0, false)?;
+    let (tw, th) = gfx.sprites.size(t);
+    let (tw, th) = (tw as f32, th as f32);
+    let r = [(640.0 - tw - 8.0).round(), (480.0 - th - 5.0).round(), tw, th];
+    let (px, py) = d.pointer();
+    let over = px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3];
+    let mut tint = color(0xfeb97a);
+    if over {
+        tint = [1.0; 4];
+    } else {
+        tint[3] = 0.6;
+    }
+    gfx.sprites.quad(t, [0.0, 0.0, 1.0, 1.0], r, tint);
+    Some(r)
+}
+
+/// A tip box as the menus draw theirs (see `Dlg::draw_tip`), under the
+/// pointer and kept on screen.
+fn draw_tip(ui: &mut Ui, gfx: &mut Gfx, (px, py): (f32, f32), text: &str) {
+    let Some(t) = ui.tip_text(gfx, text, crate::ui::TIP_EM) else { return };
+    let (tw, th) = gfx.sprites.size(t);
+    let (tw, th) = (tw as f32, th as f32);
+    let (w, h) = (tw + 2.0, 14.0);
+    let x = (px - w / 2.0).round().min(640.0 - w).max(0.0);
+    let mut y = (py + 16.0).round();
+    if y + h > 480.0 {
+        y = (py - h - 2.0).round();
+    }
+    ui.fill(gfx, [x, y, w, h], color(0x838183));
+    ui.fill(gfx, [x + 1.0, y + 1.0, w - 2.0, h - 2.0], color(0x414041));
+    gfx.sprites.quad(t, [0.0, 0.0, 1.0, 1.0], [x + 1.0, y + ((h - th) / 2.0).floor(), tw, th], color(0xcdcecd));
 }
 
 /// The main menu's buttons and the pull-downs they open.

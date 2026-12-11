@@ -2159,8 +2159,24 @@ impl Launcher {
         };
         let slider = |ui: &mut egui::Ui, name: &str, about: &str, value: &mut u32, range: std::ops::RangeInclusive<u32>, step: f64, suffix: &str| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(name).family(look::bold_family()));
-                ui.add(egui::Slider::new(value, range).step_by(step).suffix(suffix)).on_hover_text(about);
+                look::row_name(ui, name);
+                // A value of 0 that means none, or the original game's, says so.
+                let off = match name {
+                    "Frame cap" => Some("Off"),
+                    "Riders on the gate" => Some("Original"),
+                    _ => None,
+                };
+                let mut slider = egui::Slider::new(value, range).step_by(step);
+                slider = match off {
+                    Some(off) => {
+                        let suffix = suffix.to_string();
+                        slider
+                            .custom_formatter(move |v, _| if v == 0.0 { off.to_string() } else { format!("{v:.0}{suffix}") })
+                            .custom_parser(move |t| t.trim().trim_end_matches(|c: char| !c.is_ascii_digit()).parse().ok().or((t.trim() == off).then_some(0.0)))
+                    }
+                    None => slider.suffix(suffix),
+                };
+                ui.add(slider).on_hover_text(about);
                 look::info(ui, about);
             });
         };
@@ -2199,11 +2215,11 @@ impl Launcher {
             tile(ui, &mut s.mute_in_background, "Mute in the background", "The game goes quiet while its window isn't the one in front.");
             intro_video(ui, &mut s.more.intro_video);
             tile(ui, &mut s.more.photo_mode, "Photo mode", "In a race, press F (or click both sticks on a pad) to freeze it and hide the race display. Fly the camera with WASD, Q/E for down and up and Shift for faster, look round with the arrow keys or by holding the right mouse button (on a pad, the left stick flies, the right stick looks, the triggers go down and up). Enter or the pad's A saves a picture to the Screenshots folder beside your saves. F again, Escape or the pad's B carries on the race. Not in network races, where the race can't wait.");
-            tile(ui, &mut s.more.replay_editor, "Replay editor", "In a replay, extra keys on top of the original VCR player. Tab goes from the race camera to a free camera you fly (WASD, Q/E down and up, Shift faster, arrow keys or the right mouse button to look) and on to a camera path. Comma and full stop slow the replay down to 1/2, 1/4, 1/8 or 1/20 speed and back. I and O mark the start and end of a moment, and L loops it. K keeps the camera where it is as a camera key at that time; with two or more keys, the camera path glides between them as the replay plays. Backspace takes away the nearest key, T keeps the free camera aimed at the rider. R records a clip as a movie (30 frames a second, no sound) into the Clips folder beside your saves: from In to Out if both are marked, otherwise until R again. H hides the player and the editor's line for a clean picture. On a pad: X changes the camera, Y adds a key, the D-pad's left and right change the speed, A pauses, Back records, and the sticks and triggers fly the free camera. Off, replays are exactly the original's.");
+            tile(ui, &mut s.more.replay_editor, "Replay editor", "In a replay, extra keys on top of the original VCR player. Tab goes from the race camera to a free camera, film cameras, a TV director and a camera path. Free camera: WASD to fly, Q/E down and up, Shift faster, arrow keys or the right mouse button to look; it starts and stops smoothly. Z and X (or the mouse wheel) zoom, N and M tilt, B puts both back. Film cameras, like trailer mode's: C goes round chase, trackside, alongside, in front, round the rider, helicopter, by the wheel and the pack. TV director: cameras by the track and round the rider, cut by themselves, with a trackside camera set up for each big jump and crash. Comma and full stop slow the replay down to 1/2, 1/4, 1/8 or 1/20 speed and back, easing in and out. I and O mark the start and end of a moment, and L loops it. K keeps the camera as it is (zoom, tilt and speed too) as a camera key; with two or more keys the camera path glides between them, speeding up and slowing down between the keys' speeds. Keys and marks are kept beside a saved replay for next time. Backspace takes away the nearest key, T keeps the free camera aimed at the rider. R records a clip as a movie (30 frames a second, no sound) to the Clips folder beside your saves: from In to Out if both are marked, otherwise until R again. H hides the player and the editor's line for a clean picture. On a pad: X changes the camera, Y adds a key, the D-pad's left and right change the speed, A pauses, Back records, and the sticks and triggers fly the free camera. Off, replays are exactly the original's.");
             tile(ui, &mut s.screenshot_key, "Screenshot key (Ctrl+P)", "Ctrl+P in a race saves a picture to the Screenshots folder beside your saves.");
             tile(ui, &mut s.vsync, "VSync", "A picture each time the screen refreshes, with no tearing.");
             tile(ui, &mut s.show_fps, "Show frame rate", "The frames a second at the bottom left (F2 too).");
-            slider(ui, "Frame cap", "The most pictures a second, to keep a laptop cool. 0 is no cap.", &mut s.more.fps_cap, 0..=240, 10.0, " fps");
+            slider(ui, "Frame cap", "The most pictures a second, to keep a laptop cool. Off is no cap.", &mut s.more.fps_cap, 0..=240, 10.0, " fps");
             tile(ui, &mut s.more.fxaa, "Smoother edges", "Smooths stair-stepped edges after the race is drawn, in either look: the outlines of banners, bushes, tree leaves and fences, which Anti-aliasing (MSAA) does not reach. The change is small, so look at a banner edge with it off and on.");
             slider(ui, "Sharpening", "Makes the race picture crisper, in either look: the grain in the dirt and grass, banners and bikes stand out more. 0% is the original game's picture; 30 to 50% is a gentle lift, 100% is strong.", &mut s.more.sharpen, 0..=100, 5.0, "%");
         });
@@ -2215,7 +2231,7 @@ impl Launcher {
             tile(ui, &mut s.more.drive_vehicles, "Drive the scenery", "In Practice and free roam, press V (or the pad's D-pad down) next to one of a track's cars, trucks or trains to get in and drive it, or press V anywhere to jump into the nearest plane, helicopter or blimp in the sky and fly it. Each one has its own springs, weight, power and grip. Each one sounds like what it is, and your bike goes quiet meanwhile. V again puts you back on your bike beside it. The Enduro tracks (Airfield, Farm, Open Pit, Ski Lodge, Trailer) have the most, and the free tracks get a car park by the start and planes, a helicopter, a blimp and a UFO out on open ground.");
             tile(ui, &mut s.more.free_tracks, "Our own free tracks", "The tracks we made for the Free Pack, in the single race and multiplayer track lists. Off, they only show for an event that has no other track, so add player-made tracks (the starter set on the Tracks page) to ride those instead. The Pro Circuit with the Free Pack and races hosted on one of them work either way.");
             tile(ui, &mut s.more.demo_tracks, "More demo tracks", "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included.");
-            slider(ui, "Riders on the gate", "Up to 30 riders in a single race. 0 is the original game's count.", &mut s.more.riders, 0..=mm2_settings::RIDERS_MOST, 1.0, "");
+            slider(ui, "Riders on the gate", "Up to 30 riders in a single race. All the way left is the original game's count.", &mut s.more.riders, 0..=mm2_settings::RIDERS_MOST, 1.0, "");
             look::note(ui, "Track art: RES/ADDONS.", "Extra art for added tracks goes in the game's RES/ADDONS folder; it never replaces the game's own.");
         });
         self.ai_riders_card(ui);
@@ -2237,20 +2253,24 @@ impl Launcher {
             look::switch_tile(ui, &mut m.physics_studio, "Physics Studio", "Change your bike's physics: gravity, power, grip and more. Only your bike, and never in online races. While anything is changed, laps and records don't count and the race shows \"Physics modified\". Off, or every knob at 100%, is the original game.", w);
             ui.add_enabled_ui(m.physics_studio, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Preset").family(look::bold_family()));
+                    let named = ui.label(egui::RichText::new("Preset").family(look::bold_family())).id;
                     let now = m.physics.preset().map_or("Custom", |p| p.name);
-                    egui::ComboBox::from_id_salt("physics_preset").selected_text(now).show_ui(ui, |ui| {
-                        for p in &PRESETS {
-                            if ui.selectable_label(m.physics == p.setup, p.name).on_hover_text(p.about).clicked() {
-                                m.physics = p.setup;
+                    egui::ComboBox::from_id_salt("physics_preset")
+                        .selected_text(now)
+                        .show_ui(ui, |ui| {
+                            for p in &PRESETS {
+                                if ui.selectable_label(m.physics == p.setup, p.name).on_hover_text(p.about).clicked() {
+                                    m.physics = p.setup;
+                                }
                             }
-                        }
-                    });
+                        })
+                        .response
+                        .labelled_by(named);
                     look::info(ui, "Ready-made setups. Change any knob below after picking one.");
                 });
                 for (k, v) in KNOBS.iter().zip(m.physics.0.iter_mut()) {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(k.label).family(look::bold_family()));
+                        look::row_name(ui, k.label);
                         let about = format!("{} 100% is the original game.", k.about);
                         ui.add(egui::Slider::new(v, k.min..=k.max).step_by(mm2_settings::physics::STEP as f64).suffix("%")).on_hover_text(&about);
                         look::info(ui, &about);
@@ -2260,7 +2280,7 @@ impl Launcher {
                     let code = m.physics.code();
                     ui.label(egui::RichText::new("Share code").family(look::bold_family()));
                     ui.monospace(&code);
-                    if ui.button(look::with(icon::ICON_CONTENT_COPY, "Copy")).on_hover_text("Copies this setup's code, to paste in a chat.").clicked() {
+                    if ui.button(look::with(icon::ICON_FILE_COPY, "Copy")).on_hover_text("Copies this setup's code, to paste in a chat.").clicked() {
                         ui.ctx().copy_text(code);
                     }
                 });
@@ -3398,11 +3418,11 @@ fn set_preset(s: &mut Settings, q: Quality) {
 /// [`PAIRS`] shows with the first. Any switch in none shows in the last
 /// group (see [`grouped`]).
 const EFFECT_GROUPS: [(&str, &[&str]); 5] = [
-    ("Light and shadow", &["raytracing", "lighting", "shadows", "cloudshade", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic"]),
-    ("Ground and grass", &["ground", "closeup", "smooth", "grass", "wind", "ruts", "distance", "far"]),
-    ("Dirt and mud", &["dust", "roost", "mud"]),
-    ("Bikes and scenery", &["bikes", "curves", "scenery", "cinematic"]),
-    ("Speed and sharpness", &["dynamic", "reuse", "fsr", "supersample", "deband", "menus"]),
+    ("Light and shadow", &["raytracing", "lighting", "shadows", "hillshade", "cloudshade", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic", "lightning"]),
+    ("Ground and grass", &["ground", "closeup", "tiling", "relief", "smooth", "grass", "wind", "ruts", "gouges", "distance", "far", "impostors"]),
+    ("Dirt and mud", &["dust", "roost", "mud", "heat"]),
+    ("Bikes and scenery", &["bikes", "curves", "flap", "helmet", "scenery", "cinematic"]),
+    ("Speed and sharpness", &["dynamic", "reuse", "fsr", "sgsr", "supersample", "deband", "menus"]),
 ];
 
 /// Two switches doing one job, shown as one choice of three: off, the
@@ -3590,6 +3610,16 @@ fn effect_about(name: &str) -> &'static str {
         "reuse" => "Ambient occlusion and bounce light are worked out a part at a time, each frame finishing what the last one started, and blended over a few frames. Looks the same, costs a third as much, so laptops and the browser get the better ambient occlusion and bounce light too. Works with TAA (used in the browser and on Medium); without it the full shading is drawn. Costs nothing: it saves frame rate.",
         "deband" => "Smooths out the faint stripes (banding) you can see in a clear sky, haze or dark shade, by adding noise far too fine to notice before the picture goes to the screen. Costs nothing.",
         "menus" => "The original menus' pictures, icons and lettering (from your own MM2 files or the demo) scaled up as they load with an edge-aware pixel-art filter (xBR), so their stair-stepped edges come out smooth on a big screen instead of blocky. Nothing is redrawn or downloaded and the colours stay the same: only the edges are rounded off. Costs nothing while you play. The new look menus are already sharp and don't change.",
+        "tiling" => "Grass, dirt and rock no longer show the same pattern repeating across a field. The texture is laid in small patches, each turned and shifted its own way and blended at the edges. Costs next to nothing.",
+        "hillshade" => "Hills shade the land past where the normal shadows reach, so at sunrise and sunset whole valleys sit in the shade of the hills round them. Worked out once as the track loads (and again if the sun moves), so it costs next to nothing while you ride.",
+        "sgsr" => "Qualcomm's Snapdragon Game Super Resolution: when the 3D scene is drawn smaller than the screen, it stretches it back up along its edges in one light pass, in place of FSR's two. A little less sharp than FSR, faster on laptops. On with Low and in the browser.",
+        "gouges" => "A rider and bike that go down leave a scuffed groove in the dirt where they slide, as tyres leave ruts. Needs Tyre marks and ruts. Costs next to nothing.",
+        "relief" => "The dirt, stones and ruts near the bike get real depth: they hide behind each other as you look across them, instead of looking painted flat. Only close to the camera. Costs a little, so High and up.",
+        "impostors" => "Far-off trees are drawn from pictures of their own 3D model taken from many sides, so they still look round and solid from any angle instead of a flat card. Pictures taken once as the track loads. Can even save frame rate.",
+        "heat" => "Hot air from each bike's exhaust gently bends what is behind it, as on a warm day: rising over a bike standing still, streaming back behind a moving one. The bike itself stays sharp. Only near the camera, fainter in the rain. Costs next to nothing.",
+        "helmet" => "You see from your own eyes inside the helmet in the Helmet Cam (F1): your gloves on the bars, the head steady with the horizon nearly level, looking a little into the turns, a touch wider at speed, the goggles' edge faint round the view. Only the camera, the riding is the same. Costs nothing.",
+        "flap" => "The rider's jersey and pants flap in the wind as you ride, more the faster you go: pressed flat on the side facing the wind, billowing at the back, under the arms and on the sleeves, the way the air really comes from (sliding, jumping, crashing). Still when stopped; helmet, gloves and boots stay put. Looks only, the riding is the same. Costs next to nothing.",
+        "lightning" => "In a rain race, now and then a flash of lightning lights up the sky and the track for a moment. Only when it rains, on open-air tracks. Costs nothing.",
         "grime" => "Dirt builds up very slowly on the bikes and riders through a race, the colour of the track you ride: a light dust on the wheels and lower bike first, creeping up the boots and legs lap by lap. Riding in another rider's roost spatters your front, a crash scuffs dirt up your side, and wet tracks cake on mud much faster. Takes the place of the quicker mud caking. Looks only, light on frame rate.",
         "bikes" => "Shiny paint and metal, and smoother riders.",
         "shafts" => "Beams of sunlight past hills, trees and riders.",
@@ -4100,6 +4130,13 @@ impl Launcher {
 
 fn intro_video(ui: &mut egui::Ui, path: &mut String) {
     use look::icon;
+    // The file picked sits on the same line as its buttons, so the line
+    // reads as one setting.
+    let shown = match path.is_empty() {
+        true => "The original intro".to_string(),
+        false => std::path::Path::new(path.as_str()).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()),
+    };
+    let hover = if path.is_empty() { ABOUT_INTRO.to_string() } else { path.clone() };
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("Your own intro video").family(look::bold_family())).on_hover_text(ABOUT_INTRO);
         look::info(ui, ABOUT_INTRO);
@@ -4111,10 +4148,6 @@ fn intro_video(ui: &mut egui::Ui, path: &mut String) {
         if !path.is_empty() && ui.button("Remove").on_hover_text("Back to the original intro movie. The video file itself is left where it is.").clicked() {
             path.clear();
         }
+        ui.add(egui::Label::new(look::weak(shown)).truncate()).on_hover_text(hover);
     });
-    let shown = match path.is_empty() {
-        true => "None".to_string(),
-        false => std::path::Path::new(path.as_str()).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()),
-    };
-    ui.add(egui::Label::new(look::weak(shown)).truncate()).on_hover_text(if path.is_empty() { ABOUT_INTRO } else { path.as_str() });
 }

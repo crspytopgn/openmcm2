@@ -156,6 +156,27 @@ pub struct Chase {
     lean: f32,
     dip: (f32, f32),
     helmet_air: (bool, f32),
+    /// The real helmet cam's bike's climb, ft/s, a step before (its
+    /// bumps' jolts).
+    was_climb: f32,
+    /// The enhanced drawing's real helmet cam (`helmet`), or None to ask
+    /// the drawing.
+    pub real_helmet: Option<bool>,
+    /// The real helmet cam's head: the bike's level heading last frame,
+    /// how fast it swings (rad/s, eased), how far the eyes look into the
+    /// turn (rad), how far down they look (rad), and how much wider the
+    /// view is with the speed (degrees).
+    was_forward: Vec3,
+    /// Where the real helmet cam's head faces, flat: the bike's heading,
+    /// a moment behind.
+    gaze: Vec3,
+    /// Where the eyes are from the bike's middle along its nose, its right
+    /// and its up, ft, eased: the rider's motions change in steps.
+    eye_from_bike: Vec3,
+    swing: f32,
+    look_in: f32,
+    look_down: f32,
+    speed_wider: f32,
 }
 
 /// A held view: the Reverse Cam (state 6) or the Thrill Cam (7).
@@ -363,6 +384,15 @@ impl Chase {
             lean: 0.0,
             dip: (0.0, 0.0),
             helmet_air: (false, 0.0),
+            was_climb: 0.0,
+            real_helmet: None,
+            was_forward: Vec3::ZERO,
+            gaze: Vec3::ZERO,
+            eye_from_bike: Vec3::ZERO,
+            swing: 0.0,
+            look_in: 0.0,
+            look_down: Self::REAL_LOOK_DOWN,
+            speed_wider: 0.0,
         };
         c.set_view(View::Chase);
         c
@@ -372,6 +402,7 @@ impl Chase {
     pub fn restart(&self, position: Vec3, forward: Vec3) -> Self {
         let mut c = Chase::new(position, forward);
         c.helmet = self.helmet;
+        c.real_helmet = self.real_helmet;
         c.frozen = self.frozen;
         c.user = self.user;
         c.rider_fov = self.rider_fov;
@@ -510,7 +541,7 @@ impl Chase {
     /// as a helmet's opening does.
     pub fn fov(&self) -> f32 {
         if self.helmet && self.frozen.is_none() {
-            return (self.fov + Self::HELMET_WIDER).min(120.0);
+            return (self.fov + Self::HELMET_WIDER + self.speed_wider).min(120.0);
         }
         self.fov
     }
@@ -786,7 +817,12 @@ impl Chase {
 
         // The Helmet Cam (the fork's) has its own way.
         if self.helmet && self.frozen.is_none() && !keys.reverse && !crashed {
-            let (eye, target) = self.helmet_view(bike, terrain, dt);
+            let (eye, target) = if self.real() {
+                self.real_helmet_view(bike, terrain, dt)
+            } else {
+                self.speed_wider = 0.0;
+                self.helmet_view(bike, terrain, dt)
+            };
             self.eye_ease = Some(eases(eye, self.ease_rate()));
             self.look_ease = eases(target, self.ease_rate());
             self.fov = self.fov_ease.update(self.want_fov, dt);
@@ -1121,6 +1157,55 @@ impl Chase {
     const DIP_MOST: f32 = 0.15;
     const DIP_SPRING: f32 = 14.0;
     const DIP_DAMP: f32 = 0.55;
+    /// The least jolt on the ground, ft/s/s up (about two g), that the
+    /// real helmet cam's neck gives to; above it, as a landing does.
+    const BUMP_LEAST: f32 = 64.0;
+    /// The dip, ft, for each ft/s of a bump's jolt above that.
+    const DIP_PER_JOLT: f32 = 0.02;
+    /// The real helmet cam's eyes from the rider's `Head` frame (the neck),
+    /// ft: up and ahead to the goggles; and the least they may be above
+    /// the bike's middle, so never inside the bike or at the bars.
+    const EYES_UP: f32 = 0.45;
+    const EYES_AHEAD: f32 = 0.2;
+    const EYES_LOWEST: f32 = 4.2;
+    /// How long the eyes take to follow a step in the rider's pose, s.
+    const EYE_GLIDE: f32 = 0.12;
+    /// How long the head takes to turn with the bike, s: the bike's
+    /// heading twitches back and forth for a step at times (the riding's
+    /// own), which the neck soaks up instead of the whole picture.
+    const GAZE_EASE: f32 = 0.09;
+    /// How fast the bike's swing is read, s; how long ahead the eyes lead
+    /// the turn, s, and the most, rad (about 11°); how fast they follow, s.
+    const SWING_EASE: f32 = 0.15;
+    const LOOK_LEAD: f32 = 0.2;
+    const LOOK_IN_MOST: f32 = 0.2;
+    const LOOK_IN_EASE: f32 = 0.25;
+    /// Where the eyes rest on the track: ft ahead, more with speed (ft
+    /// for each ft/s), at most, and ft over the ground there.
+    const AIM_NEAR: f32 = 16.0;
+    const AIM_PER_SPEED: f32 = 0.25;
+    const AIM_FAR: f32 = 40.0;
+    const AIM_UP: f32 = 2.0;
+    /// How far below that the view's middle sits, rad, so the bars and
+    /// gloves are low in view; how much of the bike's climb the head
+    /// takes; the least and most it looks down, rad; how fast, s, on the
+    /// ground and in the air.
+    const REAL_LOOK_DOWN: f32 = 0.4;
+    /// On level ground the aim above already looks down this much, rad
+    /// (about atan(3.5 / 25)), so the resting look down stays the same.
+    const AIM_LEVEL: f32 = 0.14;
+    /// How much of the way the bike flies the eyes follow in the air.
+    const AIR_LOOK: f32 = 0.4;
+    const PITCH_WITH_BIKE: f32 = 0.6;
+    const LOOK_DOWN_LEAST: f32 = 0.0;
+    const LOOK_DOWN_MOST: f32 = 0.6;
+    const PITCH_EASE: f32 = 0.18;
+    const PITCH_EASE_AIR: f32 = 0.4;
+    /// How much of the bike's lean the head takes, and how fast, s.
+    const REAL_LEAN: f32 = 0.35;
+    const REAL_LEAN_EASE: f32 = 0.12;
+    /// How much wider the view is at full speed, degrees.
+    const SPEED_WIDER: f32 = 6.0;
 
     /// The Helmet Cam: from the rider's helmet, the head held on the bike
     /// as one unit, looking where the bike points and leaning with it.
@@ -1176,6 +1261,151 @@ impl Chase {
         (self.eye, self.target)
     }
 
+    /// The enhanced drawing's real helmet cam is on (`helmet`).
+    pub fn real(&self) -> bool {
+        self.real_helmet.unwrap_or_else(|| crate::graphics::enhanced().is_some_and(|e| e.helmet))
+    }
+
+    /// The real helmet cam (the enhanced drawing's `helmet`): from the
+    /// rider's own eyes, in the helmet on the rider's moving head, so the
+    /// gloves, bars and front of the bike are below in view and the head
+    /// rises and dips as the rider stands and soaks up the bumps. As a
+    /// real rider's neck does, the head is held steadier than the bike:
+    /// the horizon stays nearly level as the bike leans, the eyes look a
+    /// little into the turn and down the track ahead (over a crest, down
+    /// to the landing) rather than wherever the bike's nose points, and
+    /// the view widens a touch with speed. The eye never goes inside the
+    /// bike or the rider: the head (helmet and all) and the body are left
+    /// out of the picture, and the eye is kept up above the bars. Only
+    /// the camera changes, never the riding.
+    fn real_helmet_view(&mut self, bike: &Followed, terrain: &Terrain, dt: f32) -> (Vec3, Vec3) {
+        let yaw = Vec3::new(self.heading.x, 0.0, self.heading.z).normalize_or(Vec3::Z);
+        let forward = Vec3::new(bike.forward.x, 0.0, bike.forward.z).normalize_or(yaw);
+        let nose = (forward - bike.up * forward.dot(bike.up)).normalize_or(forward);
+        let ease = |rate: f32| 1.0 - (-dt.max(0.0) / rate).exp();
+        // The eyes: in front of the rider's `Head` frame (the neck) when
+        // it is drawn, else where the plain Helmet Cam has them.
+        let raw = match bike.head.filter(|h| h.distance(bike.position) < 15.0) {
+            Some(h) => h + bike.up * Self::EYES_UP + nose * Self::EYES_AHEAD,
+            None => bike.position + bike.up * Self::HELMET_UP + nose * Self::HELMET_AHEAD,
+        };
+        // The rider's motions move the head in steps (a new pose, the
+        // drawn frame a step behind the bike): eased in the bike's own
+        // frame, so the eyes glide with the rider and ride with the bike.
+        let side = nose.cross(bike.up).normalize_or(Vec3::X);
+        let d = raw - bike.position;
+        let from_bike = Vec3::new(d.dot(nose), d.dot(side), d.dot(bike.up));
+        let reset = self.head.distance(raw) > 20.0 || self.was_forward == Vec3::ZERO;
+        if reset {
+            self.eye_from_bike = from_bike;
+        } else {
+            self.eye_from_bike += (from_bike - self.eye_from_bike) * ease(Self::EYE_GLIDE);
+        }
+        let o = self.eye_from_bike;
+        let want = bike.position + nose * o.x + side * o.y + bike.up * o.z;
+        if reset {
+            self.head = want;
+            self.was_forward = forward;
+            self.look_in = 0.0;
+            self.swing = 0.0;
+            self.gaze = forward;
+        }
+        let turn = {
+            let (a, b) = (self.gaze, forward);
+            (a.z * b.x - a.x * b.z).atan2(a.x * b.x + a.z * b.z)
+        };
+        self.gaze = rotate(self.gaze, Vec3::Y, turn * ease(Self::GAZE_EASE)).normalize_or(forward);
+        self.head.x = want.x;
+        self.head.z = want.z;
+        self.head.y += bike.velocity.y * dt;
+        self.head.y += (want.y - self.head.y) * ease(Self::NECK_RISE);
+        self.head.y = self.head.y.clamp(want.y - Self::NECK_GIVE, want.y + Self::NECK_GIVE);
+        // The landing: the neck gives a little and springs back.
+        let (was_air, falling) = self.helmet_air;
+        if bike.airborne {
+            self.helmet_air = (true, falling.max(-bike.velocity.y));
+        } else {
+            if was_air {
+                let hit = (falling * Self::DIP_PER_FALL).min(Self::DIP_MOST);
+                self.dip.1 -= hit * Self::DIP_SPRING;
+            } else {
+                // A bump: the bike thrown up under the rider, whose
+                // neck and arms give with it.
+                let jolt = if dt > 0.0 { ((bike.velocity.y - self.was_climb) / dt - Self::BUMP_LEAST).max(0.0) * dt } else { 0.0 };
+                self.dip.1 -= (jolt * Self::DIP_PER_JOLT).min(Self::DIP_MOST) * Self::DIP_SPRING;
+            }
+            self.helmet_air = (false, 0.0);
+        }
+        self.was_climb = bike.velocity.y;
+        let (mut d, mut v) = self.dip;
+        let w = Self::DIP_SPRING;
+        v += (-w * w * d - 2.0 * Self::DIP_DAMP * w * v) * dt;
+        d = (d + v * dt).clamp(-Self::DIP_MOST, Self::DIP_MOST);
+        self.dip = (d, v);
+        let mut eye = self.head + Vec3::Y * self.dip.0;
+        // Never down in the bike: at least this far up from its middle,
+        // along its own up, and above the ground.
+        let up_of = (eye - bike.position).dot(bike.up);
+        if up_of < Self::EYES_LOWEST {
+            eye += bike.up * (Self::EYES_LOWEST - up_of);
+        }
+        eye.y = eye.y.max(ground(terrain, eye.x, eye.z) + 0.5);
+        // How fast the bike swings round, from its heading frame to frame
+        // (positive turning from +z toward +x), eased; the eyes lead the
+        // turn by a moment's swing, on the ground only.
+        if dt > 0.0 {
+            let (a, b) = (self.was_forward, forward);
+            let rate = (a.z * b.x - a.x * b.z).atan2(a.x * b.x + a.z * b.z) / dt;
+            self.swing += (rate.clamp(-6.0, 6.0) - self.swing) * ease(Self::SWING_EASE);
+        }
+        self.was_forward = forward;
+        let lead = if bike.airborne || bike.speed < 5.0 {
+            0.0
+        } else {
+            (self.swing * Self::LOOK_LEAD).clamp(-Self::LOOK_IN_MOST, Self::LOOK_IN_MOST)
+        };
+        self.look_in += (lead - self.look_in) * ease(Self::LOOK_IN_EASE);
+        let level = rotate(self.gaze, Vec3::Y, self.look_in);
+        // Down the track: at a spot on the ground ahead, further at speed,
+        // and a little of the bike's own climb; in the air partly along
+        // the way it flies, up off the lip and down toward the landing,
+        // and gently, whatever the bike's nose does.
+        let speed = bike.velocity.length();
+        let want_down = if bike.airborne {
+            let flat = Vec3::new(bike.velocity.x, 0.0, bike.velocity.z).length();
+            Self::REAL_LOOK_DOWN - bike.velocity.y.atan2(flat.max(1.0)) * Self::AIR_LOOK
+        } else {
+            let ahead = (Self::AIM_NEAR + speed * Self::AIM_PER_SPEED).min(Self::AIM_FAR);
+            let spot = eye + level * ahead;
+            let aim = (ground(terrain, spot.x, spot.z) + Self::AIM_UP - eye.y).atan2(ahead);
+            let bike_pitch = nose.y.clamp(-0.9, 0.9).asin();
+            Self::REAL_LOOK_DOWN - aim - bike_pitch * Self::PITCH_WITH_BIKE - Self::AIM_LEVEL
+        };
+        let want_down = want_down.clamp(Self::LOOK_DOWN_LEAST, Self::LOOK_DOWN_MOST);
+        let rate = if bike.airborne { Self::PITCH_EASE_AIR } else { Self::PITCH_EASE };
+        self.look_down += (want_down - self.look_down) * ease(rate);
+        // The head leans with the bike, but much less: the eyes keep the
+        // horizon nearly level.
+        let right = forward.cross(Vec3::Y);
+        let lean = bike.up.dot(right).clamp(-0.9, 0.9).asin();
+        self.lean += (lean * Self::REAL_LEAN - self.lean) * ease(Self::REAL_LEAN_EASE);
+        self.roll = self.lean;
+        // A touch wider as the speed builds, as the rush makes it feel.
+        let wider = Self::SPEED_WIDER * ((speed - 20.0) / 80.0).clamp(0.0, 1.0);
+        self.speed_wider += (wider - self.speed_wider) * ease(0.6);
+        let (s, c) = self.look_down.sin_cos();
+        let dir = level * c - Vec3::Y * s;
+        self.eye = eye;
+        self.target = eye + dir * 30.0;
+        (self.eye, self.target)
+    }
+
+    /// How far the real helmet cam's neck has given, ft (below 0 down):
+    /// the landing's and the bumps' dip.
+    pub fn sink(&self) -> f32 {
+        self.dip.0
+    }
+
     /// The head's lean eases toward `want`; `roll` is zeroed each frame
     /// for the other views, so the Helmet Cam keeps its own in `lean`.
     fn roll_ease(&mut self, want: f32, dt: f32) {
@@ -1187,31 +1417,13 @@ impl Chase {
 /// The terrain cell under game `x`, `z` and the offset into it, in
 /// terrain units.
 fn cell(terrain: &Terrain, x: f32, z: f32) -> (usize, usize, f32, f32) {
-    let last = terrain.size.saturating_sub(2) as f32;
-    let (tx, tz) = ((x / terrain.scale).max(0.0), (z / terrain.scale).max(0.0));
-    let (cx, cz) = (tx.floor().min(last), tz.floor().min(last));
-    (cx as usize, cz as usize, tx - cx, tz - cz)
+    mm2_physics::terrain::cell(terrain, x, z)
 }
 
-/// Terrain height in game units at game `x`, `z` (0x50d3b0). Each cell is
-/// two triangles, split from (x, z) to (x+1, z+1) on cells where x + z is
-/// even and from (x+1, z) to (x, z+1) where it is odd.
+/// Terrain height in game units at game `x`, `z` (0x507c10, to the bit:
+/// `mm2_physics::terrain::height`).
 pub fn ground(terrain: &Terrain, x: f32, z: f32) -> f32 {
-    let (cx, cz, fx, fz) = cell(terrain, x, z);
-    let h = |dx: usize, dz: usize| terrain.height(cx + dx, cz + dz);
-    let (h00, h10, h01, h11) = (h(0, 0), h(1, 0), h(0, 1), h(1, 1));
-    let y = if (cx ^ cz) & 1 == 0 {
-        if fx <= fz {
-            (h11 - h01) * fx + (h00 - h01) * (1.0 - fz) + h01
-        } else {
-            (h10 - h00) * fx + (h11 - h10) * fz + h00
-        }
-    } else if fx + fz >= 1.0 {
-        (h11 - h01) * fx + (h10 - h11) * (1.0 - fz) + h01
-    } else {
-        (h10 - h00) * fx + (h01 - h00) * fz + h00
-    };
-    y * terrain.scale
+    mm2_physics::terrain::height(terrain, x, z)
 }
 
 #[cfg(test)]
@@ -1624,4 +1836,64 @@ mod trace {
             assert!(b < if fps < 50.0 { 0.5 } else { 0.9 } && p < 0.5, "{fps} fps: behind {b}, pitch {p}");
         }
     }
+
+    #[test]
+    fn real_helmet_looks_into_the_turn_and_keeps_the_horizon_level() {
+        let terrain = flat();
+        let mut c = Chase::new(Vec3::new(100.0, 0.0, 100.0), Vec3::Z);
+        c.helmet = true;
+        c.real_helmet = Some(true);
+        // Leaning 30° into a turn toward +x, the heading swinging round.
+        let lean = 0.5f32;
+        let mut last = (Vec3::ZERO, Vec3::ZERO, Vec3::Z);
+        for i in 0..90 {
+            let a = i as f32 * 0.02;
+            let forward = Vec3::new(a.sin(), 0.0, a.cos());
+            let right = forward.cross(Vec3::Y);
+            let bike = Followed {
+                position: Vec3::new(100.0, 1.0, 100.0),
+                forward,
+                nose: forward,
+                up: (Vec3::Y * lean.cos() + right * lean.sin()).normalize(),
+                velocity: forward * 40.0,
+                speed: 40.0,
+                ..Default::default()
+            };
+            let (eye, target) = c.follow(&bike, CamKeys::default(), &terrain, 1.0 / 60.0);
+            last = (eye, target, forward);
+        }
+        let (eye, target, forward) = last;
+        let d = target - eye;
+        let level = Vec3::new(d.x, 0.0, d.z).normalize();
+        let into = forward.z * level.x - forward.x * level.z;
+        assert!(into > 0.04 && into < 0.21, "the eyes lead the turn a little: {into}");
+        assert!(d.y < 0.0, "and look down the track, the bars below");
+        assert!(c.roll().abs() < 0.5 * lean && c.roll().abs() > 0.1, "the head leans far less than the bike: {}", c.roll());
+        assert!(c.fov() > c.fov + Chase::HELMET_WIDER, "a touch wider at speed");
+    }
+
+    #[test]
+    fn real_helmet_eye_stays_up_out_of_the_bike() {
+        let terrain = flat();
+        let mut c = Chase::new(Vec3::new(100.0, 0.0, 100.0), Vec3::Z);
+        c.helmet = true;
+        c.real_helmet = Some(true);
+        // The rider's head drawn down at the bars (a tuck): the eye is
+        // still kept up off the bike.
+        let bike = Followed {
+            position: Vec3::new(100.0, 1.0, 100.0),
+            forward: Vec3::Z,
+            nose: Vec3::Z,
+            up: Vec3::Y,
+            velocity: Vec3::Z * 30.0,
+            speed: 30.0,
+            head: Some(Vec3::new(100.0, 3.5, 101.0)),
+            ..Default::default()
+        };
+        for _ in 0..30 {
+            let (eye, _) = c.follow(&bike, CamKeys::default(), &terrain, 1.0 / 60.0);
+            assert!(eye.y - bike.position.y >= Chase::EYES_LOWEST - 0.2, "{eye}");
+        }
+    }
+
 }

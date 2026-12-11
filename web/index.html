@@ -3,7 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>OpenMCM2</title>
+<title>Play Motocross Madness 2 in your browser | OpenMCM2</title>
+<meta name="description" content="Play Motocross Madness 2 right in your browser. Pick your own copy, try the free demo, or ride with our free graphics. Nothing to install.">
+<link rel="canonical" href="https://crspytopgn.github.io/openmcm2/play/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenMCM2">
+<meta property="og:url" content="https://crspytopgn.github.io/openmcm2/play/">
+<meta property="og:title" content="Play Motocross Madness 2 in your browser | OpenMCM2">
+<meta property="og:description" content="Play Motocross Madness 2 right in your browser. Pick your own copy, try the free demo, or ride with our free graphics. Nothing to install.">
+<meta property="og:image" content="https://crspytopgn.github.io/openmcm2/img/social-preview.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="OpenMCM2 logo over a motocross track">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Play Motocross Madness 2 in your browser | OpenMCM2">
+<meta name="twitter:description" content="Play Motocross Madness 2 right in your browser. Pick your own copy, try the free demo, or ride with our free graphics. Nothing to install.">
+<meta name="twitter:image" content="https://crspytopgn.github.io/openmcm2/img/social-preview.jpg">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"OpenMCM2","item":"https://crspytopgn.github.io/openmcm2/"},{"@type":"ListItem","position":2,"name":"Play","item":"https://crspytopgn.github.io/openmcm2/play/"}]}</script>
 <link rel="icon" href="../img/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -73,8 +89,9 @@
   .hint { font-size: .9rem; margin: .3rem 0; }
   .grid { display: grid; grid-template-columns: auto 1fr; gap: .4rem .8rem; align-items: center; margin: .6rem 0; color: var(--dim); }
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 1rem; }
-  label.range { display: flex; gap: .6rem; align-items: center; }
-  label.range input { flex: 1; max-width: 14rem; }
+  /* Name, slider, value: in columns, so sliders under one another line up. */
+  label.range { display: grid; grid-template-columns: minmax(0, 10.5rem) minmax(6rem, 14rem) auto; gap: .6rem; align-items: center; justify-content: start; }
+  label.range input { width: 100%; }
   .value { color: var(--fg); min-width: 3rem; }
   select { font: inherit; background: #222; color: var(--fg); border: 1px solid #444; border-radius: 6px; padding: .2rem .4rem; }
   summary { cursor: pointer; color: var(--fg); margin-top: .4rem; }
@@ -98,7 +115,7 @@
   .tag { display: inline-block; background: var(--accent); color: #151410; font-weight: 800; font-size: .7rem;
     letter-spacing: .14em; text-transform: uppercase; padding: 2px 10px; transform: skewX(-14deg); }
   .card { border: 2px solid var(--accent); background: #1d1f17; border-radius: 10px; padding: 1rem 1.1rem 1.1rem; }
-  .card h2 { font: 900 italic 1.35rem/1.1 "Archivo Expanded", system-ui, sans-serif; text-transform: uppercase;
+  .card h2, .card h1 { font: 900 italic 1.35rem/1.1 "Archivo Expanded", system-ui, sans-serif; text-transform: uppercase;
     margin: .55rem 0 .35rem; letter-spacing: -.01em; }
   .card > p { margin: 0 0 .9rem; }
   .card.quiet { border-color: #34322c; background: #1a1917; }
@@ -116,6 +133,8 @@
   .freerow { margin-top: .9rem; border: 1px solid #34322c; border-radius: 10px; padding: .7rem .9rem; background: #1a1917; }
   .freehead { display: flex; gap: .9rem; align-items: center; flex-wrap: wrap; }
   .freehead > div { flex: 1 1 16rem; }
+  .freehead > .seg { flex: 0 0 auto; max-width: 100%; }
+  #lookrow .freehead > div:not(.seg) { flex-basis: 10rem; }
   .freehead b { font-size: .95rem; }
   .freehead p { margin: .1rem 0 0; font-size: .86rem; }
   #freeside { margin-top: .6rem; }
@@ -155,6 +174,7 @@
   #popularlist li img { display: none; position: absolute; left: 0; top: 100%; z-index: 5; width: min(360px, 80vw);
     border: 1px solid #55524a; border-radius: 6px; background: #000; }
   #popularlist li:hover img, #popularlist li:focus img { display: block; }
+  .modin { font: inherit; background: #222; color: var(--fg); border: 1px solid #444; border-radius: 6px; padding: .2rem .4rem; }
   [hidden] { display: none !important; }
   /* The playtime card by Play, as the launcher's Play page has it. */
   .playtime { margin: 1rem 0 0; padding: .7rem .9rem; border: 1px solid #34322c; border-radius: 10px; background: #1a1917; }
@@ -317,17 +337,17 @@
     </div>
     <section class="card" id="mm2card">
       <span class="tag">Recommended</span>
-      <h2>Play Motocross Madness 2</h2>
+      <h1>Play Motocross Madness 2</h1>
       <p title="The original game: its own bikes, tracks, menus and sound.">The original game.</p>
       <div class="ways">
         <div class="way" id="pick">
           <b>I have the game</b>
           <span id="pickwhat" title="Pick your installed game folder, your CD, or a CD image or .zip. Nothing is uploaded: the files stay on this device. You can also drop them on this page.">Folder, CD image or .zip. Stays on this device.</span>
           <label class="button" for="folder" title="The folder Motocross Madness 2 is installed in (the one with the UI, RES and TERAFORM folders in it), or the CD's own folder.">Choose game folder</label>
-          <label class="button plainbutton" id="filebutton" for="file" title="Your game CD's image (.iso, .bin, .img, .mdf or .nrg), or a .zip of the game folder or of a CD image. On a phone or tablet, a .zip is the way.">Choose a CD image or .zip</label>
+          <label class="button plainbutton" id="filebutton" for="file" title="Your game CD's image (.iso, .bin, .img, .mdf or .nrg), or a .zip of the game folder or of a CD image. On a phone or tablet, a .zip is the way.">CD image or .zip</label>
           <input id="folder" type="file" webkitdirectory multiple>
           <input id="file" type="file" multiple accept=".zip,.iso,.bin,.img,.mdf,.mds,.nrg,.cue,.exe,application/zip">
-          <label class="keep"><input id="keep" type="checkbox" checked title="Keeps your game in this browser, so next time Play starts it straight away."> Remember it in this browser</label>
+          <label class="keep" title="Keeps your game in this browser, so next time Play starts it straight away."><input id="keep" type="checkbox" checked> Remember it in this browser</label>
         </div>
         <div class="way" id="demorow">
           <b>No copy? Try the demo</b>
@@ -353,7 +373,7 @@
           <label class="button plainbutton" for="packfile" title="A Free Pack .zip you already have. Or drop it on this page.">Use a Free Pack .zip</label>
           <input id="packfile" type="file" accept=".zip,application/zip">
         </div>
-        <label class="keep"><input id="keeppack" type="checkbox" checked title="Keeps a picked .zip in this browser, so next time Play starts it straight away."> Remember a picked .zip in this browser</label>
+        <label class="keep" title="Keeps a picked .zip in this browser, so next time Play starts it straight away."><input id="keeppack" type="checkbox" checked> Remember a picked .zip in this browser</label>
       </div>
     </section>
     <!-- The look, right under the ways to play: Original unless picked. -->
@@ -499,12 +519,12 @@
       <details>
         <summary title="A link to a mod's own page, for other players to find.">Share a mod</summary>
         <div class="grid">
-          <span>Name</span><input id="modname" maxlength="40" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
-          <span title="Its page, starting https://: ModDB, MDX Racing, GitHub, Google Drive, Dropbox, MediaFire, MEGA, itch.io or archive.org.">Link</span><input id="modlink" placeholder="https://www.moddb.com/…" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
-          <span>About</span><input id="modabout" maxlength="120" placeholder="One line (optional)" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
-          <span title="Shown as who made it. Leave it empty to share without a name.">Your name</span><input id="modby" maxlength="24" placeholder="optional" style="font:inherit;background:#222;color:var(--fg);border:1px solid #444;border-radius:6px;padding:.2rem .4rem">
+          <label for="modname" title="The mod's name, as players will see it in the list.">Name</label><input id="modname" class="modin" maxlength="40" title="The mod's name, as players will see it in the list.">
+          <label for="modlink" title="Its page, starting https://: ModDB, MDX Racing, GitHub, Google Drive, Dropbox, MediaFire, MEGA, itch.io or archive.org.">Link</label><input id="modlink" class="modin" placeholder="https://www.moddb.com/…" title="Its page, starting https://: ModDB, MDX Racing, GitHub, Google Drive, Dropbox, MediaFire, MEGA, itch.io or archive.org.">
+          <label for="modabout" title="One line on what it changes. You can leave it empty.">About</label><input id="modabout" class="modin" maxlength="120" placeholder="One line (optional)" title="One line on what it changes. You can leave it empty.">
+          <label for="modby" title="Shown as who made it. Leave it empty to share without a name.">Your name</label><input id="modby" class="modin" maxlength="24" placeholder="optional" title="Shown as who made it. Leave it empty to share without a name.">
         </div>
-        <button type="button" class="small" id="modshare">Share</button>
+        <button type="button" class="small" id="modshare" title="Adds the link to the list everyone sees. Only the link is shared; the mod stays where it is.">Share</button>
         <p id="modstatus" class="hint"></p>
       </details>
     </fieldset>
@@ -882,21 +902,18 @@ function explain(raw) {
   if (/adapter/i.test(t))
     return [
       "No graphics card for the game",
-      "Your browser has WebGPU, but didn't hand the game a graphics card.\n" +
-        "This usually means hardware acceleration is turned off, or the browser doesn't trust this computer's graphics driver yet. " +
-        "Check that \"Use graphics acceleration when available\" is on in the browser's settings, update the graphics driver, and restart the browser.",
+      "The browser didn't hand the game a graphics card. Turn on \"Use graphics acceleration\" in its settings and restart it. " +
+        "Updating the graphics driver can help too.",
     ];
   if (/lost|destroyed/i.test(t))
     return [
       "The graphics card stopped answering",
-      "The browser lost touch with the graphics card while the game was starting. " +
-        "That can happen when the computer is short of graphics memory or the driver restarted. Close other tabs or games and try again.",
+      "The browser lost the graphics card while starting, often from too little graphics memory. Close other tabs or games and try again.",
     ];
   if (/allocation failed|out of memory|could not allocate|memory\.grow/i.test(t))
     return [
       "Not enough memory",
-      "The browser ran out of memory starting the game. Close some tabs and try again. " +
-        "On a phone or tablet, the game folder is easier on memory than a CD image.",
+      "The browser ran out of memory. Close some tabs and try again. On a phone or tablet, a game folder is lighter than a CD image.",
     ];
   if (/MAINMENU|TERAFORM|no such file|not found/i.test(t))
     return [
@@ -905,8 +922,7 @@ function explain(raw) {
     ];
   return [
     "Something went wrong",
-    "The game hit a problem while starting. Trying again often works. If it keeps happening, the details below help us fix it: " +
-      "you can post them at github.com/crspytopgn/openmcm2/issues.",
+    "Trying again often works. If it keeps happening, copy the details below into a new issue on GitHub.",
   ];
 }
 // A crash in the game after it's up, too: say so, rather than a frozen picture.
@@ -925,7 +941,7 @@ function gameStopped(err) {
   $("ldSteps").replaceChildren();
   loader.fail(
     "The game stopped",
-    "The game hit a bug and had to stop. Your saves are kept. Reload to carry on; if it happens again, the details below help us fix it.",
+    "The game hit a bug. Your saves are kept: reload to carry on. If it happens again, the details below help us fix it.",
     String(err.stack || err),
     [],
     "Stopped"
@@ -952,7 +968,7 @@ if (NativeAudio) {
 // "?enhanced" in the address picks the enhanced look.
 const settings = await import(fresh("./settings.js"));
 // Phones and tablets: the light mode's switch (and on a phone, the light mode).
-settings.setDevice({ touch: touch.wanted(), phone: touch.phone() });
+settings.setDevice({ touch: touch.wanted(), phone: touch.phone(), anyTouch: touch.any() });
 const params = new URLSearchParams(location.search);
 const s = settings.load();
 if ([...params.keys()].some((k) => k.startsWith("enhanced"))) s.enhanced = true;
@@ -1393,6 +1409,7 @@ globalThis.mm2page = {
   // A race started or ended: the touch buttons come and go with it.
   racing(on) {
     racingNow = on;
+    if (on) pad?.steering(settings.touchSteer(s));
     pad?.show(on && !gamepad.found());
     // On a touch screen the faded corner buttons would catch the thumbs.
     if (touch.wanted()) document.body.classList.toggle("riding", on);
@@ -2865,7 +2882,7 @@ async function showPlaytime() {
   } else {
     const count = get("count");
     $("ptmine").textContent =
-      `${shownTime(get("total"))} played, ${shownTime(get("races"))} of it racing in ${count} race${count === 1 ? "" : "s"}.`;
+      `${shownTime(get("total"))} played, ${shownTime(get("races"))} of it racing in ${count.toLocaleString("en-US")} race${count === 1 ? "" : "s"}.`;
     const kinds = [
       ["Events", "event:", (k) => PT_EVENTS[Number(k)] || "Race"],
       ["Tracks", "track:", (k) => k],
@@ -2894,7 +2911,7 @@ async function showPlaytime() {
     const n = all.players || 0;
     if (all.total > 0) {
       $("ptall").textContent =
-        `Everyone: ${shownTime(all.total)} played by ${n} player${n === 1 ? "" : "s"}, in ${all.count || 0} races.`;
+        `Everyone: ${shownTime(all.total)} played by ${n.toLocaleString("en-US")} player${n === 1 ? "" : "s"}, in ${(all.count || 0).toLocaleString("en-US")} race${all.count === 1 ? "" : "s"}.`;
     }
   } catch (e) {
     console.warn("everyone's playtime not fetched", e);

@@ -58,6 +58,7 @@ mod curves;
 #[cfg(not(target_arch = "wasm32"))]
 mod clip;
 mod replay_edit;
+mod replay_cams;
 mod trailer;
 mod trailer_run;
 mod gpu_free;
@@ -89,6 +90,7 @@ mod gpu_time;
 mod grass;
 mod ruts;
 mod dust;
+mod flap;
 mod grime;
 mod rain;
 mod smooth;
@@ -100,8 +102,10 @@ mod fine_ground;
 mod graphics;
 mod online;
 mod playclock;
+mod played;
 mod polish;
 mod smaa;
+mod impostor;
 mod post;
 mod finish;
 mod podium;
@@ -640,10 +644,13 @@ fn main() -> Result<(), BoxError> {
             };
             // `--practice`: the original's practice has no gate, so the
             // bike is free from the start and `--inputs-at` counts from it.
-            let practice = args.iter().any(|a| a == "--practice");
+            // `--race-on`: the same, but a race already under way (a
+            // snapshot taken after the gate drop), so the race's rules hold.
+            let race_on = args.iter().any(|a| a == "--race-on");
+            let practice = race_on || args.iter().any(|a| a == "--practice");
             if practice {
                 r.time = r.lead;
-                r.practice = true;
+                r.practice = !race_on;
             }
             let script_at = flag("--inputs-at").and_then(|t| t.parse::<f32>().ok()).unwrap_or(if practice { 0.0 } else { r.lead })
                 + if practice { r.lead } else { 0.0 };
@@ -651,6 +658,12 @@ fn main() -> Result<(), BoxError> {
             let (mut steer_keys, mut lean_keys) = (input::KeyAxis::default(), input::KeyAxis::default());
             // `MM2_STATE` is put in once, at the first frame from its time.
             let mut state_done = false;
+            // `MM2_SHIFT_PICKS`: the game's shift points after the first, in
+            // the order it picked them (its dust draws from the same random
+            // numbers, so ours can't pick the same ones itself).
+            let mut shift_picks: std::collections::VecDeque<f32> = std::env::var("MM2_SHIFT_PICKS")
+                .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+                .unwrap_or_default();
             // The player's state each frame as CSV (`--csv FILE`), in the
             // comparison runs' columns, timed from the script's start.
             let mut csv = flag("--csv").map(|_| {
@@ -837,7 +850,7 @@ fn main() -> Result<(), BoxError> {
                     }
                 }
                 // A state from the running game to go on from (`MM2_STATE`:
-                // t|com|velocity|right|up|forward|world spin|squeeze front,rear[,cleared front,rear][|shift,last step]).
+                // t|com|velocity|right|up|forward|world spin|squeeze front,rear[,cleared front,rear][|shift,last step[,shift point]]).
                 if let Ok(state) = std::env::var("MM2_STATE") {
                     let f: Vec<Vec<f32>> = state
                         .split('|')
@@ -855,6 +868,10 @@ fn main() -> Result<(), BoxError> {
                             // Optional: the rider's weight shift.
                             p.start_shift = f.get(8).and_then(|x| x.first().copied());
                             p.start_last_h = f.get(8).and_then(|x| x.get(1).copied());
+                            // And the gearbox's random shift point.
+                            if let Some(&up_at) = f.get(8).and_then(|x| x.get(2)) {
+                                p.drivetrain.up_at = up_at;
+                            }
                             p.start_cleared = f.get(7).filter(|x| x.len() >= 4).map(|x| [x[2], x[3]]);
                         }
                     }
@@ -884,7 +901,18 @@ fn main() -> Result<(), BoxError> {
                     None => c,
                 };
                 let stepped = web_time::Instant::now();
+                let gear_was = match &r.racers[r.player].bike {
+                    race::Bike::Player(p) => Some(p.drivetrain.gear),
+                    _ => None,
+                };
                 chase = r.update(&track.ground(), c, frame);
+                if let race::Bike::Player(p) = &mut r.racers[r.player].bike {
+                    if gear_was.is_some_and(|g| g != p.drivetrain.gear) {
+                        if let Some(up_at) = shift_picks.pop_front() {
+                            p.drivetrain.up_at = up_at;
+                        }
+                    }
+                }
                 if let Some(f) = &mut film {
                     f.step = stepped.elapsed().as_secs_f64();
                 }
@@ -942,7 +970,7 @@ fn main() -> Result<(), BoxError> {
                 }
                 if let (Some(out), race::Bike::Player(p)) = (&mut csv, &r.racers[r.player].bike) {
                     use std::fmt::Write as _;
-                    let (pos, v, m) = (p.position, p.velocity, p.rotation());
+                    let (pos, v, m) = (p.posed_centre(), p.velocity, p.rotation());
                     let f = m.z_axis;
                     let _ = writeln!(
                         out,
@@ -1211,8 +1239,8 @@ fn main() -> Result<(), BoxError> {
             rp.time = t.clamp(rp.start(), rp.end());
         }
         app.follow = true;
+        app.editor = tweaks::more().replay_editor.then(|| replay_edit::Editor::for_tape(&rp.path));
         app.replay = Some(rp);
-        app.editor = tweaks::more().replay_editor.then(replay_edit::Editor::new);
     }
     run(app)
 }
@@ -1256,11 +1284,16 @@ fn run(app: App) -> Result<(), BoxError> {
 /// graphics chip fill three million pixels or more every frame.
 fn drawn_size(w: u32, h: u32) -> (u32, u32) {
     let (w, h) = most_drawn(w, h);
-    // In a browser, while racing: dynres::Picture's share of it; with FSR
-    // the share is the 3D scene's (renderer.rs), stretched by FSR onto a
-    // picture at the window's own size, not by the browser.
+    // In a browser, while racing: dynres::Picture's share of it, in
+    // either look. The enhanced scene is drawn at or under it and FSR
+    // stretches it onto this picture, which the browser then stretches
+    // over the window. (Once, with FSR, this picture was the window's own
+    // size and the share came off the scene instead: on a 4K screen every
+    // last step then ran over 8 million pixels, and the scene, already
+    // held to 1080p's worth, was shrunk by the share again, some 3 times
+    // smaller each way than the screen: slow and blurry.)
     let k = dynres::picture();
-    if k >= 1.0 || (cfg!(target_arch = "wasm32") && graphics::showing().is_some_and(|e| e.fsr)) {
+    if k >= 1.0 {
         return (w, h);
     }
     (((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1))
@@ -1534,18 +1567,28 @@ fn ai_check(
     let col = |n: &str| head.iter().position(|h| *h == n).unwrap_or(0);
     let (ct, cb) = (col("t"), col("bike"));
     let cols = ["x", "y", "z", "vx", "vy", "vz", "roll", "pitch", "heading", "spin_x", "spin_y", "spin_z"].map(col);
+    // A tape from the emulator (tools/original-check) also has the
+    // computer model's own state: both springs (+0x7f8, +0x7fc), in the
+    // air (+0x108) and last frame's speed (+0xb8).
+    let extra_col = |n: &str| head.iter().position(|h| *h == n);
+    let extras = ["spring0", "spring1", "air", "last_speed"].map(extra_col);
     // Rows by bike: time and the twelve values.
     let mut rows: Vec<Vec<(f32, [f32; 12])>> = Vec::new();
+    let mut extra: Vec<Vec<Option<[f32; 4]>>> = Vec::new();
     for line in lines {
         let f: Vec<&str> = line.split(',').collect();
         let (Ok(t), Ok(b)) = (f[ct].parse::<f32>(), f[cb].parse::<usize>()) else { continue };
         let v = cols.map(|c| f[c].parse::<f32>().unwrap_or(0.0));
         if rows.len() <= b {
             rows.resize(b + 1, Vec::new());
+            extra.resize(b + 1, Vec::new());
         }
         rows[b].push((t, v));
+        let e = extras.map(|c| c.and_then(|c| f.get(c)?.parse::<f32>().ok()));
+        extra[b].push(e.iter().all(Option::is_some).then(|| e.map(|x| x.unwrap_or(0.0))));
     }
-    let mut text = String::from("start,t,bike,x,y,z,speed,crashed,airborne,trick,vx,vy,vz,fy\n");
+    let mut text = String::from("start,t,bike,x,y,z,speed,crashed,airborne,trick,vx,vy,vz,fy,wx,wy,wz,s0,s1,last,laps,pos,lastlap,behind,on,off\n");
+    let dump_lines = std::env::var_os("MM2_AI_LINES").is_some();
     for &start in starts {
         let mut r = make_race_as(track, race::DEFAULT_LAPS, PLAYER).ok_or("no race")?;
         // Scripted: the game's own steps, frame by frame.
@@ -1567,6 +1610,11 @@ fn ai_check(
             if let (Some(&lane), race::Bike::Computer(c)) = (lanes.get(i), &mut racer.bike) {
                 c.rider.lane = lane;
             }
+            if let (Some(Some(e)), race::Bike::Computer(c)) = (extra[i].get(k0), &mut racer.bike) {
+                c.rider.springs = [e[0], e[1]];
+                c.rider.airborne = e[2] != 0.0;
+                c.rider.last_speed = e[3];
+            }
             // Picked up mid race, a rider is long past its start's spawn
             // protection.
             if let (true, race::Bike::Computer(c)) = (start > mm2_physics::bike::SPAWN_GUARD, &mut racer.bike) {
@@ -1574,19 +1622,41 @@ fn ai_check(
             }
         }
         let mut k = k0;
+        // Every frame from the tape (MM2_AI_FORCE): each step starts where
+        // the original's did, so the race's timing sees the original's
+        // ride for as long as the tape lasts.
+        let force = std::env::var_os("MM2_AI_FORCE").is_some();
         while k + 1 < rows[1].len() && rows[1][k + 1].0 <= start + seconds {
             let dt = rows[1][k + 1].0 - rows[1][k].0;
+            if force && k > k0 {
+                for (i, racer) in r.racers.iter_mut().enumerate() {
+                    let Some(&(_, v)) = rows.get(i).and_then(|b| b.get(k)) else { continue };
+                    let m = replay::rotation([v[6], v[7], v[8]]);
+                    racer.force_computer(Vec3::new(v[0], v[1], v[2]), Vec3::new(v[3], v[4], v[5]), m.z_axis, m.y_axis, Vec3::new(v[9], v[10], v[11]));
+                    if let (Some(Some(e)), race::Bike::Computer(c)) = (extra[i].get(k), &mut racer.bike) {
+                        c.rider.springs = [e[0], e[1]];
+                        c.rider.airborne = e[2] != 0.0;
+                        c.rider.last_speed = e[3];
+                    }
+                }
+            }
             k += 1;
             if dt <= 0.0 {
                 continue;
             }
             r.update(&track.ground(), Controls::default(), dt);
+            let order = r.standings();
             for (i, racer) in r.racers.iter().enumerate() {
+                let place = order.iter().position(|&j| j == i).map_or(0, |p| p + 1);
                 let b = &racer.bike;
                 let p = b.position();
+                let (ws, sp, last) = match b {
+                    race::Bike::Computer(c) => (c.rider.world_spin(), c.rider.springs, c.rider.last_speed),
+                    _ => (glam::Vec3::ZERO, [0.0; 2], 0.0),
+                };
                 let _ = writeln!(
                     text,
-                    "{start},{:.4},{i},{:.3},{:.3},{:.3},{:.3},{},{},{},{:.3},{:.3},{:.3},{:.4}",
+                    "{start},{:.4},{i},{:.5},{:.5},{:.5},{:.5},{},{},{},{:.5},{:.5},{:.5},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.5},{},{},{:.3},{:.3},{},{:.2}",
                     rows[1][k].0,
                     p.x,
                     p.y,
@@ -1598,8 +1668,28 @@ fn ai_check(
                     b.velocity().x,
                     b.velocity().y,
                     b.velocity().z,
-                    b.place().z_axis.y
+                    b.place().z_axis.y,
+                    ws.x,
+                    ws.y,
+                    ws.z,
+                    sp[0],
+                    sp[1],
+                    last,
+                    racer.laps,
+                    place,
+                    racer.lap_times.last().copied().unwrap_or(0.0),
+                    racer.timing.behind_leader,
+                    racer.lap_on().0 as u8,
+                    racer.lap_on().1
                 );
+                if let (true, Some(l)) = (dump_lines, racer.line()) {
+                    let p = |i: usize| l.points.get(i).copied().unwrap_or_default();
+                    eprintln!(
+                        "line {start} {:.2} {i} n {} seg {} t {:.4} look {:.3} limit {:.1} power {:.3} p0 {:.3} {:.3} {:.3} p1 {:.3} {:.3} {:.3} p2 {:.3} {:.3} {:.3} p3 {:.3} {:.3} {:.3} p4 {:.3} {:.3} {:.3} p5 {:.3} {:.3} {:.3}",
+                        rows[1][k].0, l.points.len(), l.segment, l.t, l.lookahead, l.limit, l.power,
+                        p(0).x, p(0).y, p(0).z, p(1).x, p(1).y, p(1).z, p(2).x, p(2).y, p(2).z, p(3).x, p(3).y, p(3).z, p(4).x, p(4).y, p(4).z, p(5).x, p(5).y, p(5).z
+                    );
+                }
             }
         }
     }
@@ -1706,6 +1796,28 @@ fn drawn_ends(place: Mat4) -> [Vec3; 2] {
 }
 
 fn tyre_places(race: &Race, ground: &TrackGround) -> Vec<([Option<Vec3>; 2], dust::Kick)> {
+    tyre_places_only(race, ground)
+        .into_iter()
+        .zip(&race.racers)
+        .map(|((at, mut kick), r)| {
+            // A fallen bike down on the ground (not tumbling through the
+            // air) gouges it as it slides.
+            if r.bike.crashed() {
+                let p = r.bike.position();
+                if p.y - ride::ground(ground.terrain, p.x, p.z) < SLIDE_ABOVE {
+                    kick.slide = Some(p);
+                }
+            }
+            (at, kick)
+        })
+        .collect()
+}
+
+/// How far above the ground a fallen bike's origin may be and still
+/// gouge it, ft.
+const SLIDE_ABOVE: f32 = 1.5;
+
+fn tyre_places_only(race: &Race, ground: &TrackGround) -> Vec<([Option<Vec3>; 2], dust::Kick)> {
     // Whether the ground here raises dust, as the game's own trail asks.
     let dusty = |at: Option<(Vec3, bool)>| at.is_some_and(|(at, on)| if on { ground.zones[7].dust } else { ground.zone(at).dust });
     // And whether it is dirt that flies off a spinning tyre.
@@ -1720,6 +1832,7 @@ fn tyre_places(race: &Race, ground: &TrackGround) -> Vec<([Option<Vec3>; 2], dus
                     spin: b.roost().1,
                     dirt: at[1].is_some_and(|(p, on)| !on && dirt(Some(p))),
                     crashed: b.crash.is_some(),
+                    slide: None,
                 };
                 (at.map(|t| t.map(|(at, _)| at)), kick)
             }
@@ -1734,6 +1847,7 @@ fn tyre_places(race: &Race, ground: &TrackGround) -> Vec<([Option<Vec3>; 2], dus
                         spin: 0.0,
                         dirt: dirt(at[1]),
                         crashed: false,
+                        slide: None,
                     };
                     (at, kick)
                 }
@@ -1747,6 +1861,7 @@ fn tyre_places(race: &Race, ground: &TrackGround) -> Vec<([Option<Vec3>; 2], dus
                     spin: 0.0,
                     dirt: dirt(at[1]),
                     crashed: b.crashed(),
+                    slide: None,
                 };
                 (at, kick)
             }
@@ -2032,6 +2147,10 @@ fn feel_riders(race: &mut Race, renderer: &TerrainRenderer) {
 const HEADLIGHT_AHEAD: f32 = 2.6;
 const HEADLIGHT_UP: f32 = 3.2;
 
+/// How long the real helmet cam's own rider takes to settle into a new
+/// pose, s.
+const POSE_SETTLE: f32 = 0.08;
+
 fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, view: Option<cues::Eye>) {
     // The player's shadow: the bike and rider, seen from the sun.
     {
@@ -2056,15 +2175,32 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
         })
         .collect();
     renderer.set_headlights(&lamps);
+    let velocities: Vec<Vec3> = race.racers.iter().map(|r| r.bike.velocity()).collect();
+    renderer.set_bike_velocities(&velocities);
+    let real_helmet = race.real_helmet();
+    renderer.goggles = if real_helmet { 1.0 } else { 0.0 };
+    // From the real helmet cam, its own arms with the gloves on the grips
+    // (objects.rs own_arms), but not once the rider is thrown off.
+    let arms = real_helmet && !race.racers[race.player].bike.crashed();
     for (i, r) in race.racers.iter().enumerate() {
         // A ghost race's ghost is see-through.
         let ghost = race.ghost == Some(i);
         renderer.set_object_ghost(r.object, ghost);
         renderer.set_object_ghost(r.object + 1, ghost);
         // Seen from the player's own eyes, the player's rider is left out
-        // of the picture (his shadow stays), so no arm or helmet fills it.
-        renderer.set_object_unseen(r.object + 1, i == race.player && race.first_person());
+        // of the picture (his shadow stays), so no arm or helmet fills it;
+        // from the real helmet cam its bike draws arms of its own instead.
+        // The player's own pose settles into each new one from the real
+        // helmet cam, where its steps would shake the arms and the eyes.
+        renderer.set_object_settle(r.object + 1, if i == race.player && real_helmet { POSE_SETTLE } else { 0.0 });
+        renderer.set_object_unseen_but(r.object + 1, i == race.player && race.first_person(), &[]);
+        let own = i == race.player && arms;
+        renderer.set_object_own_arms(r.object, own, None, 0.0);
+        renderer.set_object_own_arms(r.object + 1, own, own.then(|| renderer::from_game(eye)), race.helmet_sink());
         renderer.show_mud(i, [r.object, r.object + 1]);
+        // The rider's clothes flutter with the bike's speed (only the
+        // picture: the riding never sees it).
+        renderer.set_object_air(r.object + 1, flap::pack(renderer::from_game(r.bike.velocity())));
         // Crossed up in the air, the cross-up motions turn the bike and
         // the rider themselves.
         let place = if r.pose.crossed() {
@@ -4693,7 +4829,8 @@ fn track_renderer(track: &Track, device: &wgpu::Device, queue: &wgpu::Queue, for
 /// `--film-from` s on the chase view saved 15 times a second as
 /// DIR/NNNN.png (`--size`). `MM2_WRECK_LOG=FILE` also writes the player's
 /// thrown rider each frame: t, stage, motion, the pelvis (x y z, then its
-/// x, y and z axes).
+/// x, y and z axes). `MM2_CAM_LOG=FILE`: each step's eye, look-at point,
+/// the player's bike (middle, nose, up), its rider's head and the roll.
 struct Film {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -4741,11 +4878,28 @@ impl Film {
             }
             _ => chase,
         };
+        // The race's own camera (not one of the views above) tilts as on
+        // screen, and the Rider Cam and Helmet Cam find the rider's head.
+        let own_view = std::env::var_os("MM2_FILM_WATCH").is_none() && std::env::var_os("MM2_FILM_SIDE").is_none();
         let eye = renderer::from_game(chase.0);
         let shown = web_time::Instant::now();
         show(race, track, &mut self.renderer, eye, None);
+        let watched = race.racers[race.watching()].object + 1;
+        race.cam_head = self.renderer.object_frame(watched, "Head", race.time);
         feel_wrecks(race, &self.renderer);
         feel_riders(race, &self.renderer);
+        if let Ok(path) = std::env::var("MM2_CAM_LOG") {
+            use std::io::Write as _;
+            let b = &race.racers[race.player].bike;
+            let place = b.place();
+            let (p, f, u) = (place.w_axis.truncate(), place.transform_vector3(Vec3::Z), place.transform_vector3(Vec3::Y));
+            let head = race.cam_head.unwrap_or(Vec3::ZERO);
+            let me = race.racers[race.player].object + 1;
+            let hand = |n: &str| self.renderer.object_frame(me, n, race.time).map_or(-1.0, |h| renderer::from_game(h).distance(eye));
+            if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(out, "{clock:.4},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}", chase.0.x, chase.0.y, chase.0.z, chase.1.x, chase.1.y, chase.1.z, p.x, p.y, p.z, f.x, f.y, f.z, u.x, u.y, u.z, head.x, head.y, head.z, race.camera_roll(), hand("HandL"), hand("HandR"), 0.0);
+            }
+        }
         let shown = shown.elapsed().as_secs_f64();
         if let Some(b) = &mut self.bench {
             let (w, h) = self.size;
@@ -4781,6 +4935,9 @@ impl Film {
         let view = target.create_view(&Default::default());
         let mut camera = Camera::looking_at(eye, renderer::from_game(chase.1));
         camera.fov = race.fov();
+        if own_view {
+            camera.roll = race.camera_roll();
+        }
         let draw = self.renderer.render(&self.device, &self.queue, &view, (w, h), &camera, race.time);
         let encoder = self.device.create_command_encoder(&Default::default());
         self.queue.submit([draw]);
@@ -6001,7 +6158,7 @@ impl App {
                     _ => None,
                 };
                 self.replay = self.tape.take();
-                self.editor = (self.replay.is_some() && tweaks::more().replay_editor).then(replay_edit::Editor::new);
+                self.editor = self.replay.as_ref().filter(|_| tweaks::more().replay_editor).map(|rp| replay_edit::Editor::for_tape(&rp.path));
                 self.remote.clear();
                 if let (Some(n), Some(r)) = (self.net, &mut self.race) {
                     self.remote = (0..r.racers.len())
@@ -6674,24 +6831,49 @@ impl App {
             KeyCode::KeyT => e.flip_aim(),
             KeyCode::KeyH => e.hidden = !e.hidden,
             KeyCode::Slash => e.help(),
+            // C goes round the film cameras (in the race camera it is
+            // the race's own C, its next view).
+            KeyCode::KeyC if e.view == replay_edit::View::Film => e.next_film(),
+            KeyCode::KeyC if e.view == replay_edit::View::Tv => {
+                e.view = replay_edit::View::Film;
+                e.say(format!("Film camera: {}  |  C for the next", replay_edit::film_name(e.film_cam())));
+            }
+            // Zoom and tilt go while held (see `fly`); B puts both back.
+            KeyCode::KeyZ | KeyCode::KeyX | KeyCode::KeyN | KeyCode::KeyM => {
+                if e.view != replay_edit::View::Free {
+                    e.say("Zoom and tilt are for the free camera (Tab)");
+                }
+            }
+            KeyCode::KeyB => {
+                if let (Some(state), replay_edit::View::Free) = (&mut self.state, e.view) {
+                    state.camera.fov = camera::FOV;
+                    state.camera.roll = 0.0;
+                    e.say("Zoom and tilt back to straight");
+                }
+            }
             _ => return false,
         }
         true
     }
 
     /// The free camera turned to the rider followed, when asked to.
-    fn aim_free_camera(&mut self) {
+    fn aim_free_camera(&mut self, dt: f32) {
         let (Some(e), Some(r), Some(state)) = (&self.editor, &self.race, &mut self.state) else {
             return;
         };
         if !e.aim || e.view != replay_edit::View::Free {
             return;
         }
-        let rider = r.racers[r.watching()].bike.position();
+        // Where the rider is drawn, and turned to smoothly, as a camera
+        // operator would, not snapped to each step.
+        let rider = r.racers[r.watching()].bike.place().w_axis.truncate();
         let cam = &mut state.camera;
         let aimed = Camera::looking_at(cam.position, renderer::from_game(rider + Vec3::Y * 2.0));
-        cam.yaw = aimed.yaw;
-        cam.pitch = aimed.pitch;
+        let k = replay_edit::ease(0.12, dt);
+        let tau = std::f32::consts::TAU;
+        let turn = (aimed.yaw - cam.yaw + std::f32::consts::PI).rem_euclid(tau) - std::f32::consts::PI;
+        cam.yaw += turn * k;
+        cam.pitch += (aimed.pitch - cam.pitch) * k;
     }
 
     /// R in the replay editor: a clip starts, or ends and is kept.
@@ -6819,14 +7001,14 @@ impl App {
         if self.follow || self.editor.as_ref().is_some_and(|e| e.view != replay_edit::View::Free) {
             return;
         }
-        let Some(state) = &mut self.state else { return };
+        let (Some(state), Some(e)) = (&self.state, &mut self.editor) else { return };
         let dead = |v: f32| if v.abs() < 0.15 { 0.0 } else { (v.abs() - 0.15) / 0.85 * v.signum() };
-        let cam = &mut state.camera;
+        let cam = &state.camera;
         let speed = if fast { replay_edit::FLY.1 } else { replay_edit::FLY.0 };
         let way = cam.forward() * -dead(stick[1]) + cam.right() * dead(stick[0]) + Vec3::Y * dead(rise);
-        cam.position += way.clamp_length_max(1.0) * speed * dt;
-        cam.look(dead(right[0]) * replay_edit::FLY.2 * dt, dead(right[1]) * replay_edit::FLY.2 * dt);
-        self.aim_free_camera();
+        // The free camera eases into what the sticks ask (in `fly`).
+        let _ = dt;
+        e.pad = (way.clamp_length_max(1.0) * speed, [dead(right[0]) * replay_edit::FLY.2, dead(right[1]) * replay_edit::FLY.2]);
     }
 
     /// A pad in photo mode: the left stick flies (RB faster), the right
@@ -6883,6 +7065,21 @@ impl App {
             (200.0, 900.0, 1.5)
         };
         let speed = if key(KeyCode::ShiftLeft) || key(KeyCode::ShiftRight) { fast } else { slow };
+        // The replay editor's free camera eases into and out of moving
+        // and turning, takes the sticks' asks too, and zooms (Z, X) and
+        // tilts (N, M) while the keys are held.
+        if let (Some(e), Some(_), false) = (&mut self.editor, &self.replay, self.photo) {
+            let held = |a: KeyCode, b: KeyCode| key(a) as i32 as f32 - key(b) as i32 as f32;
+            let (pad_way, pad_turn) = std::mem::take(&mut e.pad);
+            let want = dir.normalize_or_zero() * speed + pad_way;
+            let turn = [held(KeyCode::ArrowRight, KeyCode::ArrowLeft) * turn + pad_turn[0], held(KeyCode::ArrowDown, KeyCode::ArrowUp) * turn + pad_turn[1]];
+            let (way, [yaw, pitch]) = e.smooth(want, turn, dt);
+            cam.position += way * dt;
+            cam.look(yaw * dt, pitch * dt);
+            cam.fov = replay_edit::zoomed(cam.fov, held(KeyCode::KeyZ, KeyCode::KeyX) * 3.0 * dt);
+            cam.roll = replay_edit::tilted(cam.roll, held(KeyCode::KeyM, KeyCode::KeyN) * 6.0 * dt);
+            return;
+        }
         cam.position += dir.normalize_or_zero() * speed * dt;
         let turn = turn * dt;
         if key(KeyCode::ArrowLeft) {
@@ -7769,6 +7966,9 @@ impl App {
             // tape however long each takes to draw.
             let fixed = cfg!(not(target_arch = "wasm32")) && self.editor.as_ref().is_some_and(|e| e.recording);
             let dt = if fixed { 1.0 / replay_edit::CLIP_FPS as f32 } else { dt };
+            if let Some(e) = &mut self.editor {
+                e.ease_speed(rp.time, dt);
+            }
             rp.advance(dt * self.editor.as_ref().map_or(1.0, |e| e.speed()));
             if let Some(t) = self.editor.as_ref().and_then(|e| e.wrap(rp.time, rp.rate)) {
                 rp.time = t;
@@ -7797,6 +7997,29 @@ impl App {
                 state.camera = c;
                 return;
             }
+            // A film camera, or the TV director cutting between them.
+            let film = self.editor.as_ref().and_then(|e| match e.view {
+                replay_edit::View::Film => Some(Some(e.film_cam())),
+                replay_edit::View::Tv => Some(None),
+                _ => None,
+            });
+            if let (Some(kind), Some(e)) = (film, &mut self.editor) {
+                let rider = r.watching();
+                if !e.cams.as_ref().is_some_and(|c| c.fits(kind, rider)) {
+                    e.cams = Some(replay_cams::Cams::new(rp, rider, &track.terrain, kind));
+                }
+                let drawn = |b: &race::Bike| b.place().w_axis.truncate();
+                let riders: Vec<Vec3> = r.racers.iter().enumerate().filter(|&(i, _)| i != rider && !r.away(i)).map(|(_, x)| drawn(&x.bike)).collect();
+                let b = &r.racers[rider].bike;
+                let view = trailer::View { at: drawn(b), velocity: b.velocity(), forward: b.forward(), riders: &riders };
+                let (height, solid) = trailer_run::looks(track);
+                let scene = trailer::Scene { height: &height, solid: &solid };
+                let cams = e.cams.as_mut().expect("set above");
+                let (eye, target, fov) = cams.camera(rp.time, &view, (eye, target), r.fov(), &scene);
+                state.camera = Camera::looking_at(renderer::from_game(eye), renderer::from_game(target));
+                state.camera.fov = fov;
+                return;
+            }
             if self.follow {
                 state.camera =
                     Camera::looking_at(renderer::from_game(eye), renderer::from_game(target));
@@ -7805,7 +8028,7 @@ impl App {
                 return;
             }
             self.fly(dt);
-            self.aim_free_camera();
+            self.aim_free_camera(dt);
             return;
         }
         // The podium runs its 7 s and then leaves for the results.
@@ -7973,6 +8196,9 @@ impl App {
         let drawn = drawn_size(size.width, size.height);
         if s.config.present_mode != present_mode() || (cfg!(target_arch = "wasm32") && drawn != (s.config.width, s.config.height)) {
             s.config.present_mode = present_mode();
+            if cfg!(target_arch = "wasm32") && drawn != (s.config.width, s.config.height) {
+                eprintln!("picture {}x{} for a {}x{} window", drawn.0, drawn.1, size.width, size.height);
+            }
             (s.config.width, s.config.height) = drawn;
             s.surface.configure(&s.device, &s.config);
         }
@@ -8405,6 +8631,18 @@ impl ApplicationHandler for App {
                     rp.mouse_move(ui, x, y);
                 }
             }
+            // The replay editor's free camera zooms with the wheel.
+            WindowEvent::MouseWheel { delta, .. }
+                if !self.in_menus() && self.replay.is_some() && self.editor.as_ref().is_some_and(|e| e.view == replay_edit::View::Free && !e.recording) =>
+            {
+                let turn = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(_, y) => y,
+                    winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
+                };
+                if let Some(state) = &mut self.state {
+                    state.camera.fov = replay_edit::zoomed(state.camera.fov, turn);
+                }
+            }
             WindowEvent::MouseWheel { delta, .. } if self.in_menus() => {
                 let lines = menu_wheel_lines(delta);
                 if let Some(f) = &mut self.front {
@@ -8722,7 +8960,13 @@ impl ApplicationHandler for App {
                         let track = self.track.as_ref().map_or("", |t| t.name.as_str());
                         if let Some(dir) = dir {
                             match replay::save(&rp.path, &dir, track) {
-                                Ok(p) => eprintln!("saved the replay as {}", p.display()),
+                                Ok(p) => {
+                                    eprintln!("saved the replay as {}", p.display());
+                                    // The editor's keys and marks go with it.
+                                    if let Some(e) = &mut self.editor {
+                                        e.kept_with(&p);
+                                    }
+                                }
                                 Err(e) => eprintln!("saving the replay: {e}"),
                             }
                         }

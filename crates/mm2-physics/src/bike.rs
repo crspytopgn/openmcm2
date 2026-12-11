@@ -59,12 +59,13 @@ const OBJECT_REACH: f32 = 0.1;
 const WHEELBASE: f32 = FRONT_AXLE.z - REAR_AXLE.z;
 /// The rotational inertia's box sizes squared, ft², about the pitch, yaw
 /// and roll axes; the inertia is the mass / 12 times these. Read from the
-/// running game (f_e4..f_ec = 1/96.76, 1/60.49, 1/48.72 slug·ft² at 395 lb).
-pub const INERTIA: Vec3 = Vec3::new(94.66, 59.18, 47.66);
+/// running game (f_e4..f_ec = 0.010335038, 0.016532503, 0.020525251
+/// slug⁻¹·ft⁻² at 395 lb, 1/12.267 slug).
+pub const INERTIA: Vec3 = Vec3::new(94.6516, 59.17, 47.6597);
 /// The same for the crashed bike (f_f0..f_f8, which 0x496c60 and 0x52bb10
 /// take once f_444 is set): the bike's own box, read from the running
-/// game as 1/41.90, 1/35.83, 1/14.54 slug·ft² at the unchanged 395 lb.
-const CRASHED_INERTIA: Vec3 = Vec3::new(40.990, 35.050, 14.219);
+/// game as 0.023866586, 0.027911512, 0.068798207 at the unchanged 395 lb.
+const CRASHED_INERTIA: Vec3 = Vec3::new(40.987_34, 35.047_47, 14.2188);
 
 /// Front fork travel (InlineShock, length 1) and the swingarm's swing
 /// (RotatingShock, 0.5585 rad), from the Bike ctor (0x4087e0).
@@ -240,6 +241,10 @@ pub struct Hull {
     /// (0x405fb0 against an object of type 100): `None` for the frame,
     /// else the wheel.
     pub meshes: Vec<(Option<usize>, mm2_formats::col::Body)>,
+    /// The riding shell (`BikeAndRider.col`) as a mesh, in model space:
+    /// the bike's collision object every other bike's wheel ground probe
+    /// stands on (the computer riders' 0x412cf3 skips only its own).
+    pub riding_shell: Option<mm2_formats::col::Body>,
 }
 
 impl Hull {
@@ -298,6 +303,7 @@ impl Hull {
         };
         if let Some(col) = riding {
             self.riding = points(col);
+            self.riding_shell = col.parts.first().map(|p| p.body.clone());
         }
         if let Some(col) = crashed {
             self.crashed = points(col);
@@ -338,17 +344,19 @@ impl Hull {
     pub fn shared() -> Self {
         use crate::shared_hull::*;
         use mm2_formats::col::{Collision, Part, Triangle};
-        let part = |frame: u32, corners: &[[f32; 3]], faces: &[[u16; 3]], order: &[u16]| {
-            let corners: Vec<Vec3> = corners.iter().map(|&c| Vec3::from(c)).collect();
-            let faces: Vec<Triangle> = faces
+        let faces = |corners: &[Vec3], faces: &[[u16; 3]]| -> Vec<Triangle> {
+            faces
                 .iter()
                 .map(|&tri| {
                     let [a, b, c] = tri.map(|i| corners[i as usize]);
                     let normal = (b - a).cross(c - a).normalize();
                     Triangle { normal: normal.into(), d: -normal.dot(a), vertices: tri }
                 })
-                .collect();
-            Part { frame: Some(frame), body: body(&corners, &faces, Some(order)) }
+                .collect()
+        };
+        let part = |frame: u32, corners: &[[f32; 3]], tris: &[[u16; 3]], order: &[u16]| {
+            let corners: Vec<Vec3> = corners.iter().map(|&c| Vec3::from(c)).collect();
+            Part { frame: Some(frame), body: body(&corners, &faces(&corners, tris), Some(order)) }
         };
         let hull = Hull::new(&Collision {
             parts: vec![
@@ -359,6 +367,7 @@ impl Hull {
         });
         let mut hull = hull;
         hull.riding = RIDING_POINTS.iter().map(|&p| Vec3::from(p)).collect();
+        hull.riding_shell = Some(body(&hull.riding, &faces(&hull.riding, &RIDING_FACES), None));
         hull.crashed = CRASHED_POINTS.iter().map(|&p| Vec3::from(p)).collect();
         hull
     }
@@ -708,6 +717,11 @@ pub struct Bike {
     /// The confirmed place on the course and the way along it there, set
     /// by the race; a crash puts the rider back just behind it.
     pub reset_to: Option<(Vec3, Vec3)>,
+    /// Where the centre of mass was after the last step that ended with
+    /// the rider still up. The race finds the place a crash puts the
+    /// rider back to from it, so it is the same at any frame rate (a
+    /// frame can hold several steps, the crash starting in any of them).
+    pub upright_at: Vec3,
     /// In a Baja or Enduro (events 1 and 5), the next gate: a crash gets
     /// the rider up where the wreck lies, facing it (KrustyBike's
     /// placement, 0x4920a0: the gate list's lapGate + 9).
@@ -747,6 +761,11 @@ pub struct Bike {
     /// The drawn "Bike" frame's turn in model space, when the caller
     /// hands it over (see [`Bike::set_pose_turn`]).
     pub pose_turn: Option<Quat>,
+    /// The body turn as it stood just before the last step's pose change
+    /// (SelectRiderPose): the game saves the body angles (UpdateAngles
+    /// 0x495e50, from the posed "Bike" frame) before it changes the pose,
+    /// so the next step's wheels look along the old pose.
+    pub(crate) turn_before_pose: Option<Option<Quat>>,
     pending: f32,
     /// This step's length: 0.02 s, or the whole frame when frames come
     /// faster than that (0x506b20).
@@ -848,6 +867,7 @@ impl Bike {
             tune: crate::Tune::ORIGINAL,
             on_course: true,
             reset_to: None,
+            upright_at: Vec3::ZERO,
             crash_time: CRASH_TIME,
             touch_clock: false,
             touched: false,
@@ -862,6 +882,7 @@ impl Bike {
             seed: 0x2545_f491,
             stunting: false,
             pose_turn: None,
+            turn_before_pose: None,
             pending: 0.0,
             h: STEP,
             gas_gyro: false,
@@ -906,6 +927,7 @@ impl Bike {
     /// static sag; any crash is over.
     pub fn reset(&mut self, ground: &dyn Ground, origin: Vec3, direction: Vec3) {
         self.spawn_guard = SPAWN_GUARD;
+        self.turn_before_pose = None;
         self.touched = false;
         self.edge_clear = false;
         self.edge_flight = 0.0;
@@ -951,6 +973,7 @@ impl Bike {
         if self.original {
             self.settle_original(ground);
         }
+        self.upright_at = self.position;
     }
 
     /// Puts the bike into a state read from the running game (a memory
@@ -1178,17 +1201,20 @@ impl Bike {
             self.pending = 0.0;
             self.h = if dt == 0.0 { STEP } else { t };
             self.tick(ground, controls);
+            self.mark_upright();
             return;
         }
         self.pending = t - n as f32 * STEP;
         for _ in 0..n.min(MAX_STEPS) {
             self.h = STEP;
             self.tick(ground, controls);
+            self.mark_upright();
         }
         if !self.fixed_step && self.pending > 1e-4 {
             self.h = self.pending;
             self.pending = 0.0;
             self.tick(ground, controls);
+            self.mark_upright();
         }
     }
 
@@ -1251,6 +1277,14 @@ impl Bike {
     }
 
     /// One step of `self.h`.
+    /// Notes the centre of mass as [`Self::upright_at`] after a step that
+    /// ended with no crash.
+    pub(crate) fn mark_upright(&mut self) {
+        if self.crash.is_none() {
+            self.upright_at = self.position;
+        }
+    }
+
     fn tick(&mut self, ground: &dyn Ground, c: Controls) {
         self.previous = Some((self.position, self.orientation, self.velocity));
         let h = self.h;
@@ -2455,7 +2489,6 @@ impl Bike {
         let swept = hull
             .body_tree(self.crash.is_some())
             .and_then(|tree| ground.sweep(tree, now_pose, was_pose, centre, radius));
-        let exact = swept.is_some();
         if let Some(list) = swept {
             for h in list {
                 if std::env::var_os("MM2_CRASHDBG").is_some() {
@@ -2530,6 +2563,9 @@ impl Bike {
             let w = self.orientation * self.spin;
             // Against a moving vehicle it is the speed into it that bounces.
             let into = normal.dot(self.velocity + w.cross(r) - h.moving);
+            if std::env::var_os("MM2_CRASHDBG").is_some() {
+                eprintln!("impulse obj {} normal {:?} r {:?} into {:.4} invI {:?} v {:?} spin {:?} bounce {}", h.object, normal, r, into, 1.0 / inertia, self.velocity, self.spin, bounce);
+            }
             if into < 0.0 {
                 let twist = self.orientation.transpose() * r.cross(normal) / inertia;
                 let turn = (self.orientation * twist).cross(r).dot(normal);
@@ -2538,7 +2574,10 @@ impl Bike {
                 self.spin += twist * j;
             }
         }
-        self.position += if exact { out } else { out + out.normalize_or_zero() * PUSH_MARGIN };
+        // The query's push out (QueryCollisions, StoreHitNormal) goes
+        // 0.075 further along itself, the swept walk's too; the body is
+        // moved back by all of it (ResolveSubstepCollisions).
+        self.position += out + crate::fastmath::fast_normalize(out) * PUSH_MARGIN;
     }
 
     /// Within 105 ft of the world's edge (0x48edd0), the bike is flung

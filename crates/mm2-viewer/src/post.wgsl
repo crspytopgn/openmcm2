@@ -59,7 +59,89 @@ struct Post {
     modern: vec4<f32>,
     // From this frame's camera space to the last frame's screen (clip).
     settle_before: mat4x4<f32>,
+    // The exhausts' heat shimmer: each one's place on the screen (0 to 1),
+    // its size (of the screen's height) and strength; x how many, y the
+    // clock (s); z how strongly the goggles' edge frames the view (the
+    // Helmet Cam's, `goggles`).
+    heat: array<vec4<f32>, 8>,
+    heat_info: vec4<f32>,
+    // Where each plume ends on the screen, and how far its pipe and its
+    // end are from the eye (ft, along the view).
+    heat_way: array<vec4<f32>, 8>,
 };
+
+// Value noise, smooth between whole points.
+fn heat_hash(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1030));
+    let r = q + dot(q, q.yx + 33.33);
+    return fract((r.x + r.y) * r.x);
+}
+fn heat_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(heat_hash(i), heat_hash(i + vec2<f32>(1.0, 0.0)), u.x), mix(heat_hash(i + vec2<f32>(0.0, 1.0)), heat_hash(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+}
+
+// How far the air over the exhausts bends what is behind it at `uv`, in
+// uv. Each plume runs from the pipe to its end (up over a standing bike,
+// streaming back behind a moving one), widening and fading as the hot
+// air mixes in. Within it the light is bent by blobs of hotter and cooler
+// air carried along the plume and churning as they go (two sizes of
+// noise, the larger further out), as real heat haze is: only what is
+// behind the plume, never the bike in front of it. Two pixels at most,
+// so it reads as heat, not as a smear.
+fn heat_shimmer(uv: vec2<f32>) -> vec2<f32> {
+    let n = i32(post.heat_info.x);
+    if (n <= 0) {
+        return vec2<f32>(0.0);
+    }
+    let aspect = post.size.x * post.size.w;
+    let t = post.heat_info.y;
+    let p = vec2<f32>(uv.x * aspect, uv.y);
+    var off = vec2<f32>(0.0);
+    var depth = -1.0;
+    for (var i = 0; i < min(n, 8); i++) {
+        let h = post.heat[i];
+        let w = post.heat_way[i];
+        let a = vec2<f32>(h.x * aspect, h.y);
+        let ab = vec2<f32>(w.x * aspect, w.y) - a;
+        let span = max(length(ab), 1e-5);
+        let dir = ab / span;
+        let rel = p - a;
+        let along = dot(rel, dir) / span;
+        if (along < -0.25 || along > 1.0) {
+            continue;
+        }
+        // 1.4 times as wide at its end as at the pipe, as seen there.
+        let width = mix(h.z, h.z * 1.4 * w.z / max(w.w, 0.1), clamp(along, 0.0, 1.0));
+        let across = (rel.x * dir.y - rel.y * dir.x) / width;
+        let r2 = across * across + select(0.0, along * along * span * span / (h.z * h.z), along < 0.0);
+        if (r2 >= 1.0) {
+            continue;
+        }
+        // Only what is behind the plume (its distance there, less a little
+        // for its own depth) is seen through it.
+        if (depth < 0.0) {
+            let px = vec2<i32>(uv * post.size.xy);
+            depth = -view_at(px).z;
+        }
+        if (depth < mix(w.z, w.w, clamp(along, 0.0, 1.0)) - 0.8) {
+            continue;
+        }
+        let fall = (1.0 - r2) * (1.0 - r2) * (1.0 - smoothstep(0.5, 1.0, along)) * smoothstep(-0.25, 0.05, along);
+        // The air's blobs in the plume's own frame, in pipe widths, carried
+        // along it; bigger and slower as it mixes.
+        let len = along * span / h.z;
+        let q = vec2<f32>(len * 1.4 - t * 6.0, across * 1.6 + sin(t * 2.3 + len) * 0.3);
+        let q2 = q * 2.7 + vec2<f32>(-t * 4.0, 5.2);
+        let bend = vec2<f32>(heat_noise(q) - 0.5, heat_noise(q + vec2<f32>(19.1, 7.7)) - 0.5) * 1.3
+            + vec2<f32>(heat_noise(q2) - 0.5, heat_noise(q2 + vec2<f32>(3.3, 11.9)) - 0.5) * (0.7 - 0.4 * clamp(along, 0.0, 1.0));
+        off += bend * fall * h.w;
+    }
+    // Two pixels of the screen at most.
+    return off * 2.0 * post.size.zw;
+}
 
 @group(0) @binding(0) var<uniform> post: Post;
 @group(0) @binding(1) var depth_tex: DEPTH_TEXTURE;
@@ -703,6 +785,24 @@ fn dither_8bit(p: vec2<f32>) -> f32 {
     return (a + b - 1.0) / 255.0;
 }
 
+// The Helmet Cam's goggles: the view through the lens, its edge a soft
+// shade round the picture as the goggles' foam and frame are, out of
+// focus so near the eye. The lens is wide and rounded, cut a little
+// higher over the nose at the bottom middle and darkest in the corners;
+// the middle of the view is untouched.
+fn goggles(uv: vec2<f32>) -> f32 {
+    let size = vec2<f32>(textureDimensions(hdr_tex));
+    // Measured in the screen's height, so a wider screen sees more lens.
+    var q = (uv - 0.5) * 2.0;
+    q.x *= size.x / max(size.y, 1.0) / 1.7778;
+    // The nose: the lens's lower edge rises near the middle.
+    let nose = 0.16 * exp(-(q.x * q.x) / 0.05) * step(0.0, q.y);
+    let a = abs(q) / vec2<f32>(1.14, 1.06 - nose);
+    let r = pow(pow(a.x, 4.0) + pow(a.y, 4.0), 0.25);
+    let shade = smoothstep(0.80, 1.12, r);
+    return 1.0 - shade * 0.62 * post.heat_info.z;
+}
+
 @fragment
 fn fs_composite(in: Out) -> @location(0) vec4<f32> {
     var p = vec2<i32>(in.position.xy);
@@ -719,10 +819,15 @@ fn fs_composite(in: Out) -> @location(0) vec4<f32> {
                 + textureSampleLevel(hdr_tex, smooth_sampler, in.uv + vec2<f32>(-q.x, q.y), 0.0).rgb
                 + textureSampleLevel(hdr_tex, smooth_sampler, in.uv + vec2<f32>(q.x, q.y), 0.0).rgb);
         } else {
-            c = textureSampleLevel(hdr_tex, smooth_sampler, in.uv, 0.0).rgb;
+            c = textureSampleLevel(hdr_tex, smooth_sampler, in.uv + heat_shimmer(in.uv), 0.0).rgb;
         }
     } else {
-        c = textureLoad(hdr_tex, p, 0).rgb;
+        let bent = heat_shimmer(in.uv);
+        if (any(bent != vec2<f32>(0.0))) {
+            c = textureSampleLevel(hdr_tex, smooth_sampler, in.uv + bent, 0.0).rgb;
+        } else {
+            c = textureLoad(hdr_tex, p, 0).rgb;
+        }
     }
     // After temporal anti-aliasing (which softens a little), sharpened
     // back: away from the pixels round about, within them, so no halo.
@@ -790,6 +895,9 @@ fn fs_composite(in: Out) -> @location(0) vec4<f32> {
         c = grade_warm(c);
     } else if (post.flags.w > 0.5) {
         c = grade(c, in.uv);
+    }
+    if (post.heat_info.z > 0.0) {
+        c *= goggles(in.uv);
     }
     var shown = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     // For FSR (fsr.wgsl) after: in gamma 2, as it wants it.

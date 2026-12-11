@@ -495,7 +495,7 @@ fn blend(set: &[(Arc<Sound>, f32)], rpm: f32) -> Vec<f32> {
     // Each loop alone over most of its stretch, crossfaded only across
     // the middle 40% of the way to the next: two takes heard together
     // for long sound doubled, like an echo.
-    let t = ((rpm / a).ln() / (b / a).ln());
+    let t = (rpm / a).ln() / (b / a).ln();
     let t = ((t - 0.3) / 0.4).clamp(0.0, 1.0);
     w[i - 1] = (t * std::f32::consts::FRAC_PI_2).cos();
     w[i] = (t * std::f32::consts::FRAC_PI_2).sin();

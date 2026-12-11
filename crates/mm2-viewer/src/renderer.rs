@@ -9,6 +9,8 @@ use wgpu::util::DeviceExt;
 
 /// With a stencil, which the player's shadow uses so that it darkens
 /// each pixel once.
+/// The near plane from the eyes in the Real helmet cam, ft.
+const HELMET_NEAR: f32 = 0.4;
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 
 pub const SKY: wgpu::Color = wgpu::Color {
@@ -197,6 +199,11 @@ pub struct TerrainRenderer {
     /// enhanced drawing then blurs what is out of focus and what the
     /// camera swings past.
     pub cinematic: Option<f32>,
+    /// How strongly the goggles' edge frames the view, 0 to 1: the
+    /// enhanced drawing's `helmet`, from the Helmet Cam.
+    pub goggles: f32,
+    /// Race time until which the real helmet cam leaves the rider's arms
+    /// out, after they last came near the eye.
     /// The last frame's view and projection, for that motion blur.
     last_view_proj: Option<Mat4>,
     /// Temporal anti-aliasing: frames drawn, for each one's shift, and
@@ -213,6 +220,8 @@ pub struct TerrainRenderer {
     enhanced: Option<Enhanced>,
     /// Each bike's headlight this frame: where it is and the way it
     /// shines (drawing coordinates).
+    /// Each bike's velocity, drawing coordinates (set_bike_velocities).
+    bike_velocities: Vec<Vec3>,
     headlights: Vec<(Vec3, Vec3)>,
     /// The track's light poles' lamp heads (drawing coordinates).
     pole_lamps: Vec<(Vec3, Vec3)>,
@@ -222,6 +231,12 @@ pub struct TerrainRenderer {
     /// The sky's light baked over the land (crate::skylight): samples a
     /// side, ft between them, the lowest height and the range over them.
     sky_light: Option<[f32; 4]>,
+    /// The sky light's map kept, for the far hills' shadows worked out
+    /// again when the sun moves; and whether its sky light (r) is baked.
+    sky_map: Option<crate::skylight::SkyLight>,
+    sky_seen_baked: bool,
+    /// Fallen bikes gouge the ruts' map (crate::ruts `gouges`).
+    gouges: bool,
     /// Each part of the frame timed on the GPU, when asked (gpu_time).
     gpu_timer: Option<crate::gpu_time::GpuTimer>,
     /// A stadium's own lights at night (crate::night): those found on its
@@ -491,12 +506,17 @@ impl TerrainRenderer {
             crate::rt::Scene::new(device, queue, terrain, images, &geometry, &floodlights)
         });
         let mut sky_light = None;
+        let mut sky_map = None;
+        let sky_seen_baked = upgrades.is_some_and(|e| e.skylight);
         let enhanced = upgrades.map(|_| {
             let mut shared = crate::enhance::Shared::new(device, queue, upgrades.is_some_and(|e| e.ruts || e.wear), rt.as_ref());
-            if upgrades.is_some_and(|e| e.skylight) {
-                let baked = crate::skylight::SkyLight::bake(terrain);
+            if upgrades.is_some_and(|e| e.skylight || e.hill_shade) {
+                // The far hills' shadows (b) are worked out on the first
+                // frame, for the sun the hour and weather place.
+                let baked = if sky_seen_baked { crate::skylight::SkyLight::bake(terrain) } else { crate::skylight::SkyLight::plain(terrain) };
                 shared.set_sky(device, queue, &baked, rt.as_ref());
                 sky_light = Some([baked.side as f32, baked.spacing, baked.low, baked.range]);
+                sky_map = Some(baked);
             }
             use crate::enhance::{sampler, texture, uniform};
             use wgpu::{ShaderStages as S, TextureSampleType as T, TextureViewDimension as D};
@@ -667,6 +687,7 @@ impl TerrainRenderer {
             layout,
             rt: None,
         });
+        crate::impostor::WANTED.store(upgrades.is_some_and(|e| e.impostors), std::sync::atomic::Ordering::Relaxed);
         let objects = ObjectRenderer::new(
             device,
             queue,
@@ -724,6 +745,7 @@ impl TerrainRenderer {
             env_painted: None,
             env_baked: None,
             cinematic: None,
+            goggles: 0.0,
             last_view_proj: None,
             taa_frame: 0,
             taa_last: None,
@@ -733,8 +755,12 @@ impl TerrainRenderer {
             size: (0, 0),
             enhanced,
             headlights: Vec::new(),
+            bike_velocities: Vec::new(),
             flood,
             sky_light,
+            sky_map,
+            sky_seen_baked,
+            gouges: upgrades.is_some_and(|e| e.gouges),
             pole_lamps: objects_pole_lamps,
             night_found,
             night_listed: None,
@@ -890,6 +916,12 @@ impl TerrainRenderer {
         self.headlights = lamps.iter().map(|(at, way)| (from_game(*at), from_game(*way).normalize_or(Vec3::Z))).collect();
     }
 
+    /// Each bike's velocity, game coordinates, ft/s, in the headlights'
+    /// order: the exhausts' hot air streams back behind a moving bike.
+    pub fn set_bike_velocities(&mut self, velocities: &[Vec3]) {
+        self.bike_velocities = velocities.iter().map(|v| from_game(*v)).collect();
+    }
+
     /// Animated objects that cast no sun shadow (the signs over riders).
     pub fn set_shadowless(&mut self, models: &[usize]) {
         if self.shadowless.0 != models {
@@ -933,6 +965,39 @@ impl TerrainRenderer {
     pub fn set_object_unseen(&mut self, index: usize, unseen: bool) {
         if let Some(objects) = &mut self.objects {
             objects.set_unseen(index, unseen);
+        }
+    }
+
+    /// How long animated object `index`'s pose takes to settle into each
+    /// new one, s; 0 for at once.
+    pub fn set_object_settle(&mut self, index: usize, time: f32) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_settle(index, time);
+        }
+    }
+
+    /// The same, though its frames called `kept` are still drawn.
+    /// Whether bike `index` (or its rider) draws the rider's own arms
+    /// (the Real helmet cam's, crate::objects), and where the eyes are,
+    /// game coordinates.
+    pub fn set_object_own_arms(&mut self, index: usize, on: bool, eye: Option<Vec3>, sink: f32) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_own_arms(index, on, eye, sink);
+        }
+    }
+
+    pub fn set_object_unseen_but(&mut self, index: usize, unseen: bool, kept: &[&str]) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_unseen_but(index, unseen, kept);
+        }
+    }
+
+    /// The rush of air past animated object `index`, packed
+    /// (crate::flap::pack): a rider's clothes flutter with it (the
+    /// enhanced drawing's `flap`).
+    pub fn set_object_air(&mut self, index: usize, air: f32) {
+        if let Some(objects) = &mut self.objects {
+            objects.set_air(index, air);
         }
     }
 
@@ -1006,6 +1071,9 @@ impl TerrainRenderer {
         let bikes = &bikes[..];
         if let Some(ruts) = &mut e.ruts {
             ruts.tyres(bikes);
+            if self.gouges {
+                ruts.gouges(&feed.iter().map(|f| f.1.slide).collect::<Vec<_>>());
+            }
         }
         e.bikes.resize(bikes.len(), None);
         for (seen, tyres) in e.bikes.iter_mut().zip(bikes) {
@@ -1149,11 +1217,13 @@ impl TerrainRenderer {
             }
             // Dynamic resolution: smaller while frames come late, bigger
             // (up to the screen's own) while they keep time.
-            // In a browser, no further than 1080p's worth (Enhanced::for_browser),
-            // so Auto's Low (720p's worth) can grow to it with time to spare.
+            // In a browser, no further than the picture's start (1440p's
+            // worth, dynres::PICTURE_START): it starts at 1080p's worth
+            // (Enhanced::for_browser) and a fast computer grows it with time
+            // to spare, up to the picture's own size.
             let room = width as f32 / size.0.max(1) as f32;
             let room = if cfg!(target_arch = "wasm32") {
-                let most = (crate::graphics::BROWSER_PIXELS as f32 / (size.0.max(1) * size.1.max(1)) as f32).sqrt();
+                let most = (crate::dynres::PICTURE_START as f32 / (size.0.max(1) * size.1.max(1)) as f32).sqrt();
                 room.min(most.max(1.0))
             } else {
                 room
@@ -1161,18 +1231,9 @@ impl TerrainRenderer {
             crate::dynres::set_room(room);
             crate::dynres::scaled(size, (width, height))
         });
-        // In a browser with FSR: the picture's share (dynres::Picture) taken
-        // by the scene alone, FSR stretching it over the window's pixels.
-        let scene = match showing {
-            Some(e) if e.fsr && cfg!(target_arch = "wasm32") && crate::dynres::picture() < 1.0 => {
-                let k = crate::dynres::picture();
-                (((scene.0 as f32 * k).round() as u32).max(1), ((scene.1 as f32 * k).round() as u32).max(1))
-            }
-            _ => scene,
-        };
         if let Some(e) = &mut self.enhanced {
             // FSR's targets made while it would be drawn.
-            e.post.fsr_wanted = showing.is_some_and(|s| s.fsr) && (scene != (width, height) || showing.is_some_and(|s| s.taa)) && scene.0 <= width;
+            e.post.fsr_wanted = showing.is_some_and(|s| s.fsr || (s.sgsr && !s.taa)) && (scene != (width, height) || showing.is_some_and(|s| s.taa)) && scene.0 <= width;
             e.post.smaa(device, queue, showing.is_some_and(|s| s.smaa), (width, height));
         }
         let (start, end) = self.fog_range;
@@ -1190,7 +1251,10 @@ impl TerrainRenderer {
             }
         });
         let far = haze.map_or(end, |h| h.2);
-        let plain = Mat4::perspective_rh(camera.fovy(aspect), aspect, 1.0, far);
+        // From inside the helmet the near plane comes closer, so the
+        // shoulders and arms just beside the eye aren't cut open by it.
+        let near = if self.goggles > 0.0 { HELMET_NEAR } else { 1.0 };
+        let plain = Mat4::perspective_rh(camera.fovy(aspect), aspect, near, far);
         // Temporal anti-aliasing: each frame drawn a different fraction of
         // a pixel aside (the Halton points by 2 and 3), the steps blended
         // into one (crate::post).
@@ -1252,6 +1316,18 @@ impl TerrainRenderer {
                 d.lights = lit.lights;
                 d.night = 0.0;
             }
+        }
+        let flash = showing.filter(|e| e.lightning).map_or(0.0, |_| match &day {
+            Some(d) if d.rain > 0.0 && self.sky.is_some() => crate::enhance::lightning(time) * d.rain.min(1.0),
+            _ => 0.0,
+        });
+        // A flash lights the land evenly, as the whole sky does, a cold
+        // white, and the sky itself brighter.
+        if let Some(d) = day.as_mut().filter(|_| flash > 0.0) {
+            let a = Vec3::from(d.lights.ambient) + Vec3::new(0.85, 0.9, 1.0) * flash * FLASH_AMBIENT;
+            d.lights.ambient = a.into();
+            d.zenith *= 1.0 + flash * FLASH_SKY;
+            d.horizon *= 1.0 + flash * FLASH_SKY;
         }
         let real_sky = showing.is_some_and(|e| e.clouds && e.sky) && self.sky.is_some() && self.sky_on;
         let lights = day.as_ref().map_or(self.lights, |d| d.lights);
@@ -1378,6 +1454,15 @@ impl TerrainRenderer {
                 }
             }
         }
+        // The far hills' shadows, worked out again (on the processor, a
+        // few milliseconds) whenever the sun has moved by more than a
+        // fraction of a degree: on the first frame, or a new hour.
+        if let (Some(e), Some(map), true) = (&mut self.enhanced, &mut self.sky_map, showing.is_some_and(|e| e.hill_shade)) {
+            if map.shaded_for.is_none_or(|was| was.dot(lights.to_sun) < 0.99996) {
+                map.shade_hills(lights.to_sun);
+                e.shared.set_sky(device, queue, map, e.rt.as_ref());
+            }
+        }
         if let (Some(e), Some(on)) = (&self.enhanced, showing) {
             let flag = |b: bool| b as u32 as f32;
             let (h_start, density, _) = haze.unwrap_or((0.0, 0.0, far));
@@ -1444,7 +1529,7 @@ impl TerrainRenderer {
                 flood: self.flood.as_ref().map_or([0.0; 4], |f| f.area()),
                 sky_light: {
                     let [side, spacing, ..] = self.sky_light.unwrap_or([1.0, 1.0, 0.0, 1.0]);
-                    let strength = if on.skylight && self.sky_light.is_some() { 1.0 } else { 0.0 };
+                    let strength = if on.skylight && self.sky_seen_baked && self.sky_light.is_some() { 1.0 } else { 0.0 };
                     [side, spacing, strength, flag(on.ssr && !traced && day.as_ref().is_some_and(|d| d.wet > 0.0))]
                 },
                 sky_height: {
@@ -1478,8 +1563,14 @@ impl TerrainRenderer {
                         0.0
                     },
                     time * 30.0,
+                    flag(on.flap),
                     0.0,
-                    0.0,
+                ],
+                extra: [
+                    flag(on.hex_tiling),
+                    if on.hill_shade && self.sky_map.as_ref().is_some_and(|m| m.shaded_for.is_some()) { HILL_SHADE } else { 0.0 },
+                    flag(on.relief),
+                    flash,
                 ],
             };
             queue.write_buffer(&e.shared.buffer, 0, bytemuck::bytes_of(&enh));
@@ -1914,6 +2005,56 @@ impl TerrainRenderer {
                 let c = d.horizon * 0.9 + Vec3::new(a[0], a[1], a[2]) * 0.3;
                 ([time, d.rain, aspect, camera.position.x], c.into())
             });
+            // Each exhaust's heat shimmer, from where its headlight is: the
+            // pipe's end low at the back on the right. As real hot exhaust
+            // does, its plume rises from a bike standing still and streams
+            // out long and low behind a moving one. Near ones only, fainter
+            // in the rain.
+            let heat = {
+                let mut out = [[0.0f32; 4]; crate::post::HEAT_MOST];
+                let mut way = [[0.0f32; 4]; crate::post::HEAT_MOST];
+                let mut n = 0;
+                let view_proj = proj * camera.view();
+                let damp = day.as_ref().map_or(1.0, |d| 1.0 - 0.6 * d.rain.min(1.0));
+                let on_screen = |p: Vec3| {
+                    let c = view_proj * p.extend(1.0);
+                    (c.w > 0.1).then(|| (c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5, c.w))
+                };
+                for (k, (at, ahead_way)) in self.headlights.iter().enumerate() {
+                    if n == crate::post::HEAT_MOST || at.y < -1.0e4 {
+                        continue;
+                    }
+                    let ahead = (*ahead_way + Vec3::Y * 0.12).normalize_or(Vec3::Z);
+                    let right = ahead.cross(Vec3::Y).normalize_or(Vec3::X);
+                    let pipe = *at - ahead * HEAT_BACK - Vec3::Y * HEAT_DOWN + right * HEAT_SIDE;
+                    let dist = pipe.distance(camera.position);
+                    if dist > HEAT_REACH {
+                        continue;
+                    }
+                    let velocity = self.bike_velocities.get(k).copied().unwrap_or(Vec3::ZERO);
+                    let speed = velocity.length();
+                    let swept = (speed / HEAT_SWEPT).clamp(0.0, 1.0);
+                    let back = if speed > 0.5 { -velocity / speed } else { -ahead };
+                    // The plume's far end: up over a standing bike, back
+                    // behind a moving one.
+                    let end = pipe + Vec3::Y * (HEAT_RISE * (1.0 - swept * 0.8)) + back * (HEAT_SIZE * 0.6 + HEAT_TRAIL * swept);
+                    let (Some((x, y, w)), Some((ex, ey, ew))) = (on_screen(pipe), on_screen(end)) else { continue };
+                    let size = HEAT_SIZE * proj.y_axis.y / w;
+                    // Wider as it mixes (post.wgsl heat_shimmer).
+                    let far_size = HEAT_SIZE * 1.4 * proj.y_axis.y / ew;
+                    let reach = size.max(far_size);
+                    let seen = |v: f32| (-reach..1.0 + reach).contains(&v);
+                    if !(seen(x) && seen(y)) && !(seen(ex) && seen(ey)) {
+                        continue;
+                    }
+                    let strength = damp * (1.0 - (dist / HEAT_REACH).powi(2));
+                    out[n] = [x, y, size, strength];
+                    way[n] = [ex, ey, w, ew];
+                    n += 1;
+                }
+                let goggles = if showing.is_some_and(|s| s.helmet) { self.goggles.clamp(0.0, 1.0) } else { 0.0 };
+                (out, [n as f32, time, goggles, 0.0], way)
+            };
             // The contact shadows by day, as the sun's own show; the
             // reflections as wet as the ground is.
             let screen_fx = crate::post::Screen {
@@ -1926,6 +2067,9 @@ impl TerrainRenderer {
                     0.0
                 },
                 wet: day.as_ref().map_or(0.0, |d| d.wet),
+                heat: heat.0,
+                heat_info: heat.1,
+                heat_way: heat.2,
             };
             e.post.finish(queue, &mut encoder, target, proj, showing, sun, cinematic, (width, height), taa_frame, rain, screen_fx, self.gpu_timer.as_mut());
         }
@@ -2295,6 +2439,27 @@ const LIT_AIR_SUBTLE: f32 = 0.5;
 /// How much of the sun a cloud's shadow takes away at most: faint, as a
 /// thin summer cloud's (enhanced_fns.wgsl `cloud_shade`).
 const CLOUD_SHADE: f32 = 0.3;
+/// Where the exhaust's end is from the headlight, ft: back, down and to
+/// the right; how big its shimmering plume is (half its width, ft) and how
+/// far off it still shows.
+const HEAT_BACK: f32 = 5.2;
+const HEAT_DOWN: f32 = 0.9;
+const HEAT_SIDE: f32 = 0.6;
+const HEAT_SIZE: f32 = 0.45;
+const HEAT_REACH: f32 = 70.0;
+/// How high the hot air rises over a standing bike before it thins out,
+/// ft; how far back it streams behind one going flat out, and the speed
+/// (ft/s) from which it streams back that far.
+const HEAT_RISE: f32 = 1.4;
+const HEAT_TRAIL: f32 = 3.0;
+const HEAT_SWEPT: f32 = 45.0;
+/// How much of the sun the far hills' shadows take away: as the shadow
+/// maps' own, all of it (enhanced_fns.wgsl `far_sun`).
+const HILL_SHADE: f32 = 1.0;
+/// A lightning flash's light at its brightest, added to the ambient (of
+/// the game's 0..1), and how many times brighter it makes the sky.
+const FLASH_AMBIENT: f32 = 0.4;
+const FLASH_SKY: f32 = 1.0;
 const NIGHT_SKY: wgpu::Color = wgpu::Color { r: 0.006, g: 0.008, b: 0.016, a: 1.0 };
 
 /// How strongly the ray-traced light shafts show (crate::rt).

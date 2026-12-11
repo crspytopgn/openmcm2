@@ -1,11 +1,132 @@
+# OpenMCM2 0.9.10
+
+**Enhanced is sharp and smooth in the browser on big screens.**
+
+* **Fixed: blurry, laggy Enhanced in the browser.** On a big screen
+  (4K, or a laptop at 150%) the browser's Enhanced look drew its last
+  steps over every one of the screen's pixels and shrank the 3D scene
+  twice, so it ran slowly and looked soft. It now draws at the same
+  picture size as the original look, with the scene at 1080p or more,
+  so it's much sharper and lighter on built-in graphics. On a fast
+  computer the scene grows sharper still while there's time to spare.
+  The ground's hex tiling is one of the first effects set aside when
+  frames come late.
+* **Enhanced sky without seams.** The lines where the painted sky's
+  tiles and sides meet no longer show across the clouds.
+* **Playtime on the main menu.** A small "Played ..." line in the
+  corner shows how long you've ridden. After a few hours of riding,
+  a one-time note says a small tip helps keep OpenMCM2 going; close
+  it and it never comes back.
+* **Steadier leaderboard server.** It writes far less, so the Live page
+  and shared tracks stay up on busy days.
+* **New trailer** on the site and in the README.
+
+# OpenMCM2 0.9.9
+
+**A real helmet cam, better replay cameras, and the last bits of 1:1 physics.**
+
+* **Real helmet cam.** The Helmet Cam now looks out from the rider's
+  own eyes: your hands stay on the bars, your head stays steadier than
+  the bike, your eyes lead into turns and look down the track, and the
+  view widens a little at speed with a faint goggle edge. It never sees
+  through the bike, the bars or your own helmet. A new Enhanced switch,
+  "Real helmet cam", on with Enhanced.
+* **Fixed: see-through jersey up close.** Since 0.9.8 your own rider
+  could show see-through right at the eye in the Rider Cam and Helmet
+  Cam. That's fixed.
+* **Better replay cameras.** In the Replay editor extra: film cameras
+  (chase, trackside, alongside, helicopter and more, C to switch), a TV
+  director that cuts between cameras by itself and sets one up for
+  each big jump and crash, slow motion that eases in and out, smooth
+  free camera, zoom and tilt, and camera keys kept beside a saved
+  replay. With the extra off, replays are exactly the original's.
+* **Even closer to the original's physics.** The game's own fast
+  square root, its rotation maths in the same order, and the small push
+  out after hitting trees and fences. Rides line up with the original
+  for longer, and stay the same at any frame rate.
+* **New trailer shots** with the helmet cam.
+
+Thanks as always to Andrew Boudreau, whose Motocross Madness 2
+decompilation helps us match the original.
+
+# OpenMCM2 0.9.8
+
+**Riders' jerseys flap in the wind, and more realistic heat haze from the exhausts.**
+
+* **Jerseys flap in the wind.** The rider's jersey and pants now move
+  in the wind as you ride, more the faster you go. The side facing the
+  wind is pressed flat, while the back, the sleeves and under the arms
+  billow and flap. Sliding, jumping or crashing, the wind comes from
+  the way you're really moving. Helmet, gloves and boots stay put. A new
+  Enhanced switch, "Jerseys flap in the wind", on with Enhanced.
+* **Better heat haze over exhausts.** The hot air now rises over a bike
+  standing still and streams back behind a moving one, churning as it
+  goes. It only bends what's behind it, so the bike itself stays sharp.
+
+Both are looks only, cost next to nothing, and the riding is exactly
+the same. The Original look hasn't changed.
+
+# OpenMCM2 0.9.7
+
+**A big polish pass: fixes and tidy-ups across the game, the launcher, the browser page and the website.**
+
+* **Wind switch fixed.** Turning off "Wind in the grass and trees"
+  stopped the trees swaying instead of the wind, and the grass gusts
+  could never be turned off. Both work as they should now.
+* **Tidier launcher.** Sliders line up, the effect switches sit in an
+  even grid, Frame cap says "Off" and Riders on the gate says
+  "Original" at their lowest, the Copy button shows its icon again and
+  the intro video file shows on its own line.
+* **Host or Join list fits its box.** Its lines no longer run under the
+  scroll bar.
+* **Browser page.** The "How it looks" switch shows Enhanced+ again,
+  settings sliders line up, the mod sharing form has hover tips, Copy
+  says when it's copied and the error screens are shorter and clearer.
+* **Website.** Page titles fit on phones, and the top menu shows that
+  it scrolls.
+* **Smaller fixes.** Course Builder shows track length as "5,299 ft
+  (1.0 miles)", big Playtime numbers get commas, and some unused code is
+  gone.
+
+We checked every menu screen against the original again, and they
+still match. The riding and the Original look haven't changed.
+
 # OpenMCM2 0.9.6
 
-**The Linux AppImage starts on more systems.**
+**Eight new Enhanced effects, computer riders and race places like the original, and easier touch steering.**
 
-* **AppImage fix.** On Linux systems without the libxkbcommon-x11 library
-  (some minimal installs, Wayland-only desktops and containers), the
-  AppImage closed straight away. It now carries its own copy and uses it
-  only when your system has none.
+* **Eight new Enhanced effects.** No more repeating patterns on the
+  ground, shadows from far hills, crash marks in the dirt, deeper
+  looking dirt up close (High and up), better far trees, lightning in
+  the rain and heat shimmer over exhausts. There's also a new SGSR
+  sharpen-up for slower computers and the browser. The cheap ones come
+  on with Enhanced; the Original look hasn't changed at all. Hover any
+  switch to see what it does.
+* **Computer riders ride like MM2.** We checked the computer riders
+  frame by frame against the original. They now start from the same
+  spot, follow the course the same way, take turns moving each frame
+  and can stand their wheels on other bikes, just like in MM2. In our
+  test race all four now follow the original exactly for the first few
+  seconds off the gate.
+* **Race places like MM2.** Places in a lap race, the off-course check
+  and the time behind the leader now come from the game's own race
+  order. They matched the original on nearly every frame of a full race.
+* **Gears like MM2.** The original picks the point where it shifts up
+  at random within each gear's range; now ours does too. Off the course
+  in a lap race the bike gets half the drive, as in MM2.
+* **Crashes and trees closer to MM2.** Each tree trunk size now has the
+  game's own collision shape, the ground height is worked out exactly
+  the game's way, and a tumbling bike keeps the rider's weight, so it
+  no longer slows down too fast in the air. You come back from a crash
+  at the same spot whatever your frame rate.
+* **Easier touch steering.** On phones and tablets full lock now needs a
+  longer slide, the bars ease to your thumb and there's a small dead
+  zone, so small slips aren't big swerves. A new Touch steering slider
+  sets how far you slide (100% is the old feel).
+* **New trailer shots** to show off the new effects.
+
+Thanks as always to Andrew Boudreau, whose Motocross Madness 2
+decompilation helps us match the original.
 
 # OpenMCM2 0.9.5
 

@@ -13,6 +13,8 @@
   --text: #d3cdbf;
 }
 
+@font-face { font-family: "Inter"; src: url(fonts/inter-latin.woff2) format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter"; src: url(fonts/inter-latin-ext.woff2) format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: "Archivo Expanded"; src: url(fonts/archivo-expanded-black-italic.woff2) format("woff2"); font-weight: 900; font-style: italic; font-display: swap; }
 
 * { box-sizing: border-box; }
@@ -23,7 +25,7 @@ body {
   overflow-x: hidden;
 }
 a { color: var(--link); }
-img { max-width: 100%; }
+img { max-width: 100%; height: auto; }
 code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); padding: 0.1em 0.4em; border-radius: 5px; }
 pre { background: var(--code); border: 1px solid var(--line); padding: 16px; border-radius: 10px; overflow-x: auto; }
 pre code { background: none; padding: 0; }
@@ -287,6 +289,8 @@ h3.small { font-size: 18px; margin: 0 0 10px; }
   .site-nav .brand { flex: 1; }
   .site-nav .menu { order: 3; flex-basis: 100%; margin: 0 -12px; padding: 0 6px; }
   .site-nav .menu a { padding: 10px 10px; font-size: 14px; }
+  /* More links sit off to the right: fade the edge so it's clear the row scrolls. */
+  .site-nav .menu { padding-right: 36px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
 }
 .big-hero { position: relative; min-height: min(78vh, 760px); display: flex; align-items: center; background: linear-gradient(180deg, rgba(14,13,12,.55) 0%, transparent 22%), linear-gradient(90deg, rgba(14,13,12,.94) 0%, rgba(14,13,12,.78) 38%, rgba(14,13,12,.15) 75%), linear-gradient(0deg, var(--bg) 0%, transparent 25%), var(--hero) center / cover no-repeat; }
 .big-hero .inner { width: 100%; max-width: 1440px; margin: 0 auto; padding: 72px 24px; }
@@ -453,6 +457,7 @@ h3.small { font-size: 18px; margin: 0 0 10px; }
 }
 
 /* Modern look on the inner pages */
+.m-h1-game { display: block; font: 600 15px/1.2 Inter, system-ui, sans-serif; font-style: normal; text-transform: uppercase; letter-spacing: .16em; color: var(--accent); margin-bottom: 14px; }
 .modern .page-head { background: radial-gradient(1200px 420px at 15% 0%, rgba(163,194,74,.09), transparent 60%), linear-gradient(180deg, #191814, var(--bg)); }
 .modern .page-head .inner { padding: 88px 24px 48px; }
 .modern .page-head h1 { font-size: clamp(48px, 8vw, 120px); line-height: .9; margin: 0 0 18px; letter-spacing: -.02em; }
@@ -462,7 +467,7 @@ h3.small { font-size: 18px; margin: 0 0 10px; }
 .modern .fcard, .modern .ways article, .modern .setup article, .modern .tile, .modern .support, .modern .lists > div, .modern .cols3 > div, .modern .split > div, .modern .help, .modern .sources, .modern .controls, .modern .preview, .modern .tree { border-radius: 14px; }
 .modern .fcard img, .modern .ways img { border-radius: 14px 14px 0 0; }
 .modern .thumbs img { border-radius: 12px; }
-@media (max-width: 640px) { .modern .page-head .inner { padding: 48px 16px 28px; } }
+@media (max-width: 640px) { .modern .page-head .inner { padding: 48px 16px 28px; } .modern .page-head h1 { font-size: clamp(32px, 10.5vw, 48px); } }
 .modern .tiles { gap: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .modern .tile { background: none; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 26px 20px 22px; }
 .modern .tile:first-child { border-left: 0; padding-left: 0; }

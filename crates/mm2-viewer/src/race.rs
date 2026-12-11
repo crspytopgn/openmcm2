@@ -63,6 +63,10 @@ pub const OFF_COURSE_RESET: f32 = 6.0;
 /// A computer rider off the course this long is put back by its own
 /// controller (bike +0x11b4 in 0x415170, single-player races), s.
 pub const AI_OFF_COURSE_RESET: f32 = 5.0;
+/// How far ahead of and behind a rider's place in the race order the
+/// course is searched (0x572988, 0x57298c).
+const RACE_AHEAD: f32 = 100.0;
+const RACE_BEHIND: f32 = 50.0;
 /// After the finish of a Baja or Enduro, a computer rider pulls off to
 /// the side at 40 ft/s for this long, then stops (bike +0x80c, 0x415170).
 const GATE_PULL_OFF: f32 = 2.0;
@@ -111,12 +115,21 @@ pub struct Course {
     /// The point after each one; the last of a node leads to the node it
     /// links to.
     next: Vec<usize>,
+    /// The last point of each node: where the game's walk along the
+    /// course (0x517ea0) goes on from, having reached it. It moves to the
+    /// next node's first leg at its end, so that leg is jumped over:
+    /// the point after the next node's first.
+    hop: Vec<Option<usize>>,
     /// Points in one lap.
     lap: usize,
     finish: Line,
     /// Where every rider's confirmed place starts: the start line's
-    /// place, 0.1 on (0x4eb170).
+    /// place itself (0x4eb170; the emulator puts every rider's first
+    /// line point exactly there).
     start: Option<Place>,
+    /// The finish line's place, as the race order measures to it
+    /// (0x4e5f40).
+    finish_place: Option<Place>,
 }
 
 impl Course {
@@ -173,6 +186,14 @@ impl Course {
                 next[i] = next[j];
             }
         }
+        let mut hop = vec![None; points.len()];
+        for (n, node) in def.nodes.iter().enumerate() {
+            let Some(last) = node.sections.len().checked_sub(1) else { continue };
+            let to = node.links.first().map_or(n, |&l| l as usize);
+            if let Some(&f) = first.get(to).filter(|&&f| f < points.len()) {
+                hop[first[n] + last] = Some(next[f]);
+            }
+        }
         // Walk well into the loop, then count its length.
         let mut at = 0;
         for _ in 0..points.len() {
@@ -190,9 +211,11 @@ impl Course {
             edges,
             speeds,
             next,
+            hop,
             lap,
             finish,
             start: None,
+            finish_place: None,
         };
         if let Some(line) = def.start_line() {
             let way = Vec3::from(line.direction);
@@ -202,9 +225,15 @@ impl Course {
                 .max_by(|a, b| course.way(*a).dot(way).total_cmp(&course.way(*b).dot(way)))
                 .map(|p| Place {
                     leg: p.leg,
-                    t: (p.t + 0.1).min(1.0),
+                    t: p.t,
                 });
         }
+        let way = Vec3::from(course.finish.direction);
+        course.finish_place = course
+            .places(Vec3::from(course.finish.position))
+            .into_iter()
+            .max_by(|a, b| course.way(*a).dot(way).total_cmp(&course.way(*b).dot(way)))
+            .or_else(|| course.nearest_place(Vec3::from(course.finish.position)));
         Some(course)
     }
 
@@ -230,6 +259,28 @@ impl Course {
     /// riders' speeds, `mm2_formats::mm1::ai_line`).
     fn first_game(&self) -> bool {
         self.speeds.iter().any(Option::is_some)
+    }
+
+    /// The point after `to` once `p` (flat) is past `to`: ahead of it
+    /// along the leg it starts, and not far off that leg.
+    fn past(&self, to: usize, p: Vec3) -> Option<usize> {
+        let here = self.points[to];
+        let next = self.points[self.next[to]];
+        let along = flat(next - here);
+        ((p - flat(here)).dot(along) >= 0.0 && (p - flat(next)).length() <= along.length() + 40.0).then_some(self.next[to])
+    }
+
+    /// The course target for `at`, moving on from `to` past every point
+    /// `at` is past (at most once round).
+    fn advance(&self, mut to: usize, at: Vec3) -> usize {
+        let p = flat(at);
+        for _ in 0..self.points.len() {
+            match self.past(to, p) {
+                Some(n) => to = n,
+                None => break,
+            }
+        }
+        to
     }
 
     /// The point before `i` along the course.
@@ -329,8 +380,10 @@ pub struct Place {
 }
 
 impl Course {
+    /// A leg's level length, as the game measures the course
+    /// (0x5164c0's segment lengths).
     fn leg_length(&self, leg: usize) -> f32 {
-        (self.points[self.next[leg]] - self.points[leg]).length()
+        flat(self.points[self.next[leg]] - self.points[leg]).length()
     }
 
     /// The point at `p` (0x51d700).
@@ -367,6 +420,11 @@ impl Course {
             }
             distance -= left;
             leg = self.next[leg];
+            // Reaching a node's last point, the game's walk moves on to
+            // the end of the next node's first leg without counting it.
+            if let Some(h) = self.hop[leg] {
+                leg = h;
+            }
             t = 0.0;
         }
         Place { leg, t }
@@ -471,6 +529,33 @@ impl Course {
         }
         Some(p)
     }
+
+    /// How far on along the course `to` is from `from`, round the lap if
+    /// it has to be; -1 when the course never gets there (0x517da0).
+    fn distance(&self, from: Place, to: Place) -> f32 {
+        self.along(from, to, f32::INFINITY).unwrap_or(-1.0)
+    }
+
+    /// The race order's place for `probe` (0x517340, 100 ft ahead of
+    /// `from` and 50 ft behind): whether it is on the course near `from`,
+    /// and the place, `from` itself when none is. Measured the game's way,
+    /// a place just behind `from` is nearly a lap ahead of it, so one
+    /// behind wins over one ahead.
+    fn place_near(&self, probe: Vec3, from: Place) -> (bool, Place) {
+        let (mut found, mut out, mut best) = (false, from, -RACE_BEHIND);
+        // The game finds them in course order and tries them last first.
+        for c in self.places(probe).into_iter().rev() {
+            let (ahead, behind) = (self.distance(from, c), self.distance(c, from));
+            if (0.0..=RACE_AHEAD).contains(&ahead) || (0.0..=RACE_BEHIND).contains(&behind) {
+                found = true;
+                if ahead > best || -behind > best {
+                    out = c;
+                    best = if ahead > best { ahead } else { -behind };
+                }
+            }
+        }
+        (found, out)
+    }
 }
 
 fn flat(v: Vec3) -> Vec3 {
@@ -557,20 +642,6 @@ impl Bike {
             Bike::Taped(b) => {
                 let rate = b.velocity.dot(b.forward()) / 1.16;
                 [(!b.airborne).then_some(rate); 2]
-            }
-        }
-    }
-
-    /// Where the rear tyre meets the ground and how much it spins, 0 to 1.
-    /// The computer's bikes have no tyre model: theirs spin below the
-    /// wheelspin speed (45 ft/s).
-    pub fn rear_contact(&self) -> Option<(Vec3, f32)> {
-        match self {
-            Bike::Player(b) => b.rear_contact(),
-            _ if self.airborne() || self.crashed() => None,
-            _ => {
-                let spin = if self.speed().abs() < 45.0 { 0.4 } else { 0.0 };
-                Some((self.position() - self.forward() * 2.5, spin))
             }
         }
     }
@@ -1290,6 +1361,9 @@ pub struct Racer {
     start: (Vec3, Vec3),
     /// The course point being ridden towards.
     target: usize,
+    /// The course target at the player's last upright spot, moved on from
+    /// spot to spot whatever the frame rate, for the crash restart place.
+    upright_target: Option<usize>,
     /// Course points passed this lap.
     passed: usize,
     pub laps: u32,
@@ -1334,6 +1408,8 @@ pub struct Racer {
     pull_off: f32,
     on_course: bool,
     off_course: f32,
+    /// The rider's entry in the lap race's order (0x4e63e0).
+    status: LapStatus,
     /// Where a computer rider with no course is heading (the quarries).
     wander: mm2_physics::ai::Wander,
     /// The game's race clock for this rider: crossings, best lap, splits
@@ -1436,6 +1512,7 @@ impl Racer {
             object,
             start: (position, direction),
             target: 0,
+            upright_target: None,
             passed: 0,
             laps: 0,
             finished: None,
@@ -1458,6 +1535,7 @@ impl Racer {
             pull_off: 0.0,
             on_course: true,
             off_course: 0.0,
+            status: LapStatus::default(),
             timing: Timing::new(false),
             last: position,
             trick_wait: 0.0,
@@ -1718,6 +1796,35 @@ impl Racer {
             c.wreck = None;
             self.place = None;
         }
+    }
+
+    /// Puts a computer rider where a tape has it mid race, keeping its
+    /// place on the course and its timing (dev checks).
+    pub fn force_computer(&mut self, position: Vec3, velocity: Vec3, look: Vec3, up: Vec3, spin: Vec3) {
+        if let Bike::Computer(c) = &mut self.bike {
+            // The tape's place, not a wreck of this model's own.
+            c.wreck = None;
+            let r = &mut c.rider;
+            r.position = position;
+            r.velocity = velocity;
+            r.look = look;
+            r.up = up;
+            r.spin = spin;
+            r.speed = velocity.length();
+            r.last_speed = r.speed;
+            r.reset_spin_axes();
+        }
+    }
+
+    /// The line a computer rider last planned (dev checks).
+    pub fn line(&self) -> Option<&mm2_physics::ai::Path> {
+        self.line.as_ref()
+    }
+
+    /// Whether the lap race's tracker found the rider on the course this
+    /// step (+0x78c), and how long it has been off it (+0x76c).
+    pub fn lap_on(&self) -> (bool, f32) {
+        (self.status.on || self.status.placed.is_none(), self.status.off)
     }
 
     /// Whether the race tracker last found a computer rider on the course.
@@ -2031,9 +2138,12 @@ impl Racer {
         // tracker follows a crashed bike too, so the rider is put back
         // where the wreck came to lie: the original's computer riders get
         // up a few feet from their wrecks, often 90 ft on from the crash.
-        if let (Some(course), Bike::Computer(_)) = (course, &self.bike) {
+        // The probe stands 3.5 ft along the bike's own look, up or down
+        // the slope as it is (0x414000): the course place it finds is
+        // where the next line is laid from.
+        if let (Some(course), Bike::Computer(c)) = (course, &self.bike) {
             let (at, look) = (self.bike.position(), self.bike.forward());
-            self.on_course = course.follow(at + look * 3.5, look, &mut self.place).is_some();
+            self.on_course = course.follow(at + c.rider.look * 3.5, look, &mut self.place).is_some();
             // Only the lap races' tracker counts the time off the course.
             self.off_course = if self.on_course || !gates.is_empty() { 0.0 } else { self.off_course + frame };
         }
@@ -2144,16 +2254,8 @@ impl Racer {
     fn track(&mut self, course: &Course, clock: f32, laps: u32, gates: bool) {
         let p = flat(self.bike.position());
         for _ in 0..course.points.len() {
-            let here = course.points[self.target];
-            let next = course.points[course.next[self.target]];
-            let along = flat(next - here);
-            // Past this point once ahead of it along the leg it starts.
-            if (p - flat(here)).dot(along) < 0.0
-                || (p - flat(next)).length() > along.length() + 40.0
-            {
-                break;
-            }
-            self.target = course.next[self.target];
+            let Some(next) = course.past(self.target, p) else { break };
+            self.target = next;
             self.passed += 1;
             self.lap_gap.mark(self.target, clock - self.lap_start);
         }
@@ -2183,8 +2285,36 @@ impl Racer {
     }
 }
 
+/// A rider's entry in a lap race's order (the game's race status node,
+/// 0x4e63e0): where it has got to round the lap, where the tracker
+/// found it this frame, and how far that is from the finish.
+#[derive(Debug, Clone, Default)]
+struct LapStatus {
+    /// How far round it has got (+0x44): moves on to where it is found
+    /// when that is under 100 ft on.
+    progress: Option<Place>,
+    /// Where it was found this frame (+0x50), or `progress` when it
+    /// wasn't.
+    placed: Option<Place>,
+    /// How far on it was found last (+0x60).
+    step: f32,
+    /// How far on round the lap the finish is (+0x68).
+    to_finish: f32,
+    /// One lap less while it stands just short of the finish with its
+    /// progress already over it (+0x6c).
+    lap_offset: i32,
+    /// Laps already moved on past the finish.
+    laps: u32,
+    on: bool,
+    off: f32,
+}
+
 pub struct Race {
     pub racers: Vec<Racer>,
+    /// The lap race's order (the game's race status list, 0x4e5f40): kept
+    /// from frame to frame, and only ever moved on by a rider getting
+    /// ahead of another.
+    lap_order: Vec<usize>,
     /// Which racer the player rides.
     pub player: usize,
     /// The computer rides for the player too.
@@ -2326,6 +2456,19 @@ impl Race {
             && !self.racers[self.player].bike.crashed()
     }
 
+    /// The player looks out of the real helmet cam (the enhanced
+    /// drawing's `helmet`): only the rider's gloves are
+    /// drawn, and the goggles frame the view.
+    pub fn real_helmet(&self) -> bool {
+        self.first_person() && self.chase.helmet && self.chase.real()
+    }
+
+    /// How far the real helmet cam's neck gives on a landing or a bump,
+    /// ft (below 0 down): its own arms bend with it.
+    pub fn helmet_sink(&self) -> f32 {
+        self.chase.sink()
+    }
+
     /// How far the view tilts about the way it looks, rad, as the
     /// drawing's camera takes it.
     pub fn camera_roll(&self) -> f32 {
@@ -2407,6 +2550,7 @@ impl Race {
             })
             .collect();
         let mut race = Race {
+            lap_order: Vec::new(),
             chase: Chase::new(Vec3::ZERO, Vec3::Z),
             racers,
             player,
@@ -2474,10 +2618,12 @@ impl Race {
             r.lap_gap = old.lap_gap.restarted();
             if let Some(c) = &self.course {
                 r.target = c.nearest(r.bike.position());
+                r.upright_target = None;
                 r.probe = Vec3::ZERO;
             }
         }
         self.spread_lanes();
+        self.lap_order.clear();
         self.time = 0.0;
         self.popup = None;
         let me = &self.racers[self.player].bike;
@@ -2563,9 +2709,16 @@ impl Race {
         r.probe = Vec3::ZERO;
         if let Some(c) = &self.course {
             r.target = c.nearest(at);
+            r.upright_target = None;
             r.place = c.facing(at + way * 3.5, way).or(r.place);
+            // The lap race's tracker picks up from here too.
+            if let Some(p) = r.place {
+                r.status.progress = Some(p);
+                r.status.placed = Some(p);
+            }
         }
         r.off_course = 0.0;
+        r.status.off = 0.0;
         self.jumped = true;
         self.chase = self.chase.restart(at, way);
         Some(format!("Marker {}", i + 1))
@@ -2604,10 +2757,22 @@ impl Race {
             self.time += step;
             let racing = self.gate_down();
             let clock = self.clock();
-            let places: Vec<Vec3> = (0..self.racers.len())
+            let mut places: Vec<Vec3> = (0..self.racers.len())
                 .map(|i| if self.away(i) { Vec3::splat(1.0e7) } else { self.racers[i].bike.position() })
                 .collect();
-            let going: Vec<Vec3> = self.racers.iter().map(|r| r.bike.velocity()).collect();
+            let mut going: Vec<Vec3> = self.racers.iter().map(|r| r.bike.velocity()).collect();
+            // Each bike's riding shell where it stands, for the computer
+            // riders' wheel probes: a bike already stepped this frame
+            // stands where it went (its collision object follows it at the
+            // end of its own step).
+            let hull = HULL.get().cloned();
+            let shell = |r: &Racer| -> Option<mm2_physics::collision::Solid> {
+                let body = hull.as_ref()?.riding_shell.as_ref()?;
+                let (at, axes) = r.bike.stance()?;
+                Some(mm2_physics::collision::Solid::new(body, axes, at))
+            };
+            let mut shells: Vec<Option<mm2_physics::collision::Solid>> =
+                (0..self.racers.len()).map(|i| if self.away(i) { None } else { shell(&self.racers[i]) }).collect();
             for (i, r) in self.racers.iter_mut().enumerate() {
                 let computer = i != self.player || self.autopilot;
                 let ai = matches!(r.bike, Bike::Computer(_));
@@ -2630,6 +2795,9 @@ impl Race {
                     None
                 };
                 if ai && first && racing && (ai_dt > 0.0 || wrecked) {
+                    if let Bike::Computer(c) = &mut r.bike {
+                        c.rider.others = (0..shells.len()).filter(|&j| j != i).filter_map(|j| shells[j].clone()).collect();
+                    }
                     // The other bikes, where they are and how fast they
                     // go, for the obstacle scan.
                     let movers: Vec<mm2_physics::ai::Mover> = (0..places.len())
@@ -2652,6 +2820,12 @@ impl Race {
                         if wrecked { dt } else { ai_dt },
                         self.time - self.lead,
                     );
+                    // The bikes after it see where it went this frame: the
+                    // game steps them one after another.
+                    if places[i].x < 1.0e6 {
+                        places[i] = r.bike.position();
+                        going[i] = r.bike.velocity();
+                    }
                 }
                 let mut c = match (&self.course, computer) {
                     _ if ai => match &r.bike {
@@ -2697,12 +2871,25 @@ impl Race {
                             // and the rider posed for it.
                             let feel = &mut self.feel;
                             let start = frame_start;
+                            // The crash restart place from the last upright
+                            // spot before each step, not once a frame, so a
+                            // crash late in a frame of several steps comes
+                            // back to the same place at any frame rate.
+                            let spot = self.course.as_ref().filter(|_| self.gates.is_empty() && self.wreck_reset);
+                            let (upright_target, target) = (&mut r.upright_target, r.target);
                             c = b.step_each(
                                 ground,
                                 dt,
                                 &mut |b, t, h| {
                                     if let Some(f) = feel.as_mut() {
                                         f.feel(b, trick, taunt, h, start + t);
+                                    }
+                                    if let Some(course) = spot {
+                                        let to = course.advance(upright_target.unwrap_or(target), b.upright_at);
+                                        *upright_target = Some(to);
+                                        if let Some(place) = course.place(b.upright_at, to) {
+                                            b.reset_to = Some(place);
+                                        }
                                     }
                                     input.at(t, h)
                                 },
@@ -2712,6 +2899,9 @@ impl Race {
                         }
                     }
                     _ => r.bike.step(ground, c, dt, first, self.fixed_step),
+                }
+                if first && shells[i].is_some() {
+                    shells[i] = shell(r);
                 }
                 let scored = if i == self.player {
                     if let Bike::Player(b) = &mut r.bike {
@@ -2767,6 +2957,8 @@ impl Race {
                     }
                     // The player's place on the course, as the computer
                     // riders' (0x4eb170), for the Visual Cues.
+                    // The lap race's tracker (0x4e63e0) says, as of the last
+                    // step.
                     if let Bike::Player(b) = &r.bike {
                         let look = b.forward();
                         let probe = r.bike.position() + look * 3.5;
@@ -2774,16 +2966,28 @@ impl Race {
                             // Put back after a crash, maybe well behind
                             // where the wreck slid to: the place starts
                             // afresh where the bike now stands.
-                            r.place = course.facing(probe, look).or(r.place);
+                            if let Some(p) = course.facing(probe, look) {
+                                r.status.progress = Some(p);
+                                r.status.placed = Some(p);
+                                r.status.on = true;
+                                r.status.off = 0.0;
+                            }
                         }
-                        r.on_course = course.follow(probe, look, &mut r.place).is_some();
-                        r.off_course = if r.on_course { 0.0 } else { r.off_course + step };
+                        r.place = r.status.progress.or(r.place);
+                        (r.on_course, r.off_course) = r.lap_on();
                         // Time down in a crash doesn't count against the
                         // lap: it only ever costs time. Riding off the
                         // course (a cut) still does.
                         if !r.on_course && !crashed {
                             r.lap_off_now += step;
                         }
+                    }
+                    // Off the course in a lap race, the drive is halved
+                    // from the next step (0x491c3c: the race mode set and
+                    // the tracker's +0x78c clear).
+                    let halves = !self.practice && !free && self.gates.is_empty();
+                    if let Bike::Player(b) = &mut r.bike {
+                        b.on_course = r.on_course || !halves;
                     }
                     // Over 6 s off the course in a lap race (not practice),
                     // the player too is put back where they left it,
@@ -2801,8 +3005,28 @@ impl Race {
                     // original, whose gate courses have no width, a crash
                     // gets the rider up where the wreck lies, not back on
                     // the free tracks' course line.
-                    if !crashed && self.gates.is_empty() && (self.wreck_reset || i != self.player) {
-                        if let Some(place) = course.place(r.bike.position(), r.target) {
+                    // From where the rider last was up after a whole step
+                    // (the player's bike notes it each step), so a crash
+                    // part way through a frame of several steps comes back
+                    // to the same place at any frame rate.
+                    let upright = match &r.bike {
+                        Bike::Player(b) => Some(b.upright_at),
+                        _ => (!crashed).then(|| r.bike.position()),
+                    };
+                    let upright = upright.filter(|_| self.gates.is_empty() && (self.wreck_reset || i != self.player));
+                    if let Some(at) = upright {
+                        // The player's target follows the upright spot, not
+                        // the sliding wreck sampled once per step, so the
+                        // restart place is the same at any frame rate.
+                        let to = match &r.bike {
+                            Bike::Player(_) => {
+                                let to = course.advance(r.upright_target.unwrap_or(r.target), at);
+                                r.upright_target = Some(to);
+                                to
+                            }
+                            _ => r.target,
+                        };
+                        if let Some(place) = course.place(at, to) {
                             if let Bike::Player(b) = &mut r.bike {
                                 b.reset_to = Some(place);
                             }
@@ -2818,6 +3042,9 @@ impl Race {
             }
             if racing {
                 self.contact();
+                if self.gates.is_empty() {
+                    self.lap_status(step);
+                }
                 self.tag_step(ground, step);
                 if self.stunt_event || self.tag.is_some() {
                     self.end_session();
@@ -3103,6 +3330,101 @@ impl Race {
         }
     }
 
+    /// The lap race's tracker for every rider, once a step after they
+    /// have all moved (0x4e63e0), and the order it keeps (0x4e5f40).
+    fn lap_status(&mut self, frame: f32) {
+        let Some(course) = &self.course else { return };
+        let (Some(start), Some(finish)) = (course.start.or(course.finish_place), course.finish_place) else {
+            return;
+        };
+        let riders: Vec<usize> =
+            (0..self.racers.len()).filter(|&i| Some(i) != self.ghost && !self.away(i)).collect();
+        if self.lap_order.len() != riders.len() || self.lap_order.iter().any(|i| !riders.contains(i)) {
+            self.lap_order = riders;
+        }
+        for &i in &self.lap_order {
+            let r = &mut self.racers[i];
+            if r.finished.is_some() {
+                continue;
+            }
+            let look = match &r.bike {
+                Bike::Player(b) => b.forward(),
+                Bike::Computer(c) => match &c.wreck {
+                    Some(w) => w.forward(),
+                    None => c.rider.look,
+                },
+                Bike::Taped(b) => b.forward(),
+            };
+            let probe = r.bike.position() + look * 3.5;
+            let st = &mut r.status;
+            // A rider starts from just past the start line.
+            let progress = match (st.placed, st.progress) {
+                (Some(_), Some(p)) => p,
+                _ => Place { leg: start.leg, t: start.t + 0.1 },
+            };
+            let mut progress = progress;
+            let (on, mut placed) = course.place_near(probe, progress);
+            st.on = on;
+            if on {
+                st.off = 0.0;
+                let goal = course.distance(progress, finish);
+                let gate = course.distance(placed, finish);
+                if goal < RACE_AHEAD && goal < gate {
+                    placed = progress;
+                }
+                // Over the finish for a lap: on from just past it.
+                if r.laps > st.laps {
+                    st.laps = r.laps;
+                    progress = Place { leg: finish.leg, t: finish.t + 1e-5 };
+                }
+                st.step = course.distance(progress, placed);
+                if st.step > 0.0 && st.step < RACE_AHEAD && st.step < goal {
+                    progress = placed;
+                }
+            } else {
+                st.off += frame;
+            }
+            st.progress = Some(progress);
+            st.placed = Some(placed);
+        }
+        // The order: by laps (one less just short of the line with the
+        // progress over it), then by how near the finish, each rider only
+        // ever moving up past those after it.
+        for &i in &self.lap_order {
+            let st = &mut self.racers[i].status;
+            let (Some(placed), Some(progress)) = (st.placed, st.progress) else { return };
+            st.to_finish = course.distance(placed, finish);
+            if st.to_finish < 0.0 {
+                return;
+            }
+            let d = course.distance(placed, progress);
+            st.lap_offset = if d > 0.0 && (d < st.step || st.step < 0.0) && d > st.to_finish { -1 } else { 0 };
+        }
+        let key = |r: &Racer| r.laps as i64 + r.status.lap_offset as i64;
+        let order = &mut self.lap_order;
+        let mut at = 0;
+        while at + 1 < order.len() {
+            if self.racers[order[at]].finished.is_none() {
+                let mut k = key(&self.racers[order[at]]);
+                let mut next = at + 1;
+                while next < order.len() {
+                    let (o, a) = (&self.racers[order[next]], &self.racers[order[at]]);
+                    let other = key(o);
+                    if other > k || (other == k && o.status.to_finish < a.status.to_finish) {
+                        // To the front, the one it passed just after it.
+                        let moved = order.remove(next);
+                        order.insert(at, moved);
+                        k = other;
+                        // The game's pointer then skips the next one.
+                        next += 1;
+                    }
+                    next += 1;
+                }
+            }
+            at += 1;
+        }
+    }
+
     /// The Stunt Quarry's clock (0x4eb060): a second before the session's
     /// minutes are up, every rider is finished.
     fn end_session(&mut self) {
@@ -3174,6 +3496,13 @@ impl Race {
                     .total_cmp(&a.progress(course, gates)),
             }
         });
+        // A lap race keeps the game's own order (0x4e5f40).
+        if gates.is_empty() && self.lap_order.len() == order.len() && self.lap_order.iter().all(|i| order.contains(i)) {
+            let done = order.iter().take_while(|&&i| self.racers[i].finished.is_some()).count();
+            let rest = self.lap_order.iter().copied().filter(|&i| self.racers[i].finished.is_none());
+            order.truncate(done);
+            order.extend(rest);
+        }
         order
     }
 

@@ -138,8 +138,13 @@ pub struct EnhGlobals {
     /// Its irradiance as harmonics (crate::ibl::bake).
     pub sh: [[f32; 4]; 9],
     /// x how dark the clouds' shadows over the land are (0 off), y their
-    /// drift (ft), zw unused.
+    /// drift (ft), z how much the riders' clothes flutter in the rush of
+    /// air (crate::flap, 0 off), w unused.
     pub modern: [f32; 4],
+    /// x the ground's hex tiling on (1), y how strongly the far hills
+    /// shade the land (0 off), z the relief steps up close on (1), w a
+    /// lightning flash's light, 0 to about 1.
+    pub extra: [f32; 4],
 }
 
 /// What the shared group is made of, kept to make it again.
@@ -427,13 +432,14 @@ impl Shared {
         });
         entries.push(wgpu::BindGroupLayoutEntry {
             binding: FLOOD_BINDING + 1,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            // The far hills' shadows are read where the dust is placed.
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: sampler(),
             count: None,
         });
         entries.push(wgpu::BindGroupLayoutEntry {
             binding: SKY_BINDING,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: texture(
                 wgpu::TextureViewDimension::D2,
                 wgpu::TextureSampleType::Float { filterable: true },
@@ -1034,3 +1040,38 @@ mod tests {
         assert!(!caster_in_cascade(20.0, 24.0, 8.0, 1.0, 140.0, 520.0));
     }
 }
+
+/// A rain race's lightning at `time` (s): 0 between strikes, up to about
+/// 1 at a flash. Every [`STORM_GAP`] seconds or so a strike comes, now
+/// and then not (a hash of which gap it is, so it needs no state and a
+/// replay flashes where the race did), as two or three quick flickers
+/// fading in a fraction of a second.
+pub fn lightning(time: f32) -> f32 {
+    let hash = |n: u32| {
+        let mut x = n.wrapping_mul(0x9e37_79b9) ^ 0x85eb_ca6b;
+        x ^= x >> 15;
+        x = x.wrapping_mul(0x2c1b_3c6d);
+        x ^= x >> 12;
+        (x & 0xffff) as f32 / 65535.0
+    };
+    if time < 0.0 {
+        return 0.0;
+    }
+    let gap = (time / STORM_GAP) as u32;
+    // About two gaps in three bring a strike.
+    if hash(gap * 3) > 0.65 {
+        return 0.0;
+    }
+    let at = gap as f32 * STORM_GAP + hash(gap * 3 + 1) * (STORM_GAP - 1.5);
+    let since = time - at;
+    if !(0.0..1.2).contains(&since) {
+        return 0.0;
+    }
+    let strength = 0.55 + 0.45 * hash(gap * 3 + 2);
+    // The flickers: a bright one, a dimmer one 0.12 s on, a last 0.3 s on.
+    let flicker = |t: f32, k: f32| if t < 0.0 { 0.0 } else { k * (-t * 14.0).exp() };
+    (flicker(since, 1.0) + flicker(since - 0.12, 0.6) + flicker(since - 0.3, 0.8)).min(1.0) * strength
+}
+
+/// The seconds between a rain race's chances of lightning.
+const STORM_GAP: f32 = 22.0;

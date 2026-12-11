@@ -235,14 +235,15 @@ impl Quality {
     /// as `--enhanced=quality=` sets it.
     pub fn has(self, name: &str) -> bool {
         let off: &[&str] = match self {
-            Quality::Low => &["ao", "shafts", "smooth", "cinematic", "grass", "gtao", "contact", "ssr", "bounce", "litair"],
-            Quality::Medium => &["shafts", "smooth", "ssr", "litair"],
+            Quality::Low => &["ao", "shafts", "smooth", "cinematic", "grass", "gtao", "contact", "ssr", "bounce", "litair", "relief"],
+            Quality::Medium => &["shafts", "smooth", "ssr", "litair", "relief"],
             _ => &[],
         };
         // On with this preset though off unless asked. The trackside
         // props and crowd and the colour grade are in none: a matter of
         // taste, left to the player.
         let on: &[&str] = match self {
+            Quality::Low => &["sgsr"],
             Quality::RayTraced => &["raytracing"],
             Quality::Max => &["supersample", "far"],
             // The shadow maps: ray tracing is too slow for it on most
@@ -315,7 +316,7 @@ pub fn parse_difficulty(text: &str) -> Option<[[u32; 3]; 4]> {
     (n.len() == 12 && n.iter().all(|v| (1..=MOST_STEP).contains(v))).then_some(t)
 }
 
-pub const UPGRADES: [(&str, &str, bool); 40] = [
+pub const UPGRADES: [(&str, &str, bool); 50] = [
     ("lighting", "Per-pixel lighting", true),
     ("shadows", "Sun shadows", true),
     ("distance", "Far draw distance and haze", true),
@@ -368,9 +369,21 @@ pub const UPGRADES: [(&str, &str, bool); 40] = [
     ("cloudshade", "Cloud shadows", true),
     ("reuse", "Smarter shading (reuses frames)", true),
     ("deband", "Smooth sky gradients", true),
+    // December's: cheap, so on, but for the relief steps (High up) and
+    // SGSR, the lighter upscaler, which Low (and the browser) use.
+    ("tiling", "No repeating ground", true),
+    ("hillshade", "Shadows from far hills", true),
+    ("sgsr", "Faster upscaling (SGSR)", false),
+    ("gouges", "Crash marks in the dirt", true),
+    ("relief", "Deeper dirt up close", true),
+    ("impostors", "Better far trees", true),
+    ("lightning", "Lightning in the rain", true),
+    ("heat", "Heat shimmer over exhausts", true),
     // The original's menu art scaled up with the xBR pixel-art filter as
     // it loads: cheap, so on with every preset.
     ("menus", "Sharper menu art", true),
+    ("flap", "Jerseys flap in the wind", true),
+    ("helmet", "Real helmet cam", true),
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -568,8 +581,9 @@ pub struct More {
     /// Big Head: every rider's head grown, an old-school cheat; only the
     /// look, so laps still go on the leaderboards (`--big-head`).
     pub big_head: bool,
-    /// The replay editor: in a replay, a free camera, slow motion, In and
-    /// Out marks, camera keys and clips saved as movies
+    /// The replay editor: in a replay, a free camera, film cameras and a
+    /// TV director, slow motion, In and Out marks, camera keys (with
+    /// their own speed, zoom and tilt) and clips saved as movies
     /// (`--replay-editor`).
     pub replay_editor: bool,
     /// Cut content: what the original's files hold but the game never

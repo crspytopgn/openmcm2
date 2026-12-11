@@ -7,12 +7,17 @@
 
 An open-source engine for Motocross Madness 2 (Rainbow Studios, 2000),
 written from scratch in Rust from a study of the original game. It runs
-natively on macOS (Metal), Windows (DX12/Vulkan) and Linux (Vulkan).
+natively on macOS (Metal), Windows (DX12/Vulkan) and Linux (Vulkan), and
+in your web browser.
 
 **This repository contains no game files.** Like OpenMW, the engine reads the
 tracks, models, textures, sounds and menus from a copy of the game that you
 own. Point it at the folder of your install (or the CD's `GAME` folder).
 **No copy? Play with the free graphics** (see below).
+
+[![OpenMCM2 trailer: a rider over a supercross triple in slow motion](assets/readme/trailer.gif)](https://youtu.be/tT9UaieuCbY)
+
+**[Watch the trailer](https://youtu.be/tT9UaieuCbY)** (1 min 17)
 
 Project page: https://crspytopgn.github.io/openmcm2/ · Play in your browser: https://crspytopgn.github.io/openmcm2/play/ · Tools: https://crspytopgn.github.io/openmcm2/tools/
 
@@ -119,9 +124,9 @@ For the demo's other tracks it keeps only the route and the scenery, so the
 **Rebuilt demo tracks** extra (off unless you turn it on) lays new ground
 under them: the original route and scenery, with hills and jumps of our own.
 
-[![OpenMCM2 showcase video](https://img.youtube.com/vi/rP0TEnWLzNo/maxresdefault.jpg)](https://youtu.be/rP0TEnWLzNo)
+[![OpenMCM2 trailer](https://img.youtube.com/vi/tT9UaieuCbY/maxresdefault.jpg)](https://youtu.be/tT9UaieuCbY)
 
-Watch the showcase video: https://youtu.be/rP0TEnWLzNo
+Watch the trailer: https://youtu.be/tT9UaieuCbY · the first showcase video: https://youtu.be/rP0TEnWLzNo
 
 ## How it's made
 
@@ -401,6 +406,9 @@ MM2_DATA="/path/to/Motocross Madness 2" cargo test
 * The logo, the launcher's titles and the site's headings use
   [Archivo](https://github.com/Omnibus-Type/Archivo) Expanded Black Italic,
   also under the SIL Open Font License 1.1.
+* The site's text uses [Inter](https://github.com/rsms/inter), served from the
+  site itself, under the SIL Open Font License 1.1
+  ([site/fonts/INTER-LICENSE.txt](site/fonts/INTER-LICENSE.txt)).
 
 ## Legal
 

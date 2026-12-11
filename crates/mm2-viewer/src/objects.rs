@@ -7,7 +7,7 @@ use crate::morph::Morphs;
 use crate::skin::Skin;
 use crate::renderer::from_game;
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use mm2_formats::anim::{Mcf, Motion};
 use mm2_formats::scn::{Animation, Lighting, Placement};
 use mm2_formats::trn::Texture;
@@ -63,7 +63,62 @@ pub struct Extra {
 const UNLIT: u32 = 1 << 31;
 /// A vertex of an eco-system plant: lit with the sun level (0x4577d0).
 const PLANT: u32 = 1 << 30;
-const NODE: u32 = PLANT - 1;
+/// A vertex of the Real helmet cam's own arms (ObjectMesh::own_arms),
+/// drawn only from its rider's eyes.
+const OWN: u32 = 1 << 28;
+const NODE: u32 = OWN - 1;
+/// The mark of a frame kept in the picture while the rest of its model
+/// is left out, or of a bike whose rider's own arms are drawn
+/// (objects.wgsl left_out).
+const KEPT_MARK: f32 = 0.5;
+/// The mark of a rider left out of the picture while its own arms are
+/// drawn.
+const OWN_REST_MARK: f32 = 2.5;
+/// The Real helmet cam's own arms: each glove a fist round its grip on
+/// the bike, the grip's end this far in and its length, ft; each arm an
+/// upper arm and forearm of the rider's lengths, ft, from its shoulder;
+/// and along each (0 one end, 1 the other) its rings' places and radii, ft.
+const OWN_GLOVE_IN: f32 = 0.03;
+const OWN_GLOVE_LONG: f32 = 0.4;
+const OWN_UPPER_ARM: f32 = 1.1;
+const OWN_FOREARM: f32 = 0.9;
+/// Each wrist from the middle of its fist, ft: behind the bar and a little
+/// above it, the knuckles over the top as a rider holds on.
+const OWN_WRIST: Vec3 = Vec3::new(0.0, 0.06, -0.14);
+/// The least a grip is from its shoulder, of a whole arm's length.
+const OWN_ARM_FOLDED: f32 = 0.8;
+/// Each shoulder moved out and back from the rider's, ft: seen from the
+/// eyes just above, the arms would point at them, end on.
+const OWN_SHOULDER_SHIFT: Vec2 = Vec2::new(0.35, 0.3);
+/// How much more than the neck the shoulders drop toward the bars on a
+/// landing or a bump.
+const OWN_SINK: f32 = 5.0;
+/// How near the eyes an elbow comes before it drops, ft.
+const OWN_ELBOW_CLEAR: f32 = 1.1;
+/// Which way the elbows point, out and up (a rider's elbows-up stance).
+const OWN_ELBOW_OUT: Vec2 = Vec2::new(1.0, 0.25);
+/// A ring along an arm: where (0 one joint, 1 the next), its radius, ft,
+/// and how oval (wider out toward the elbow's side, flatter across).
+type OwnRing = (f32, f32, f32);
+/// The upper arm: round at the shoulder, the biceps' swell, rounded off
+/// over the elbow.
+const OWN_UPPER_RINGS: [OwnRing; 8] = [(-0.1, 0.1, 0.0), (-0.04, 0.15, 0.0), (0.1, 0.165, 0.0), (0.45, 0.16, 0.06), (0.8, 0.135, 0.04), (0.98, 0.12, 0.0), (1.06, 0.1, 0.0), (1.11, 0.06, 0.0)];
+/// The forearm: a rounded elbow, the muscle's swell just below it, flat
+/// and narrowing to the wrist.
+const OWN_FORE_RINGS: [OwnRing; 8] = [(-0.11, 0.06, 0.0), (-0.07, 0.1, 0.0), (0.0, 0.12, 0.05), (0.2, 0.135, 0.12), (0.45, 0.12, 0.15), (0.75, 0.095, 0.18), (0.92, 0.08, 0.2), (1.0, 0.075, 0.2)];
+/// The glove's cuff, over the sleeve's end.
+const OWN_CUFF_RINGS: [OwnRing; 5] = [(0.8, 0.085, 0.15), (0.83, 0.1, 0.15), (0.9, 0.1, 0.15), (1.0, 0.095, 0.15), (1.06, 0.08, 0.1)];
+/// Along each glove (0 its inner end, 1 its outer): each ring's place and
+/// radius, ft, rounded at both ends.
+/// The fist along its grip (0 inner end, 1 outer): place, radius, ft, and
+/// how far it rises over the bar to the knuckles (of OWN_FIST_SHIFT).
+const OWN_GLOVE: [(f32, f32, f32); 8] = [(0.0, 0.05, 0.3), (0.06, 0.1, 0.6), (0.2, 0.12, 1.0), (0.4, 0.125, 1.0), (0.6, 0.125, 1.0), (0.8, 0.12, 0.9), (0.94, 0.1, 0.6), (1.0, 0.05, 0.3)];
+/// The fist's shape: higher than deep, its middle up and back over the
+/// bar (fingers round it, knuckles on top).
+const OWN_FIST: Vec2 = Vec2::new(1.12, 0.9);
+const OWN_FIST_SHIFT: Vec3 = Vec3::new(0.0, 0.025, -0.02);
+/// Corners round each of its rings.
+const OWN_SIDES: usize = 14;
 
 /// A block's bounds and indices.
 type Block = (Vec3, Vec3, std::ops::Range<u32>);
@@ -139,6 +194,10 @@ pub struct ObjectMesh {
     /// Each draw's kind for the trees' distance: 0 anything else, 1 the
     /// eco-system's full trees, 2 their billboards.
     lods: Vec<u8>,
+    /// Each kind of eco-system tree with a far billboard, by its model:
+    /// the first one placed, for the pictures of it from round about
+    /// (crate::impostor).
+    pub impostor_species: Vec<crate::impostor::Species>,
     /// While a tree is added, the tag its draws' names take.
     tag: Option<&'static str>,
     vertices: Vec<Vertex>,
@@ -166,6 +225,8 @@ pub struct ObjectMesh {
     /// from.
     pub sources: Vec<usize>,
     node_count: u32,
+    /// The last rider's own arms, for its AnimatedModel.
+    own_rig: Option<OwnRig>,
     /// The node the enhanced drawing's dressing hangs on, if any.
     extra_node: Option<u32>,
     pub placed: usize,
@@ -215,11 +276,28 @@ pub struct AnimatedModel {
     /// Left out of the camera's picture but still casting its shadow (the
     /// player's own rider, seen from the Helmet Cam).
     unseen: bool,
+    /// The frames still drawn while it is unseen: the rider's
+    /// gloves, seen on the bars from the rider's own eyes.
+    kept: Vec<usize>,
+    /// A bike, or the rider on it, whose rider's own arms (the Real helmet
+    /// cam's) are drawn.
+    own_arms: bool,
+    /// Where the camera's eyes are then, as drawn (renderer coordinates, the
+    /// Real helmet cam's, which may sit a little off the rider's head).
+    own_eye: Option<Vec3>,
+    /// How far the camera's neck has given then, ft (below 0 down): the
+    /// shoulders sink with it, more, and the elbows bend.
+    own_sink: f32,
+    /// A rider's own arms' bones, if it has them.
+    own_rig: Option<OwnRig>,
     /// How dirty it is, 0 to 1, for the enhanced drawing; or with the
     /// dirt that builds up (crate::grime), its coat packed in two numbers,
     /// the second negative (0 without).
     mud: f32,
     coat: f32,
+    /// The rush of air past it, packed (crate::flap::pack), for a rider's
+    /// clothes fluttering (the enhanced drawing's `flap`); 0 for still air.
+    air: f32,
     /// The rider's morphs, the first of its vertices in the mesh and those
     /// vertices at rest.
     morph: Option<(Arc<Morphs>, u32, Arc<Vec<Vertex>>, Arc<Vec<([u32; 3], [f32; 3])>>)>,
@@ -238,11 +316,40 @@ pub struct AnimatedModel {
     /// Frames grown or shrunk about their own origin, after the motion and
     /// any fade, with all that hangs on them (the Big Head extra's head).
     scales: Vec<(usize, f32)>,
+    /// How long its pose takes to settle into each new one, s (0 for at
+    /// once), and the pose as settled so far: the player's own rider seen
+    /// from the real helmet cam, whose motions change in steps that show
+    /// plainly from the eyes.
+    settle_time: f32,
+    settled: Settled,
     /// The model it draws (the `.slt` name).
     pub model: String,
     /// Its root frame held in this turn at the place, the motion moving
     /// only what hangs on it (a craft the player flies, crate::drive).
     pub pin: Option<Mat4>,
+}
+
+/// A pose settled so far and when (AnimatedModel::settle_time), kept
+/// behind a lock as the drawing poses through a shared model.
+/// A rider's own arms (ObjectMesh::own_arms): its bike's bars node, the
+/// wrists on its grips (left, right) at rest in the bike's frame, and the
+/// first of four nodes of its own, the upper arm and forearm each side.
+#[derive(Clone, Copy)]
+struct OwnRig {
+    bars: u32,
+    /// The rider's frames at its shoulders (left, right).
+    shoulders: [u32; 2],
+    wrists: [Vec3; 2],
+    nodes: u32,
+}
+
+#[derive(Default)]
+struct Settled(std::sync::Mutex<Option<(f32, Vec<Mat4>)>>);
+
+impl Clone for Settled {
+    fn clone(&self) -> Self {
+        Settled(std::sync::Mutex::new(self.0.lock().ok().and_then(|g| g.clone())))
+    }
 }
 
 impl AnimatedModel {
@@ -382,18 +489,103 @@ impl AnimatedModel {
             // The transforms are affine, so the shader takes the unused
             // corners as the see-through mark and how dirty it is.
             // 2 leaves it out of the camera's picture.
-            node.x_axis.w = if self.unseen {
-                2.0
+            // The rush of air rides along in the mark's fraction, under a
+            // quarter, so the shader's tests of the mark (> 0.5, > 1.5)
+            // read as before.
+            // 0.5: kept in the picture alone; on a bike, its rider's own
+            // arms (OWN) drawn.
+            node.x_axis.w = if self.unseen && !self.kept.contains(&i) {
+                if self.own_arms { OWN_REST_MARK } else { 2.0 }
+            } else if self.unseen || self.own_arms {
+                KEPT_MARK
             } else if self.ghost {
                 1.0
             } else {
                 0.0
-            };
+            // Not its own rider's clothes, seen from its eyes: inches from
+            // them, a sleeve's flutter would fill the picture.
+            } + if self.unseen { 0.0 } else { self.air.clamp(0.0, crate::flap::AIR_SHARE * 0.99999) };
             node.y_axis.w = self.mud;
             node.z_axis.w = self.coat;
             nodes[self.first_node as usize + i] = node;
         }
+        if let Some(rig) = &self.own_rig {
+            self.pose_own_arms(rig, &world, nodes);
+        }
         world
+    }
+
+    /// The Real helmet cam's own arms (ObjectMesh::own_arms): each from
+    /// the rider's shoulder, as its motions put it, to a wrist in the
+    /// glove on its grip, an upper arm and forearm of real lengths, bent
+    /// at the elbow (two-bone IK, the elbow out and down); never longer,
+    /// the shoulder coming forward instead when the grip is out of reach.
+    fn pose_own_arms(&self, rig: &OwnRig, world: &[Mat4], nodes: &mut [Mat4]) {
+        let on = self.own_arms && self.unseen;
+        let (Some(eye), Some(&bars)) = (self.own_eye.filter(|_| on), nodes.get(rig.bars as usize)) else {
+            for k in 0..4 {
+                if let Some(n) = nodes.get_mut((rig.nodes + k) as usize) {
+                    *n = Mat4::ZERO;
+                }
+            }
+            return;
+        };
+        let grips = rig.wrists.map(|w| bars.transform_point3(w));
+        let shoulders = rig.shoulders.map(|i| world.get(i as usize).map_or(Vec3::ZERO, |m| m.w_axis.truncate() * Vec3::new(1.0, 1.0, -1.0)));
+        let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
+        let ahead = flat((grips[0] + grips[1] - shoulders[0] - shoulders[1]) * 0.5).normalize_or(Vec3::NEG_Z);
+        let across = flat(grips[1] - grips[0]).normalize_or(Vec3::Y.cross(ahead));
+        let (upper, fore) = (OWN_UPPER_ARM, OWN_FOREARM);
+        for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+            let grip = grips[k];
+            let mut shoulder = shoulders[k] + across * side * OWN_SHOULDER_SHIFT.x - ahead * OWN_SHOULDER_SHIFT.y;
+            let reach = upper + fore - 0.01;
+            // Not stretched (the shoulder comes toward the grip), and not
+            // folded up before the eyes either (a crouch, or the bars at
+            // full lock bringing a grip back): the shoulder sits back, as
+            // a rider's body does.
+            let near = OWN_ARM_FOLDED * (upper + fore);
+            let v = shoulder - grip;
+            if v.length() > reach {
+                shoulder = grip + v.normalize_or(Vec3::Y) * reach;
+            } else if v.length() < near {
+                let along = v.dot(ahead);
+                shoulder -= ahead * (along + (along * along + near * near - v.length_squared()).max(0.0).sqrt());
+            }
+            // A landing or a bump: the body drops toward the bars and
+            // the elbows bend out, soaking it up.
+            let give = (-self.own_sink).max(0.0) * OWN_SINK;
+            shoulder += ((grip - shoulder).normalize_or(Vec3::ZERO) + Vec3::NEG_Y) * 0.5 * give;
+            let to = grip - shoulder;
+            let d = to.length().max((upper - fore).abs() + 0.01);
+            let along = to / to.length().max(1e-4);
+            let x = (upper * upper - fore * fore + d * d) / (2.0 * d);
+            let h = (upper * upper - x * x).max(0.0).sqrt();
+            let bend = |up: f32| {
+                let pole = across * side * OWN_ELBOW_OUT.x + Vec3::Y * up;
+                let out = (pole - along * pole.dot(along)).normalize_or(across * side);
+                (out, shoulder + along * x + out * h)
+            };
+            // Elbows up, unless that brings one before the eyes (a grip
+            // pulled back at full lock): then it drops.
+            let (_, high) = bend(OWN_ELBOW_OUT.y);
+            let drop = ((OWN_ELBOW_CLEAR - high.distance(eye)) / 0.4).clamp(0.0, 1.0);
+            let (out, elbow) = bend(OWN_ELBOW_OUT.y - drop * 1.2);
+            // A bone: its canonical +y from `from` to `to`, z toward the
+            // elbow's outside.
+            let bone = |from: Vec3, to: Vec3| {
+                let y = (to - from).normalize_or(Vec3::NEG_Y);
+                let z = (out - y * out.dot(y)).normalize_or(y.any_orthonormal_vector());
+                let mut m = Mat4::from_cols(y.cross(z).extend(0.0), y.extend(0.0), z.extend(0.0), from.extend(1.0));
+                m.x_axis.w = KEPT_MARK;
+                m
+            };
+            let base = (rig.nodes + 2 * k as u32) as usize;
+            if base + 1 < nodes.len() {
+                nodes[base] = bone(shoulder, elbow);
+                nodes[base + 1] = bone(elbow, grip);
+            }
+        }
     }
 
     /// Each frame's transform at `time` on the track, game coordinates,
@@ -447,6 +639,23 @@ impl AnimatedModel {
                 for (m, o) in local.iter_mut().zip(old) {
                     let mix = |a: Vec4, b: Vec4| b.lerp(a, t.max(0.0)).truncate().into();
                     *m = orientation(mix(m.z_axis, o.z_axis), mix(m.y_axis, o.y_axis), Vec3::ONE, mix(m.w_axis, o.w_axis));
+                }
+            }
+        }
+        // Settled toward the new pose (the real helmet cam's own rider).
+        if self.settle_time > 0.0 {
+            if let Ok(mut held) = self.settled.0.lock() {
+                match &mut *held {
+                    Some((at, was)) if was.len() == local.len() && time >= *at && time - *at < 0.5 => {
+                        let k = 1.0 - (-(time - *at) / self.settle_time).exp();
+                        for (w, m) in was.iter_mut().zip(local.iter_mut()) {
+                            let mix = |a: Vec4, b: Vec4| b.lerp(a, k).truncate().into();
+                            *w = orientation(mix(m.z_axis, w.z_axis), mix(m.y_axis, w.y_axis), Vec3::ONE, mix(m.w_axis, w.w_axis));
+                            *m = *w;
+                        }
+                        *at = time;
+                    }
+                    _ => *held = Some((time, local.clone())),
                 }
             }
         }
@@ -728,7 +937,29 @@ impl ObjectMesh {
             mesh.curve_level = 0;
             mesh.tag = None;
             if let Some(b) = billboard {
-                mesh.add_billboard(p, b, &mut batches);
+                // This tree's size as placed, and its kind's pictures.
+                let foot = from_game(Vec3::from(p.position));
+                let (mut radius, mut height) = (0.5f32, 1.0f32);
+                for v in &mesh.vertices[first..] {
+                    let d = Vec3::from(v.position) - foot;
+                    radius = radius.max(Vec2::new(d.x, d.z).length());
+                    height = height.max(d.y);
+                }
+                let key = bare(&p.model).to_ascii_lowercase();
+                let kind = match mesh.impostor_species.iter().position(|s| s.model == key) {
+                    Some(k) => k,
+                    None => {
+                        mesh.impostor_species.push(crate::impostor::Species {
+                            model: key,
+                            vertices: first as u32..mesh.vertices.len() as u32,
+                            foot,
+                            radius,
+                            height,
+                        });
+                        mesh.impostor_species.len() - 1
+                    }
+                };
+                mesh.add_billboard(p, b, &mut batches, (kind, radius, height));
             }
             mesh.placed += 1;
             // A light pole: its lamps are the bars at its top.
@@ -949,12 +1180,20 @@ impl ObjectMesh {
                 first_node,
                 ghost: false,
                 unseen: false,
+                kept: Vec::new(),
+                own_arms: false,
+                own_eye: None,
+                own_sink: 0.0,
+                own_rig: mesh.own_rig.take(),
                 mud: 0.0,
                 coat: 0.0,
+                air: 0.0,
                 morph,
                 skin,
                 spins: Vec::new(),
                 scales: Vec::new(),
+                settle_time: 0.0,
+                settled: Settled::default(),
                 turns: Vec::new(),
                 slides: Vec::new(),
                 model: mcf.model.clone(),
@@ -995,12 +1234,20 @@ impl ObjectMesh {
                 first_node,
                 ghost: false,
                 unseen: false,
+                kept: Vec::new(),
+                own_arms: false,
+                own_eye: None,
+                own_sink: 0.0,
+                own_rig: mesh.own_rig.take(),
                 mud: 0.0,
                 coat: 0.0,
+                air: 0.0,
                 morph: None,
                 skin: None,
                 spins: Vec::new(),
                 scales: Vec::new(),
+                settle_time: 0.0,
+                settled: Settled::default(),
                 turns: Vec::new(),
                 slides: Vec::new(),
                 model: p.model.clone(),
@@ -1192,7 +1439,10 @@ impl ObjectMesh {
     /// A tree's far billboard: a quad standing at its foot, its corners
     /// as if facing along z (the vertex shader turns it to the camera),
     /// each corner's offset from the foot in its normal.
-    fn add_billboard(&mut self, p: &Placement, b: &Billboard, batches: &mut HashMap<String, Vec<u32>>) {
+    /// Its kind's pictures from round about (crate::impostor) are told
+    /// apart by `kind`, sized by its `radius` and `height` (ft), in its
+    /// [`Extra`]: the sway's x as -(kind + 1), y the size packed.
+    fn add_billboard(&mut self, p: &Placement, b: &Billboard, batches: &mut HashMap<String, Vec<u32>>, (kind, radius, height): (usize, f32, f32)) {
         let foot = from_game(Vec3::from(p.position));
         let [u0, u1, v_base, v_top, trunk] = b.rect;
         let width = b.height * (u1 - u0) / (v_base - v_top) * b.shape;
@@ -1207,7 +1457,7 @@ impl ObjectMesh {
                 color: [255; 4],
                 node: PLANT,
             });
-            self.extras.push(Extra { smooth: [0.0; 3], sway: [0.0; 2] });
+            self.extras.push(Extra { smooth: [0.0; 3], sway: [-(kind as f32 + 1.0), crate::impostor::pack_size(radius, height)] });
         }
         batches.entry(format!("{}{FAR_TAG}", b.texture)).or_default().extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
     }
@@ -1281,6 +1531,8 @@ impl ObjectMesh {
             return;
         };
         self.derived.clear();
+        // A rider's joints, for which bits of its clothes flutter.
+        let cloth = if place.is_none() { crate::flap::Cloth::new(model) } else { crate::flap::Cloth::default() };
         let first = self.vertices.len();
         // With curves, each surface's draw and its faces (mesh indices),
         // split once all are in, so edges between surfaces match.
@@ -1366,6 +1618,8 @@ impl ObjectMesh {
                             let up = place.transform_point3(Vec3::from(*pos)).y - foot.y;
                             [up.max(0.0), (foot.x * 0.137 + foot.z * 0.071).rem_euclid(6.2832)]
                         }
+                        // A rider's clothes: how freely each bit flutters.
+                        None if !cloth.is_empty() => [0.0, crate::flap::weight(&cloth, frame, Vec3::from(*pos))],
                         _ => [0.0; 2],
                     },
                 });
@@ -1387,14 +1641,189 @@ impl ObjectMesh {
                 Some(tag) => format!("{texture}{tag}"),
                 None => texture,
             };
-            if self.curve_level >= 2 {
-                curved.push((key, s.faces.iter().map(|f| f.map(|i| base + i as u32)).collect()));
-            } else {
-                batches.entry(key).or_default().extend(s.faces.iter().flatten().map(|&i| base + i as u32));
+            curved.push((key, s.faces.iter().map(|f| f.map(|i| base + i as u32)).collect()));
+        }
+        if place.is_none() && crate::graphics::enhanced().is_some_and(|e| e.helmet) {
+            self.own_arms(model, first, first_node, &mut curved);
+        }
+        if self.curve_level >= 2 {
+            self.curve(first, &curved, batches);
+        } else {
+            for (key, faces) in curved {
+                batches.entry(key).or_default().extend(faces.iter().flatten());
             }
         }
-        if !curved.is_empty() {
-            self.curve(first, &curved, batches);
+    }
+
+    /// The Real helmet cam's own arms for a rider, held to its bike (the
+    /// model before it): a glove round each grip, turning with the bars,
+    /// and a smooth round sleeve from behind it back, out and down past
+    /// the picture's lower corner. The rider's own arms are made to be
+    /// seen from afar (boxy, with a big elbow pad) and its motions take
+    /// the hands off the bars at times; from the eyes the hands stay on
+    /// the grips. Drawn only when the bike says so (OWN, KEPT_MARK), in
+    /// the colours of the rider's gloves and sleeves.
+    fn own_arms(&mut self, model: &slb::Model, first: usize, first_node: u32, faces: &mut [(String, Vec<[u32; 3]>)]) {
+        let Some(bike) = self.animated.last() else {
+            return;
+        };
+        let Some(bars) = bike.frame_named("HandleBars") else {
+            return;
+        };
+        let bars = bike.first_node + bars as u32;
+        let joint = |name: &str| model.frames.iter().position(|f| f.name.eq_ignore_ascii_case(name));
+        if joint("Head").is_none() {
+            return;
+        }
+        let rig_nodes = self.node_count;
+        let mut wrists = [Vec3::ZERO; 2];
+        let mut shoulders = [u32::MAX; 2];
+        let world = model.world_matrices();
+        let at = |f: usize| Vec3::new(world[f][12], world[f][13], world[f][14]);
+        let on = |v: &Vertex, f: usize| (v.node & NODE) == first_node + f as u32 && v.node & OWN == 0;
+        let Some(list) = faces.iter().position(|(_, l)| !l.is_empty()) else {
+            return;
+        };
+        // A ring's corners: round its axis from the side nearest up, so
+        // rings on different parts line up instead of twisting.
+        let round = |axis: Vec3| {
+            let up = (Vec3::Y - axis * axis.y).normalize_or(axis.any_orthonormal_vector());
+            let other = axis.cross(up);
+            (0..OWN_SIDES).map(move |k| {
+                let a = k as f32 / OWN_SIDES as f32 * std::f32::consts::TAU;
+                up * a.cos() + other * a.sin()
+            })
+        };
+        for side in [-1.0f32, 1.0] {
+            let name = if side < 0.0 { "L" } else { "R" };
+            let (Some(elbow), Some(hand)) = (joint(&format!("LwrArm{name}")), joint(&format!("Hand{name}"))) else {
+                continue;
+            };
+            // The grip: the bars' far end on that side.
+            let grip: Vec<Vec3> = self.vertices[..first]
+                .iter()
+                .filter(|v| v.node & NODE == bars && v.position[0] * side > 1.0)
+                .map(|v| Vec3::from(v.position))
+                .collect();
+            if grip.is_empty() {
+                continue;
+            }
+            let end = grip.iter().map(|p| p.x * side).fold(0.0, f32::max);
+            let middle = grip.iter().sum::<Vec3>() / grip.len() as f32;
+            let outer = Vec3::new(side * (end - OWN_GLOVE_IN), middle.y + 0.02, middle.z);
+            let inner = outer - Vec3::X * side * OWN_GLOVE_LONG;
+            // The rider's colours, each side round: its glove's, and its
+            // sleeve's at the middle of the forearm.
+            let (e, w) = (at(elbow), at(hand));
+            let nearest = |frame: usize, near: Vec3, mesh: &ObjectMesh| -> Vertex {
+                (first..mesh.vertices.len())
+                    .filter(|&v| on(&mesh.vertices[v], frame))
+                    .min_by(|&x, &y| Vec3::from(mesh.vertices[x].position).distance_squared(near).total_cmp(&Vec3::from(mesh.vertices[y].position).distance_squared(near)))
+                    .map_or(mesh.vertices[first], |v| mesh.vertices[v])
+            };
+            let hand_middle = {
+                let points: Vec<Vec3> = (first..self.vertices.len()).filter(|&v| on(&self.vertices[v], hand)).map(|v| Vec3::from(self.vertices[v].position)).collect();
+                points.iter().sum::<Vec3>() / points.len().max(1) as f32
+            };
+            let forearm = (w - e).normalize_or(Vec3::NEG_Y);
+            let glove_looks: Vec<Vertex> = round(forearm).map(|out| nearest(hand, hand_middle + out * 0.12, self)).collect();
+            // The sleeves' looks ring by ring: the rider's own sleeve
+            // there, along its limb from joint to joint and round it the
+            // same way (first corner out from the body, as the elbow
+            // points), so its stripes and seams run along the arm.
+            let shoulder_at = joint(&format!("UprArm{name}")).map_or(e + Vec3::Y, at);
+            let limb_looks = |from: Vec3, to: Vec3, frame: usize, rings: &[OwnRing], mesh: &ObjectMesh| -> Vec<Vec<Vertex>> {
+                let along = (to - from).normalize_or(Vec3::NEG_Y);
+                let out = (Vec3::X * side - along * along.x * side).normalize_or(Vec3::Z);
+                let other = along.cross(out);
+                rings
+                    .iter()
+                    .map(|&(t, r, _)| {
+                        let centre = from.lerp(to, t.clamp(0.04, 0.96));
+                        (0..OWN_SIDES)
+                            .map(|k| {
+                                let a = k as f32 / OWN_SIDES as f32 * std::f32::consts::TAU;
+                                nearest(frame, centre + (out * a.cos() + other * a.sin()) * (r + 0.1), mesh)
+                            })
+                            .collect()
+                    })
+                    .collect()
+            };
+            let upper_arm = joint(&format!("UprArm{name}")).unwrap_or(elbow);
+            let upper_looks = limb_looks(shoulder_at, e, upper_arm, &OWN_UPPER_RINGS, self);
+            let fore_looks = limb_looks(e, w, elbow, &OWN_FORE_RINGS, self);
+            let cuff_looks = vec![glove_looks.clone()];
+            // A tube: rings (centre, axis, radius, node) joined, both
+            // ends shut.
+            let tube = |mesh: &mut ObjectMesh, faces: &mut [(String, Vec<[u32; 3]>)], rings: &[(Vec3, Vec3, f32, u32, Vec2)], looks: &[Vec<Vertex>]| {
+                let base = mesh.vertices.len() as u32;
+                let n = OWN_SIDES as u32;
+                for (r, &(centre, axis, radius, node, squash)) in rings.iter().enumerate() {
+                    let up = round(axis).next().unwrap_or(Vec3::Y);
+                    let other = axis.cross(up);
+                    for (out, like) in round(axis).zip(&looks[r.min(looks.len() - 1)]) {
+                        // Oval: `squash` along its first corner's way and
+                        // across, the normal kept square to the surface.
+                        let (c, s) = (out.dot(up), out.dot(other));
+                        let at = up * c * squash.x + other * s * squash.y;
+                        let normal = (up * c / squash.x + other * s / squash.y).normalize_or(out);
+                        let like = *like;
+                        mesh.vertices.push(Vertex {
+                            position: (centre + at * radius).into(),
+                            normal: pack_normal(normal.into()),
+                            uv: like.uv,
+                            color: like.color,
+                            node: node | (like.node & !(NODE | OWN)) | OWN,
+                        });
+                        mesh.extras.push(Extra { smooth: normal.into(), sway: [0.0; 2] });
+                        mesh.derived.push(([0; 3], [0.0; 3]));
+                    }
+                }
+                let count = rings.len() as u32;
+                for r in 0..count - 1 {
+                    for k in 0..n {
+                        let (a, b) = (base + r * n + k, base + r * n + (k + 1) % n);
+                        faces[list].1.push([a, b, b + n]);
+                        faces[list].1.push([a, b + n, a + n]);
+                    }
+                }
+                for (ring, ahead) in [(0, false), (count - 1, true)] {
+                    let from = (base + ring * n) as usize;
+                    let centre = (0..n as usize).map(|k| Vec3::from(mesh.vertices[from + k].position)).sum::<Vec3>() / n as f32;
+                    let mut tip = mesh.vertices[from];
+                    tip.position = centre.into();
+                    let c = mesh.vertices.len() as u32;
+                    mesh.vertices.push(tip);
+                    mesh.extras.push(Extra { smooth: [0.0; 3], sway: [0.0; 2] });
+                    mesh.derived.push(([0; 3], [0.0; 3]));
+                    for k in 0..n {
+                        let (a, b) = (base + ring * n + k, base + ring * n + (k + 1) % n);
+                        faces[list].1.push(if ahead { [a, b, c] } else { [b, a, c] });
+                    }
+                }
+            };
+            // The glove, along the grip, outward, on the bars.
+            let axis = Vec3::X * side;
+            let glove: Vec<_> = OWN_GLOVE.iter().map(|&(t, r, lift)| (inner.lerp(outer, t) + OWN_FIST_SHIFT * lift, axis, r, bars, OWN_FIST)).collect();
+            tube(self, faces, &glove, &[glove_looks.clone()]);
+            // The arm: an upper arm and a forearm, each along its own
+            // bone's +y (AnimatedModel::pose_own_arms puts them), from the
+            // wrist inside the glove.
+            wrists[(side > 0.0) as usize] = inner.lerp(outer, 0.3) + OWN_WRIST;
+            shoulders[(side > 0.0) as usize] = joint(&format!("UprArm{name}")).map_or(u32::MAX, |i| i as u32);
+            let k = (side > 0.0) as u32;
+            let ring = |&(t, r, flat): &OwnRing, long: f32, node: u32| (Vec3::Y * t * long, Vec3::Y, r, node, Vec2::new(1.0 + flat, 1.0 - flat));
+            let upper: Vec<_> = OWN_UPPER_RINGS.iter().map(|r| ring(r, OWN_UPPER_ARM, rig_nodes + 2 * k)).collect();
+            tube(self, faces, &upper, &upper_looks);
+            let sleeve: Vec<_> = OWN_FORE_RINGS.iter().map(|r| ring(r, OWN_FOREARM, rig_nodes + 2 * k + 1)).collect();
+            tube(self, faces, &sleeve, &fore_looks);
+            // The glove's cuff over the sleeve's end at the wrist.
+            let cuff: Vec<_> = OWN_CUFF_RINGS.iter().map(|r| ring(r, OWN_FOREARM, rig_nodes + 2 * k + 1)).collect();
+            tube(self, faces, &cuff, &cuff_looks);
+        }
+        if wrists[0] != Vec3::ZERO && wrists[1] != Vec3::ZERO && !shoulders.contains(&u32::MAX) {
+            self.node_count += 4;
+            self.own_rig = Some(OwnRig { bars, shoulders, wrists, nodes: rig_nodes });
         }
     }
 
@@ -1405,7 +1834,7 @@ impl ObjectMesh {
         let model = &self.vertices[first..];
         let positions: Vec<Vec3> = model.iter().map(|v| Vec3::from(v.position)).collect();
         let normals: Vec<Vec3> = model.iter().map(Vertex::normal).collect();
-        let parts: Vec<u32> = model.iter().map(|v| v.node).collect();
+        let parts: Vec<u32> = model.iter().map(|v| v.node & !OWN).collect();
         let local: Vec<[u32; 3]> = faces.iter().flat_map(|(_, f)| f.iter().map(|t| t.map(|i| i - first as u32))).collect();
         let refined = crate::curves::refine(&positions, &normals, &parts, &local, self.curve_level);
         for p in &refined.points {
@@ -1518,6 +1947,10 @@ pub struct ObjectRenderer {
     indices: wgpu::Buffer,
     globals: wgpu::BindGroup,
     draws: Vec<(std::ops::Range<u32>, wgpu::BindGroup)>,
+    /// The far trees' cards' groups reading their pictures from round
+    /// about (crate::impostor), by draw; none where a draw isn't one.
+    impostor_draws: Vec<Option<wgpu::BindGroup>>,
+    _impostors: Option<crate::impostor::Impostors>,
     /// Each draw's blocks (ObjectMesh::blocks).
     blocks: Vec<Vec<Block>>,
     /// What each view sees ([`ObjectRenderer::cull`]): runs of indices and
@@ -2197,7 +2630,61 @@ impl ObjectRenderer {
                 });
                 (range.clone(), group)
             })
-            .collect();
+            .collect::<Vec<_>>();
+        // The far trees' pictures from round about, and their cards'
+        // groups reading them in place of the game's flat pictures.
+        let impostors = (enhanced.is_some() && crate::impostor::wanted())
+            .then(|| {
+                let first = vertex_layout[0].as_ref()?;
+                crate::impostor::bake(device, queue, &mesh.impostor_species, &mesh.indices, &vertices, first, &draws, &layout)
+            })
+            .flatten();
+        let impostor_draws: Vec<Option<wgpu::BindGroup>> = match &impostors {
+            None => Vec::new(),
+            Some(imp) => {
+                let clamp = device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("impostor sampler"),
+                    mag_filter: wgpu::FilterMode::Linear,
+                    min_filter: wgpu::FilterMode::Linear,
+                    mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                    ..Default::default()
+                });
+                let look = held.borrow_mut().buffer(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("impostor look"),
+                    contents: bytemuck::cast_slice(&[[0.0f32; 4]; 3]),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                }));
+                mesh.lods
+                    .iter()
+                    .zip(&mesh.names)
+                    .map(|(&lod, name)| {
+                        (lod == 2).then(|| {
+                            // w: the pictures' rows, telling the shaders a card
+                            // shows them.
+                            let surface = held.borrow_mut().buffer(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some("impostor surface"),
+                                contents: bytemuck::cast_slice(&[-1.0, crate::materials::backlit(name) as u32 as f32, 2.0, imp.rows as f32]),
+                                usage: wgpu::BufferUsages::UNIFORM,
+                            }));
+                            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                                label: Some("impostor"),
+                                layout: &layout,
+                                entries: &[
+                                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&imp.colour) },
+                                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&clamp) },
+                                    wgpu::BindGroupEntry { binding: 2, resource: surface.as_entire_binding() },
+                                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&imp.normal) },
+                                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&plain) },
+                                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&plain) },
+                                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&plain) },
+                                    wgpu::BindGroupEntry { binding: 7, resource: look.as_entire_binding() },
+                                ],
+                            })
+                        })
+                    })
+                    .collect()
+            }
+        };
         let (cast_order, cast_blocks) = cast_cells(&mesh);
         Some(ObjectRenderer {
             pipeline,
@@ -2220,6 +2707,8 @@ impl ObjectRenderer {
             // Everything, till culled.
             seen: vec![mesh.draws.iter().enumerate().map(|(d, (r, _))| (r.clone(), d)).collect(); 1 + crate::enhance::CASCADES],
             draws,
+            impostor_draws,
+            _impostors: impostors,
             blocks: mesh.blocks.clone(),
             nodes,
             node_buffers,
@@ -2259,8 +2748,36 @@ impl ObjectRenderer {
     /// Leaves animated model `index` out of the camera's picture (its
     /// shadow stays), or draws it again.
     pub fn set_unseen(&mut self, index: usize, unseen: bool) {
+        self.set_unseen_but(index, unseen, &[]);
+    }
+
+    /// How long animated model `index`'s pose takes to settle into each
+    /// new one, s; 0 for at once.
+    pub fn set_settle(&mut self, index: usize, time: f32) {
+        if let Some(a) = self.animated.get_mut(index) {
+            if a.settle_time != time {
+                a.settle_time = time;
+                a.settled = Settled::default();
+            }
+        }
+    }
+
+    /// The same, though its frames called `kept` are still drawn.
+    /// Whether bike `index` draws its rider's own arms (the Real helmet
+    /// cam's: gloves on its grips, ObjectMesh::own_arms).
+    pub fn set_own_arms(&mut self, index: usize, on: bool, eye: Option<Vec3>, sink: f32) {
+        if let Some(a) = self.animated.get_mut(index) {
+            a.own_arms = on;
+            a.own_eye = eye;
+            a.own_sink = sink;
+        }
+    }
+
+    pub fn set_unseen_but(&mut self, index: usize, unseen: bool, kept: &[&str]) {
         if let Some(a) = self.animated.get_mut(index) {
             a.unseen = unseen;
+            let kept = if unseen { kept.iter().filter_map(|n| a.frame_named(n)).collect() } else { Vec::new() };
+            a.kept = kept;
         }
     }
 
@@ -2268,6 +2785,15 @@ impl ObjectRenderer {
     pub fn set_mud(&mut self, index: usize, mud: f32) {
         if let Some(a) = self.animated.get_mut(index) {
             a.mud = mud;
+        }
+    }
+
+    /// The rush of air past animated model `index`, packed
+    /// (crate::flap::pack): a rider's clothes flutter with it in the
+    /// enhanced drawing.
+    pub fn set_air(&mut self, index: usize, air: f32) {
+        if let Some(a) = self.animated.get_mut(index) {
+            a.air = air;
         }
     }
 
@@ -2722,12 +3248,14 @@ impl ObjectRenderer {
         }
     }
 
-    /// Draws what view `slot` sees, each run with its texture.
-    fn draw_seen(&self, pass: &mut wgpu::RenderPass<'_>, slot: usize) {
+    /// Draws what view `slot` sees, each run with its texture; the far
+    /// trees' cards with their pictures from round about, if `impostors`.
+    fn draw_seen(&self, pass: &mut wgpu::RenderPass<'_>, slot: usize, impostors: bool) {
         let mut bound = None;
         for (range, d) in &self.seen[slot] {
             if bound != Some(*d) {
-                pass.set_bind_group(1, &self.draws[*d].1, &[]);
+                let own = impostors.then(|| self.impostor_draws.get(*d)).flatten().and_then(Option::as_ref);
+                pass.set_bind_group(1, own.unwrap_or(&self.draws[*d].1), &[]);
                 bound = Some(*d);
             }
             pass.draw_indexed(range.clone(), 0, 0..1);
@@ -2745,19 +3273,19 @@ impl ObjectRenderer {
         if let Some(extras) = &self.extras {
             pass.set_vertex_buffer(1, extras.slice(..));
         }
-        self.draw_with(pass);
+        self.draw_with(pass, true);
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.pipeline);
-        self.draw_with(pass);
+        self.draw_with(pass, false);
     }
 
-    fn draw_with(&self, pass: &mut wgpu::RenderPass<'_>) {
+    fn draw_with(&self, pass: &mut wgpu::RenderPass<'_>, impostors: bool) {
         pass.set_bind_group(0, &self.globals, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        self.draw_seen(pass, 0);
+        self.draw_seen(pass, 0, impostors);
     }
 }
 

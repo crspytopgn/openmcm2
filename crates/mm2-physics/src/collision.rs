@@ -13,7 +13,7 @@ use mm2_formats::col::{self, Node};
 const BEHIND: f32 = 4.0;
 
 /// One `.col` body placed in the world.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Solid {
     /// World from the body's own space: rotation (columns) and position.
     pub rotation: Mat3,
@@ -579,7 +579,7 @@ impl World {
             }
         });
         for t in self.trunks.near(centre, reach) {
-            let tree = crate::sweep::TrunkTree::new(t.radius, t.height);
+            let tree = crate::sweep::TrunkTree::shared(t.radius, t.height);
             let place = (Mat3::IDENTITY, t.base);
             let at = (now.0, now.1 + shift);
             let f = crate::sweep::sweep(points, at, was, place, place, &|i| tree.node(i));

@@ -45,6 +45,16 @@ export const UPGRADES = [
   ["cloudshade", "Cloud shadows", true, "Soft, faint shadows of clouds drift slowly across the land on open-air tracks, as on a real summer day: the sun dims a little where one passes over, hills and riders alike. Fainter when it's overcast, none at night or indoors. Costs next to nothing."],
   ["reuse", "Smarter shading (reuses frames)", true, "Ambient occlusion and bounce light are worked out a part at a time, each frame finishing what the last one started, and blended over a few frames. Looks the same, costs a third as much, so laptops and the browser get the better ambient occlusion and bounce light too. Works with TAA (used in the browser and on Medium); without it the full shading is drawn. Costs nothing: it saves frame rate."],
   ["deband", "Smooth sky gradients", true, "Smooths out the faint stripes (banding) you can see in a clear sky, haze or dark shade, by adding noise far too fine to notice before the picture goes to the screen. Costs nothing."],
+  ["tiling", "No repeating ground", true, "Grass, dirt and rock no longer show the same pattern repeating across a field. The texture is laid in small patches, each turned and shifted its own way and blended at the edges. Costs next to nothing."],
+  ["hillshade", "Shadows from far hills", true, "Hills shade the land past where the normal shadows reach, so at sunrise and sunset whole valleys sit in the shade of the hills round them. Worked out once as the track loads (and again if the sun moves), so it costs next to nothing while you ride."],
+  ["sgsr", "Faster upscaling (SGSR)", false, "Qualcomm's Snapdragon Game Super Resolution: when the 3D scene is drawn smaller than the screen, it stretches it back up along its edges in one light pass, in place of FSR's two. A little less sharp than FSR, faster on laptops. On with Low and in the browser."],
+  ["gouges", "Crash marks in the dirt", true, "A rider and bike that go down leave a scuffed groove in the dirt where they slide, as tyres leave ruts. Needs Tyre marks and ruts. Costs next to nothing."],
+  ["relief", "Deeper dirt up close", true, "The dirt, stones and ruts near the bike get real depth: they hide behind each other as you look across them, instead of looking painted flat. Only close to the camera. Costs a little, so High and up. Not in a browser except with Enhanced+."],
+  ["impostors", "Better far trees", true, "Far-off trees are drawn from pictures of their own 3D model taken from many sides, so they still look round and solid from any angle instead of a flat card. Pictures taken once as the track loads. Can even save frame rate."],
+  ["heat", "Heat shimmer over exhausts", true, "Hot air from each bike's exhaust gently bends what is behind it, as on a warm day: rising over a bike standing still, streaming back behind a moving one. The bike itself stays sharp. Only near the camera, fainter in the rain. Costs next to nothing."],
+  ["flap", "Jerseys flap in the wind", true, "The rider's jersey and pants flap in the wind as you ride, more the faster you go: pressed flat on the side facing the wind, billowing at the back, under the arms and on the sleeves, the way the air really comes from (sliding, jumping, crashing). Still when stopped; helmet, gloves and boots stay put. Looks only, the riding is the same. Costs next to nothing."],
+  ["helmet", "Real helmet cam", true, "You see from your own eyes inside the helmet in the Helmet Cam (F1): your gloves on the bars, the head steady with the horizon nearly level, looking a little into the turns, a touch wider at speed, the goggles' edge faint round the view. Only the camera, the riding is the same. Costs nothing."],
+  ["lightning", "Lightning in the rain", true, "In a rain race, now and then a flash of lightning lights up the sky and the track for a moment. Only when it rains, on open-air tracks. Costs nothing."],
   ["menus", "Sharper menu art", true, "The original menus' pictures, icons and lettering (from your own MM2 files or the demo) scaled up as they load with an edge-aware pixel-art filter (xBR), so their stair-stepped edges come out smooth on a big screen instead of blocky. Nothing is redrawn or downloaded and the colours stay the same: only the edges are rounded off. Costs nothing while you play. The new look menus are already sharp and don't change."],
 ];
 
@@ -59,11 +69,11 @@ const QUALITIES = [["auto", "Auto (picks for your computer)"], ["low", "Low"], [
 // The effects under Advanced, in groups, by their names in UPGRADES (the
 // launcher's EFFECT_GROUPS). The colour grade is the colour look's.
 const GROUPS = [
-  ["Light and shadow", ["lighting", "shadows", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic"]],
-  ["Ground and grass", ["ground", "closeup", "smooth", "grass", "wind", "ruts", "distance"]],
-  ["Dirt and mud", ["dust", "roost", "mud"]],
-  ["Bikes and scenery", ["bikes", "curves", "scenery", "cinematic"]],
-  ["Speed and sharpness", ["fsr", "menus"]],
+  ["Light and shadow", ["lighting", "shadows", "hillshade", "contact", "ao", "skylight", "bounce", "pbr", "shafts", "litair", "air", "bloom", "ssr", "nightlights", "filmic", "lightning"]],
+  ["Ground and grass", ["ground", "closeup", "tiling", "smooth", "grass", "wind", "ruts", "gouges", "distance", "impostors"]],
+  ["Dirt and mud", ["dust", "roost", "mud", "heat"]],
+  ["Bikes and scenery", ["bikes", "curves", "flap", "helmet", "scenery", "cinematic"]],
+  ["Speed and sharpness", ["fsr", "sgsr", "menus"]],
 ];
 // Pairs that do one job, shown as one choice of three: off, the first
 // alone, or both (the launcher's PAIRS).
@@ -74,8 +84,10 @@ const PAIRS = {
 // Whether a quality preset keeps an upgrade on (Quality::has).
 function presetHas(quality, name) {
   if (quality === "auto") quality = "low"; // browsers seldom name the graphics card
-  const off = { low: ["ao", "shafts", "smooth", "cinematic", "grass", "gtao", "contact", "ssr", "bounce", "litair"], medium: ["shafts", "smooth", "ssr", "litair"] }[quality] || [];
+  const off = { low: ["ao", "shafts", "smooth", "cinematic", "grass", "gtao", "contact", "ssr", "bounce", "litair", "relief"], medium: ["shafts", "smooth", "ssr", "litair", "relief"] }[quality] || [];
   if (quality === "nextgen" && ["bounce", "bloom", "bikes"].includes(name)) return true;
+  // The lighter upscaler in a browser unless Enhanced+ (Enhanced::for_browser).
+  if (name === "sgsr") return quality !== "nextgen";
   return !off.includes(name) && UPGRADES.some(([n, , on]) => n === name && on);
 }
 
@@ -118,7 +130,7 @@ export const EXTRAS = [
     { key: "pad_curve", flag: "pad-curve", label: "Stick steering curve", about: "How gently a stick steers near the middle. 100% is the original game's: little steering for a small push and a lot near the edge. 0% steers in straight proportion.", range: [0, 100, 5, "%"], off: 100 },
     { key: "pad_smoothing", flag: "pad-smoothing", label: "Stick smoothing", about: "Evens out a twitchy stick's steering. 0% is the original game's.", range: [0, 90, 5, "%"], off: 0 },
     { key: "photo_mode", flag: "photo-mode", label: "Photo mode", about: "In a race, press F (or click both sticks on a pad) to freeze it and hide the race display. Fly the camera with WASD, Q/E for down and up and Shift for faster, look round with the arrow keys or by holding the right mouse button (on a pad, the left stick flies, the right stick looks, the triggers go down and up). Enter or the pad's A saves a picture as a PNG to your downloads. F again, Escape or the pad's B carries on the race. Not in network races, where the race can't wait." },
-    { key: "replay_editor", flag: "replay-editor", label: "Replay editor", about: "In a replay, extra keys on top of the original VCR player. Tab goes from the race camera to a free camera you fly (WASD, Q/E down and up, Shift faster, arrow keys or the right mouse button to look) and on to a camera path. Comma and full stop slow the replay down to 1/2, 1/4, 1/8 or 1/20 speed and back. I and O mark the start and end of a moment, and L loops it. K keeps the camera where it is as a camera key at that time; with two or more keys, the camera path glides between them as the replay plays. Backspace takes away the nearest key, T keeps the free camera aimed at the rider. R records a clip as a movie (30 frames a second, no sound) to your downloads (a WebM or MP4 file, depending on the browser): from In to Out if both are marked, otherwise until R again. H hides the player and the editor's line for a clean picture. On a pad: X changes the camera, Y adds a key, the D-pad's left and right change the speed, A pauses, Back records, and the sticks and triggers fly the free camera. Off, replays are exactly the original's." },
+    { key: "replay_editor", flag: "replay-editor", label: "Replay editor", about: "In a replay, extra keys on top of the original VCR player. Tab goes from the race camera to a free camera, film cameras, a TV director and a camera path. Free camera: WASD to fly, Q/E down and up, Shift faster, arrow keys or the right mouse button to look; it starts and stops smoothly. Z and X (or the mouse wheel) zoom, N and M tilt, B puts both back. Film cameras, like trailer mode's: C goes round chase, trackside, alongside, in front, round the rider, helicopter, by the wheel and the pack. TV director: cameras by the track and round the rider, cut by themselves, with a trackside camera set up for each big jump and crash. Comma and full stop slow the replay down to 1/2, 1/4, 1/8 or 1/20 speed and back, easing in and out. I and O mark the start and end of a moment, and L loops it. K keeps the camera as it is (zoom, tilt and speed too) as a camera key; with two or more keys the camera path glides between them, speeding up and slowing down between the keys' speeds. Backspace takes away the nearest key, T keeps the free camera aimed at the rider. R records a clip as a movie (30 frames a second, no sound) to your downloads (a WebM or MP4 file, depending on the browser): from In to Out if both are marked, otherwise until R again. H hides the player and the editor's line for a clean picture. On a pad: X changes the camera, Y adds a key, the D-pad's left and right change the speed, A pauses, Back records, and the sticks and triggers fly the free camera. Off, replays are exactly the original's." },
     { key: "fresh_sounds", flag: "fresh-sounds", label: "Freshened engine sounds", about: "Ticked, the bike engines from your own MM2 or demo files get a little more life as they load: a fuller tone, a touch more bite and loops with no clicks. Nothing is downloaded; the Free Pack keeps its own recordings. Unticked (the default), the engines sound exactly as in the original." },
     { key: "no_whistle", flag: "no-whistle", label: "No out-of-bounds whistle", keep: true, about: "The free tracks play a cartoon slide whistle as you ride off the edge of the world and get thrown back in, going up, then down as you fall, unless you tick this. Ticked, that throw is silent as in the original." },
     { key: "intro_video", flag: "intro-video", label: "Your own intro video", file: true, about: ABOUT_INTRO },
@@ -133,7 +145,7 @@ export const EXTRAS = [
     { key: "drive_vehicles", flag: "drive-vehicles", label: "Drive the scenery", about: "In Practice and free roam, press V (or the pad's D-pad down) next to one of a track's cars, trucks or trains to get in and drive it, or press V anywhere to jump into the nearest plane, helicopter or blimp in the sky and fly it. Each one has its own springs, weight, power and grip. Each one sounds like what it is, and your bike goes quiet meanwhile. V again puts you back on your bike beside it. The Enduro tracks (Airfield, Farm, Open Pit, Ski Lodge, Trailer) have the most, and the free tracks get a car park by the start and planes, a helicopter, a blimp and a UFO out on open ground." },
     { key: "free_tracks", flag: "free-tracks", label: "Our own free tracks", about: "The tracks we made for the Free Pack, in the single race and multiplayer track lists. Off, they only show for an event that has no other track, so add player-made tracks (the starter set under Your own tracks) to ride those instead. The Pro Circuit with the Free Pack and races hosted on one of them work either way." },
     { key: "demo_tracks", flag: "demo-tracks", label: "More demo tracks", about: "Only with the free MM2 demo. The demo has the full ground for just two tracks; for the others it keeps the route, the scenery and the menu pictures. This adds those 27 tracks to the event lists, rebuilt: the original's route and scenery on new ground with jumps of our own, so the hills and jumps are not the original's. Each one is built the first time you ride it, which takes a few seconds (longer in a browser). Their names end in (Rebuilt). The Stunt Quarry and Tag arenas have no route in the demo and aren't included." },
-    { key: "riders", flag: "gate-riders", label: "Riders on the gate", about: "Up to 30 riders in a single race. 0 is the original game's count.", range: [0, 30, 1, ""], off: 0 },
+    { key: "riders", flag: "gate-riders", label: "Riders on the gate", about: "Up to 30 riders in a single race. All the way left is the original game's count.", range: [0, 30, 1, ""], off: 0, zero: "Original" },
     { key: "no_leaderboards", flag: "no-leaderboards", label: "Keep my laps off the leaderboards", keep: true, about: "The lap leaderboards are on unless you tick this: after a race, your best laps go to the OpenMCM2 leaderboard under your rider name (High Scores, Online shows everyone's), each with its ghost (where the bike was, a few times a second) so the fastest lap on each track can be raced. The server checks the ghost fits the lap before the lap counts." },
     { key: "online_ghosts", flag: "online-ghosts", label: "Race the leaderboard ghosts", about: "Off unless you turn it on. The server keeps the ghost of the fastest leaderboard lap on each track and course. In the game, Replays, Saved Ghost Race Files lists the online ghosts for your tracks under your own: pick one and Start to race it as a ghost race." },
     { key: "no_builder_menu", flag: "no-builder-menu", label: "No Course Builder on the main menu", keep: true, about: "The main menu has a shovel link on its chain, above Help, that opens the Course Builder, unless you tick this. Ticked, the main menu is exactly the original's, and the builder is still under Options, Tweaks." },
@@ -155,7 +167,7 @@ export function setIntroStore(store) {
 
 /// Phones and tablets: `touch` shows the light mode's switch, and `phone`
 /// has it on unless turned off (the page sets these from web/touch.js).
-let device = { touch: false, phone: false };
+let device = { touch: false, phone: false, anyTouch: false };
 export function setDevice(d) {
   device = d;
 }
@@ -164,6 +176,14 @@ export function setDevice(d) {
 /// enhanced look under Auto, the Low effects.
 export const LIGHT_PIXELS = 1280 * 720;
 const ABOUT_LIGHT = "For phones and smaller tablets: the game draws its picture at about 720p and the screen stretches it, instead of the three million or more pixels of a phone's sharp screen, so it runs smoother, cooler and longer on a charge. In the enhanced look with Auto quality it also uses the Low effects. The riding is the same. On unless you untick it on a phone.";
+/// Touch steering: how far a thumb slides for full lock and how quickly
+/// the bars turn (web/touch.js). 100 is the stick as it first was.
+export const TOUCH_STEER_DEFAULT = 60;
+const ABOUT_TOUCH_STEER = "How sharp the on-screen stick steers. Lower: a longer slide for full lock, and the bars turn over a moment, so a small slip of the thumb is a small turn. Higher: a short slide steers hard, at once. 100% is the stick as it was before. 60% suits most tablets and phones. The riding itself is the same.";
+export function touchSteer(s) {
+  const n = Number(s.touch_steer);
+  return Number.isFinite(n) ? n : TOUCH_STEER_DEFAULT;
+}
 export function light(s) {
   return s.light ?? device.phone;
 }
@@ -442,11 +462,13 @@ function select(choices, value, change, about = "") {
   return s;
 }
 
-function slider(min, max, step, unit, value, change, about = "") {
-  const out = el("span", { className: "value", textContent: value + unit });
+function slider(min, max, step, unit, value, change, about = "", zero = "") {
+  // A value of 0 that means "as the original" (or "none") says so.
+  const shown = (v) => (zero && Number(v) === 0 ? zero : v + unit);
+  const out = el("span", { className: "value", textContent: shown(value) });
   const r = el("input", { type: "range", min, max, step, value, title: about });
   r.addEventListener("input", () => {
-    out.textContent = r.value + unit;
+    out.textContent = shown(r.value);
     change(Number(r.value));
   });
   return [r, out];
@@ -572,7 +594,7 @@ export function render(lookBox, box, s, changed) {
           save(s);
           changed(s);
           back.disabled = isOriginal(s);
-        }, e.about);
+        }, e.about, e.zero);
         extras.append(el("label", { className: "range", title: e.about }, e.label + " ", r, out));
       } else if (e.file) {
         extras.append(fileRow(e, s, set));
@@ -582,6 +604,11 @@ export function render(lookBox, box, s, changed) {
     }
   }
   extras.append(physicsBox(s, set, () => (back.disabled = isOriginal(s))));
+  if (device.touch || device.anyTouch) {
+    extras.append(el("h3", { textContent: "Touch" }));
+    const [r, out] = slider(25, 150, 5, "%", touchSteer(s), (v) => set("touch_steer", v), ABOUT_TOUCH_STEER);
+    extras.append(el("label", { className: "range", title: ABOUT_TOUCH_STEER }, "Touch steering ", r, out));
+  }
   extras.append(el("h3", { textContent: "Screen" }));
   extras.append(checkbox("Show frame rate", "The frames a second at the bottom left (F2 too).", s.show_fps, (on) => set("show_fps", on)));
   extras.append(el("p", { className: "hint", textContent: "Many of these thanks to Daniel (dwolp).", title: "Thanks to Daniel (github.com/dwolp) for many of these, and for the fixes that came with them." }));
@@ -617,7 +644,11 @@ function physicsBox(s, set, touched) {
   });
   const code = el("input", { type: "text", readOnly: true, value: physicsCode(s.physics), size: 30, title: "This setup's share code, to paste in a chat." });
   const copy = el("button", { className: "small", textContent: "Copy", title: "Copies this setup's code." });
-  copy.addEventListener("click", () => navigator.clipboard?.writeText(code.value).catch(() => {}));
+  copy.addEventListener("click", () =>
+    navigator.clipboard?.writeText(code.value).then(() => {
+      copy.textContent = "Copied";
+      setTimeout(() => (copy.textContent = "Copy"), 1500);
+    }).catch(() => {}));
   box.append(el("div", { className: "check" }, "Share code ", code, " ", copy));
   const paste = el("input", { type: "text", placeholder: "Paste a PHYS- code", size: 30 });
   const use = el("button", { className: "small", textContent: "Use", disabled: true, title: "Sets the knobs from a code someone shared." });

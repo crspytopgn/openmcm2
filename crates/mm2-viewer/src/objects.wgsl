@@ -146,8 +146,18 @@ fn vs_main(
     return game_vertex(position, normal, uv, color, node);
 }
 
+// A part's mark of 2 leaves it out of the camera's picture; 0.5 keeps it
+// alone in it, and draws a bike's rider's own arms (objects.rs OWN, the
+// Real helmet cam's), which show only then or on the rider then (2.5).
+fn left_out(node: u32, mark: f32) -> bool {
+    if ((node & 0x10000000u) != 0u) {
+        return abs(mark - 0.5) > 0.1 && abs(mark - 2.5) > 0.1;
+    }
+    return mark > 1.5;
+}
+
 fn game_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, color: vec4<f32>, node: u32) -> VertexOut {
-    let m = node_matrix(node & 0x3fffffffu);
+    let m = node_matrix(node & 0x0fffffffu);
     var world = (m * vec4<f32>(position, 1.0)).xyz;
     var n = (m * vec4<f32>(normal, 0.0)).xyz;
     if (surface.z > 1.5) {
@@ -163,15 +173,15 @@ fn game_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, color: vec
     out.uv = uv;
     out.color = color;
     out.world = world;
-    out.ghost = m[0][3];
+    out.ghost = select(m[0][3], 0.0, m[0][3] > 1.5);
     // 2: left out of the camera's picture (behind the near plane).
-    if (m[0][3] > 1.5) {
+    if (left_out(node, m[0][3])) {
         out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
     }
     out.light = vertex_light(node >> 30u, out.normal);
     out.mode = node >> 30u;
     // The enhanced drawing's dressing hangs on a node too, but is still.
-    out.moving = select(0.0, 1.0, (node & 0x3fffffffu) != 0u && m[2][3] < 0.5);
+    out.moving = select(0.0, 1.0, (node & 0x0fffffffu) != 0u && m[2][3] < 0.5);
     out.rest = position;
     out.rest_normal = normal;
     out.mud = m[1][3];
@@ -220,7 +230,7 @@ fn vs_caster(
     @location(3) color: vec4<f32>,
     @location(4) node: u32,
 ) -> CasterOut {
-    let m = node_matrix(node & 0x3fffffffu);
+    let m = node_matrix(node & 0x0fffffffu);
     var world = (m * vec4<f32>(position, 1.0)).xyz;
     if (surface.z > 1.5) {
         world = billboard(position, normal.xy);
@@ -281,13 +291,13 @@ fn vs_motion(
     @location(3) color: vec4<f32>,
     @location(4) node: u32,
 ) -> MotionOut {
-    let n = node & 0x3fffffffu;
+    let n = node & 0x0fffffffu;
     let world = (node_matrix(n) * vec4<f32>(position, 1.0)).xyz;
     let was = (nodes_before[n] * vec4<f32>(position, 1.0)).xyz;
     var out: MotionOut;
     // Drawn where the scene is (shifted as it is), measured unshifted.
     out.clip = globals.view_proj * vec4<f32>(world, 1.0);
-    if (node_matrix(n)[0][3] > 1.5) {
+    if (left_out(node, node_matrix(n)[0][3])) {
         out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
     }
     out.now = motion_views.now * vec4<f32>(world, 1.0);
@@ -362,6 +372,42 @@ fn gust(time: f32, xz: vec2<f32>) -> f32 {
 // The game's vertex shader, with the enhanced drawing's extras: plants
 // sway in the wind, a little more the taller they stand, their leaves
 // fluttering; moving models shade as round, from their smoothed normals.
+// A far tree's card showing its kind's pictures from round about
+// (impostor.rs): sized as the tree is, standing at its foot and turned to
+// the eye, the two pictures taken nearest the way the eye sees it from
+// in `uv` and `rest.xy`, how much of the second in `rest.z`.
+const IMPOSTOR_VIEWS: f32 = 8.0;
+const IMPOSTOR_CELL: vec2<f32> = vec2<f32>(128.0, 256.0);
+const IMPOSTOR_MARGIN: f32 = 8.0;
+
+fn impostor_card(out: ptr<function, VertexOut>, position: vec3<f32>, off: vec2<f32>, sway: vec2<f32>) {
+    let kind = -sway.x - 1.0;
+    let packed = sway.y;
+    let height = floor(packed / 4096.0) / 8.0;
+    let radius = (packed - floor(packed / 4096.0) * 4096.0) / 8.0;
+    let foot = position - vec3<f32>(off.x, off.y, 0.0);
+    let f = billboard_facing(foot);
+    let side = select(-1.0, 1.0, off.x > 0.0);
+    let top = select(0.0, 1.0, off.y > 0.01);
+    let world = foot + vec3<f32>(f.z, 0.0, -f.x) * side * radius + vec3<f32>(0.0, top * height, 0.0);
+    (*out).world = world;
+    (*out).clip = globals.view_proj * vec4<f32>(world, 1.0);
+    // The way round the tree the eye is: the pictures were taken from
+    // (sin a, 0, cos a) for a in eighths of a turn.
+    let a = atan2(f.x, f.z) / 6.2831853 * IMPOSTOR_VIEWS;
+    let k = floor(a);
+    let blend = a - k;
+    let k0 = (k % IMPOSTOR_VIEWS + IMPOSTOR_VIEWS) % IMPOSTOR_VIEWS;
+    let k1 = (k0 + 1.0) % IMPOSTOR_VIEWS;
+    let rows = surface.w;
+    let inner = (IMPOSTOR_CELL - 2.0 * IMPOSTOR_MARGIN) / IMPOSTOR_CELL;
+    let corner = vec2<f32>(side * 0.5 + 0.5, 1.0 - top);
+    let within = (vec2<f32>(IMPOSTOR_MARGIN) / IMPOSTOR_CELL + corner * inner) * vec2<f32>(1.0 / IMPOSTOR_VIEWS, 1.0 / rows);
+    (*out).uv = vec2<f32>(k0 / IMPOSTOR_VIEWS, kind / rows) + within;
+    (*out).rest = vec3<f32>(vec2<f32>(k1 / IMPOSTOR_VIEWS, kind / rows) + within, blend);
+    (*out).normal = vec3<f32>(f.x, 0.3, f.z);
+}
+
 @vertex
 fn vs_enhanced(
     @location(0) position: vec3<f32>,
@@ -373,6 +419,9 @@ fn vs_enhanced(
     @location(6) sway: vec2<f32>,
 ) -> VertexOut {
     var out = game_vertex(position, normal, uv, color, node);
+    if (surface.w > 0.5 && sway.x < 0.0) {
+        impostor_card(&out, position, normal.xy, sway);
+    }
     if (enh.surfaces.y > 0.5 && out.mode == PLANT && sway.x > 0.0) {
         let time = enh.world.x;
         let up = sway.x;
@@ -391,7 +440,7 @@ fn vs_enhanced(
     }
     // The dirt built up on it, unpacked (grime.rs, Coat::packed).
     if (enh.traced.y > 0.5 && out.moving > 0.5) {
-        let m = node_matrix(node & 0x3fffffffu);
+        let m = node_matrix(node & 0x0fffffffu);
         if (m[2][3] < -0.5) {
             let a = u32(m[1][3] + 0.5);
             let b = u32(-m[2][3] - 0.5);
@@ -402,11 +451,94 @@ fn vs_enhanced(
         }
     }
     if (enh.surfaces.z > 0.5 && dot(smooth_normal, smooth_normal) > 0.5) {
-        let m = node_matrix(node & 0x3fffffffu);
+        let m = node_matrix(node & 0x0fffffffu);
         out.normal = (m * vec4<f32>(smooth_normal, 0.0)).xyz;
         out.rest_normal = smooth_normal;
     }
+    // A rider's clothes, fluttering as it rides (flap.rs).
+    // (Not an arm kept alone in the picture: its mark isn't the air's.)
+    if (enh.modern.z > 0.0 && out.moving > 0.5 && sway.x == 0.0 && sway.y > 0.0 && fract(node_matrix(node & 0x0fffffffu)[0][3]) < AIR_SHARE) {
+        cloth_flutter(&out, position, node_matrix(node & 0x0fffffffu), sway.y);
+    }
+    // Left out of the camera's picture (the player's own rider from the
+    // Rider Cam or Helmet Cam) stays out, whatever moved it above: the
+    // flutter's new place would otherwise draw the jersey right at the eye.
+    if (left_out(node, node_matrix(node & 0x0fffffffu)[0][3])) {
+        out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
+    }
     return out;
+}
+
+// How far a rider's jersey and pants ripple out and in at most, how far
+// the loose cloth on the lee side billows out, how far the side facing
+// the wind is pressed in, and how far it is all pulled back by the air,
+// ft (an inch or so).
+const FLUTTER: f32 = 0.08;
+const BILLOW: f32 = 0.05;
+const PRESS: f32 = 0.025;
+const DRAG: f32 = 0.08;
+// The share of a node's see-through mark that carries the rush of air
+// (flap.rs AIR_SHARE).
+const AIR_SHARE: f32 = 0.24;
+
+// The rush of air packed in a node's see-through mark (flap.rs pack): how
+// hard, 0 to 1, and the way the rider is going (drawing coordinates).
+struct Air {
+    strength: f32,
+    way: vec3<f32>,
+};
+fn cloth_air(mark: f32) -> Air {
+    let q = u32(round(fract(mark) / AIR_SHARE * 65536.0));
+    let heading = f32((q >> 6u) & 63u) / 64.0 * 6.2831853;
+    let climb = (f32((q >> 12u) & 15u) / 15.0 - 0.5) * 3.1415927;
+    return Air(f32(q & 63u) / 63.0, vec3<f32>(cos(climb) * sin(heading), sin(climb), cos(climb) * cos(heading)));
+}
+
+// The flag-and-cape trick of games: no cloth is simulated. The vertex is
+// rippled along its normal by waves running back over the rider, faster
+// and further the harder the air rushes past (a flag flaps quicker in a
+// stronger wind), and pulled back the way the air goes. As on a real
+// rider, the side facing the way it goes is pressed flat and barely
+// moves, while the lee side (the back, under the arms, behind the
+// sleeves) billows out and flaps most; sliding sideways or flying through
+// the air, that is whichever side the air comes from. The normal is
+// tilted with the ripple, and with a finer one for the small folds the
+// model has no points for, so the light moves over the folds. `free` is
+// how freely this bit of the clothes moves (flap.rs weight).
+fn cloth_flutter(out: ptr<function, VertexOut>, position: vec3<f32>, m: mat4x4<f32>, free: f32) {
+    let air = cloth_air(m[0][3]);
+    let a = air.strength * free * enh.modern.z;
+    if (a <= 0.001) {
+        return;
+    }
+    let time = enh.world.x;
+    let n = normalize((*out).rest_normal + vec3<f32>(0.0, 1e-5, 0.0));
+    let nw = normalize((m * vec4<f32>(n, 0.0)).xyz);
+    // Into the wind (1) or out of it (lee, 1).
+    let facing = dot(nw, air.way);
+    let windward = smoothstep(0.15, 0.75, facing);
+    let lee = smoothstep(0.1, -0.6, facing);
+    let loose = mix(1.0, 0.12, windward) * (1.0 + 0.5 * lee);
+    // About 2 flaps a second at a jog to 7 flat out. The model faces +z,
+    // so waves with a rising phase along z run back towards -z.
+    let rate = 13.0 + 31.0 * air.strength;
+    let k1 = vec3<f32>(1.9, 2.6, 6.0);
+    let k2 = vec3<f32>(-3.1, 4.3, 8.5);
+    let k3 = vec3<f32>(7.3, -9.1, 17.0);
+    let p1 = rate * time + dot(position, k1);
+    let p2 = rate * 1.63 * time + dot(position, k2) + 1.3;
+    let p3 = rate * 2.4 * time + dot(position, k3) + 0.7;
+    let ripple = (sin(p1) * 0.65 + sin(p2) * 0.35) * loose;
+    let out_by = ripple * FLUTTER * a + (BILLOW * lee - PRESS * windward) * a;
+    let moved = nw * out_by - air.way * (DRAG * a * mix(1.0, 0.3, windward));
+    // The ripples' slope tilts the normal, along the surface only; the
+    // finest only shades.
+    let slope = ((k1 * cos(p1) * 0.65 + k2 * cos(p2) * 0.35) * FLUTTER + k3 * cos(p3) * 0.006) * (a * loose * 0.7);
+    let tilted = normalize(n - (slope - n * dot(slope, n)));
+    let world = (*out).world + moved;
+    (*out).world = world;
+    (*out).clip = globals.view_proj * vec4<f32>(world, 1.0);
+    (*out).normal = (m * vec4<f32>(tilted, 0.0)).xyz;
 }
 
 // How many ft each object material's texture spans: wood, metal,
@@ -477,7 +609,22 @@ const LAMP_HEAD: f32 = 7.0;
 
 @fragment
 fn fs_enhanced(in: VertexOut) -> @location(0) vec4<f32> {
-    let texel = textureSample(tex, tex_sampler, in.uv) * in.color;
+    var texel = textureSample(tex, tex_sampler, in.uv) * in.color;
+    // A far tree's card with its pictures from round about: the two
+    // nearest the eye's way blended, and the way its leaves face.
+    let card = surface.w > 0.5;
+    var card_n = vec3<f32>(0.0, 1.0, 0.0);
+    if (card) {
+        let second = textureSample(tex, tex_sampler, in.rest.xy) * in.color;
+        let na = textureSample(pbr_normal, tex_sampler, in.uv);
+        let nb = textureSample(pbr_normal, tex_sampler, in.rest.xy);
+        // Where only one picture has leaves, they show as they are.
+        let wa = texel.a * (1.0 - in.rest.z);
+        let wb = second.a * in.rest.z;
+        let rgb = (texel.rgb * wa + second.rgb * wb) / max(wa + wb, 1e-4);
+        texel = vec4<f32>(rgb, mix(texel.a, second.a, in.rest.z));
+        card_n = normalize((na.xyz * 2.0 - 1.0) * wa + (nb.xyz * 2.0 - 1.0) * wb + vec3<f32>(0.0, 1e-4, 0.0));
+    }
     // Alpha to coverage: a sharp edge, but smoothed over a pixel.
     // A far tree's picture is denser than the tree's own leaves seen as
     // far: its leaves a little thinner.
@@ -500,6 +647,9 @@ fn fs_enhanced(in: VertexOut) -> @location(0) vec4<f32> {
     var n = normalize(in.normal);
     if (dot(n, globals.camera.xyz - in.world) < 0.0) {
         n = -n;
+    }
+    if (card) {
+        n = card_n;
     }
     // (It looks at the pixels around: the cut-out ones still help.)
     // The bikes and riders, remastered, smooth: their textures' marks are
