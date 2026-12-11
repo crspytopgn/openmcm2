@@ -1014,9 +1014,9 @@ impl Ui {
 const SELECT_BOX: i32 = 16693626;
 
 /// How long the pointer rests on a control before its tip shows.
-const TIP_DELAY: f32 = 1.0;
+pub const TIP_DELAY: f32 = 1.0;
 /// The tip's em size, fitted to the widths of three captured tips.
-const TIP_EM: f32 = 9.5;
+pub const TIP_EM: f32 = 9.5;
 
 /// A control's tooltip. The page tabs, radio buttons along the top edge,
 /// never showed theirs in the original; other radio buttons do.

@@ -76,6 +76,13 @@ pub fn note(dir: &Path, race_over: bool) {
     if let Err(e) = crate::fs::write(&path, mm2_settings::playtime::add(&old, &more)) {
         eprintln!("playtime: {e}");
     }
+    crate::played::refresh();
+}
+
+/// Whole seconds the game has been open since the time was last written
+/// down (for the menu's playtime line).
+pub fn unsaved() -> u64 {
+    with(|c| c.mark.elapsed().as_secs())
 }
 
 /// The user folder the playtime is kept in, beside the saves.
