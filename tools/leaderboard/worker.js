@@ -179,7 +179,11 @@ function writeSafe(f) {
 
 // The site's lists, kept in KV now and then ("snap:" and a name), so the
 // site still has something to show while the objects can't answer.
-const KEEP_EVERY = 30 * 60 * 1000;
+// KV's free plan allows only 1,000 writes a day for the whole account,
+// and the boards need those, so a copy is written at most every few
+// hours: each copy of the worker (Cloudflare runs many) first reads when
+// the last one was kept, from the copy's metadata, as reads are cheap.
+const KEEP_EVERY = 3 * 3600 * 1000;
 const keptAt = new Map();
 async function kept(env, name, make) {
   try {
@@ -188,7 +192,10 @@ async function kept(env, name, make) {
     if (now - (keptAt.get(name) ?? 0) > KEEP_EVERY) {
       keptAt.set(name, now);
       try {
-        await env.LAPS.put(`snap:${name}`, body);
+        const { metadata } = await env.LAPS.getWithMetadata(`snap:${name}`);
+        if (!(now - (metadata?.at ?? 0) < KEEP_EVERY)) {
+          await env.LAPS.put(`snap:${name}`, body, { metadata: { at: now } });
+        } else keptAt.set(name, metadata.at);
       } catch {}
     }
     return body;
@@ -1184,7 +1191,10 @@ async function shared(request, url, env) {
       return rows.map((r) => `${[r.id, mask(r.name), mask(r.author), r.mode, r.base, r.downloads, r.stars, r.votes, r.created, r.bytes, r.updated].join("\t")}\n`).join("");
     };
     // Only the first page of each list is kept for bad times (the site's).
-    return text(q || page ? await make() : await kept(env, `shared:${mode}:${sort}`, make));
+    // (Only for the lists the game and site ask for: any other words in the
+    // address would each have made a key of their own, and a write.)
+    const usual = (mode === "" || MODES.includes(mode)) && ["new", "top", "most"].includes(sort);
+    return text(q || page || !usual ? await make() : await kept(env, `shared:${mode}:${sort}`, make));
   }
   if (request.method === "GET" && p === "/shared/track") {
     const id = url.searchParams.get("id") ?? "";
