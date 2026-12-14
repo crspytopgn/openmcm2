@@ -15,3 +15,10 @@ license = "MIT OR Apache-2.0"
 strip = true
 lto = "fat"
 codegen-units = 1
+
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/punitr2007/wgpu.git", branch = "dlssg-sl-upgrade" }
+wgpu-types = { git = "https://github.com/punitr2007/wgpu.git", branch = "dlssg-sl-upgrade" }
+naga = { git = "https://github.com/punitr2007/wgpu.git", branch = "dlssg-sl-upgrade" }
+naga-types = { git = "https://github.com/punitr2007/wgpu.git", branch = "dlssg-sl-upgrade" }
+wgpu-naga-bridge = { git = "https://github.com/punitr2007/wgpu.git", branch = "dlssg-sl-upgrade" }
