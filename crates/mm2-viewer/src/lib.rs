@@ -175,6 +175,8 @@ mod traffic;
 mod ui;
 mod update_note;
 #[cfg(windows)]
+mod streamline;
+#[cfg(windows)]
 mod winwatch;
 
 use camera::Camera;
@@ -5624,6 +5626,8 @@ struct App {
     quit: bool,
     /// Trailer mode (`--trailer`): the game plays its shot list by itself.
     trailer: Option<trailer::Trailer>,
+    #[cfg(windows)]
+    streamline: Option<streamline::Streamline>,
 }
 
 /// The menu button the D-pad jumps to from `at`, in direction `dir`:
@@ -5770,6 +5774,8 @@ struct State {
     bike_res: Option<Vec<u8>>,
     /// The graphics card's name, for the developer overlay.
     gpu: String,
+    #[cfg(windows)]
+    dlssg_hudless: Option<wgpu::Texture>,
 }
 
 impl State {
@@ -5895,19 +5901,45 @@ impl App {
             builder_waiting: None,
             quit: false,
             trailer: None,
+            #[cfg(windows)]
+            streamline: None,
         }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<State, BoxError> {
-        let (window, instance, surface) = Self::open_window(event_loop)?;
+        #[cfg(windows)]
+        let mut sl = streamline::Streamline::init();
+        let (window, instance, surface) = Self::open_window(
+            event_loop,
+            #[cfg(windows)]
+            sl.as_ref(),
+        )?;
         let gpu = pollster::block_on(gpu_from(&instance, Some(&surface)))?;
-        self.make_state(Box::new(host::WinitHost(window)), surface, gpu)
+        #[cfg(windows)]
+        if let Some(sl) = &mut sl {
+            sl.attach_device(&gpu.1);
+        }
+        #[cfg(windows)]
+        let dlssg = sl.is_some();
+        #[cfg(not(windows))]
+        let dlssg = false;
+        let state = self.make_state(Box::new(host::WinitHost(window)), surface, gpu, dlssg)?;
+        #[cfg(windows)]
+        if let Some(sl) = &sl {
+            sl.on_surface_configured(&state.surface);
+        }
+        #[cfg(windows)]
+        {
+            self.streamline = sl;
+        }
+        Ok(state)
     }
 
     /// The window, and the GPU's way to draw in it.
     fn open_window(
         event_loop: &ActiveEventLoop,
+        #[cfg(windows)] sl: Option<&streamline::Streamline>,
     ) -> Result<(Arc<Window>, wgpu::Instance, wgpu::Surface<'static>), BoxError> {
         let attrs = Window::default_attributes()
             .with_title("Motocross Madness 2")
@@ -5952,6 +5984,10 @@ impl App {
         let instance = wgpu::Instance::new(
             wgpu::InstanceDescriptor::new_with_display_handle_from_env(display),
         );
+        #[cfg(windows)]
+        if let Some(sl) = sl {
+            sl.upgrade_factory(&instance);
+        }
         let surface = instance.create_surface(window.clone())?;
         Ok((window, instance, surface))
     }
@@ -5961,6 +5997,7 @@ impl App {
         host: Box<dyn host::Host>,
         surface: wgpu::Surface<'static>,
         (adapter, device, queue): (wgpu::Adapter, wgpu::Device, wgpu::Queue),
+        dlssg: bool,
     ) -> Result<State, BoxError> {
         let (w, h) = host.size();
         let (w, h) = drawn_size(w, h);
@@ -6004,9 +6041,11 @@ impl App {
             preview: None,
             bike_res: None,
             gpu: adapter.get_info().name,
+            #[cfg(windows)]
+            dlssg_hudless: None,
         };
         if let Some(track) = &self.track {
-            Self::show_track(&mut state, track, self.visibility(), self.ecosystem());
+            Self::show_track(&mut state, track, self.visibility(), self.ecosystem(), dlssg);
         }
         Ok(state)
     }
@@ -6031,7 +6070,7 @@ impl App {
         })
     }
 
-    fn show_track(state: &mut State, track: &Track, quality: u32, ecosystem: u32) {
+    fn show_track(state: &mut State, track: &Track, quality: u32, ecosystem: u32, dlssg: bool) {
         load_log("sending the track to the graphics card");
         let mut renderer = TerrainRenderer::new(
             &state.device,
@@ -6052,7 +6091,7 @@ impl App {
         }
         renderer.set_lights(track.lights);
         renderer.set_desert(track.desert);
-    renderer.set_stadium(track.supercross);
+        renderer.set_stadium(track.supercross);
         renderer.set_night(track.night_lights.clone(), track.floor());
         renderer.set_crowd(&state.device, &track.spectators);
         renderer.set_water(&state.device, &track.water);
@@ -6072,6 +6111,7 @@ impl App {
         if let Some(sheet) = &track.particle_sheet {
             renderer.set_dirt(&state.device, &state.queue, &sheet, state.config.format.add_srgb_suffix());
         }
+        renderer.dlssg_wanted = dlssg;
         state.renderer = Some(renderer);
         state.camera = renderer::start_camera(&track.terrain);
         load_log("on the graphics card");
@@ -6364,8 +6404,12 @@ impl App {
                 });
                 self.follow = self.race.is_some();
                 let (quality, ecosystem) = (self.visibility(), self.ecosystem());
+                #[cfg(windows)]
+                let dlssg = self.streamline.is_some();
+                #[cfg(not(windows))]
+                let dlssg = false;
                 if let Some(state) = &mut self.state {
-                    Self::show_track(state, &track, quality, ecosystem);
+                    Self::show_track(state, &track, quality, ecosystem, dlssg);
                 }
                 self.hud = track.hud();
                 if let (Some((_, hud)), Some(f)) = (&mut self.hud, &self.front) {
@@ -8294,6 +8338,10 @@ impl App {
             }
             (s.config.width, s.config.height) = drawn;
             s.surface.configure(&s.device, &s.config);
+            #[cfg(windows)]
+            if let Some(sl) = &self.streamline {
+                sl.on_surface_configured(&s.surface);
+            }
         }
         // A suboptimal frame (the Steam Deck's full screen gives them) is
         // still drawn and shown, and the surface made anew after: wgpu
@@ -8305,6 +8353,10 @@ impl App {
             wgpu::CurrentSurfaceTexture::Outdated => {
                 skipped("the window's surface is out of date");
                 s.fit_surface();
+                #[cfg(windows)]
+                if let Some(sl) = &self.streamline {
+                    sl.on_surface_configured(&s.surface);
+                }
                 return;
             }
             other => {
@@ -8378,6 +8430,29 @@ impl App {
                 }
                 _ => view,
             };
+            #[cfg(windows)]
+            if self.streamline.is_some() && between_bars.is_none() {
+                let sz = frame.texture.size();
+                let fmt = frame.texture.format();
+                let recreate = s.dlssg_hudless.as_ref().is_none_or(|t| t.size() != sz || t.format() != fmt);
+                if recreate {
+                    s.dlssg_hudless = Some(s.device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("dlssg hudless"),
+                        size: sz,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: fmt,
+                        usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    }));
+                }
+                if let Some(hudless) = &s.dlssg_hudless {
+                    let mut encoder = s.device.create_command_encoder(&Default::default());
+                    encoder.copy_texture_to_texture(frame.texture.as_image_copy(), hudless.as_image_copy(), sz);
+                    commands.push(encoder.finish());
+                }
+            }
             if let (Some((ui, hud)), Some(race)) = (&mut self.hud, &self.race) {
                 let mut gfx = ui::Gfx {
                     sprites: &mut s.sprites,
@@ -8512,6 +8587,42 @@ impl App {
             }
         }
         frame_log("sending the drawing to the graphics card");
+        #[cfg(windows)]
+        if let Some(sl) = &mut self.streamline {
+            if let (true, true, Some(renderer), Some(hudless)) =
+                (racing, between_bars.is_none(), &s.renderer, &s.dlssg_hudless)
+            {
+                if let Some((df, depth, mvec)) = renderer.dlssg_data() {
+                    sl.prepare_present(Some(streamline::FrameInputs {
+                        color_width: s.config.width,
+                        color_height: s.config.height,
+                        mvec_width: df.scene_size.0,
+                        mvec_height: df.scene_size.1,
+                        depth,
+                        depth_state: streamline::D3D12_RESOURCE_STATE_SHADER_RESOURCE,
+                        mvec,
+                        mvec_state: streamline::D3D12_RESOURCE_STATE_RENDER_TARGET,
+                        hudless,
+                        hudless_state: streamline::D3D12_RESOURCE_STATE_COPY_DEST,
+                        proj: df.proj,
+                        prev_view_proj: df.prev_view_proj,
+                        view: df.view,
+                        camera_pos: df.camera_pos,
+                        camera_near: df.near,
+                        camera_far: df.far,
+                        camera_fov: df.fov,
+                        camera_aspect: df.aspect,
+                        jitter: df.jitter,
+                        reset: df.reset,
+                        racing: true,
+                    }));
+                } else {
+                    sl.prepare_present(None);
+                }
+            } else {
+                sl.prepare_present(None);
+            }
+        }
         s.queue.submit(commands);
         frame_log("sent");
         // The replay editor's clip takes the picture just drawn.
@@ -8555,7 +8666,15 @@ impl App {
             }
         }
         s.host.pre_present();
+        #[cfg(windows)]
+        if let Some(sl) = &self.streamline {
+            sl.end_submit_begin_present();
+        }
         s.queue.present(frame);
+        #[cfg(windows)]
+        if let Some(sl) = &mut self.streamline {
+            sl.end_present();
+        }
         frame_log("presented");
         #[cfg(target_arch = "wasm32")]
         if web_photo {
@@ -8568,6 +8687,10 @@ impl App {
         }
         if suboptimal {
             s.fit_surface();
+            #[cfg(windows)]
+            if let Some(sl) = &self.streamline {
+                sl.on_surface_configured(&s.surface);
+            }
         }
         if clip_over || self.clip_ended() {
             self.stop_clip();
@@ -8601,7 +8724,11 @@ impl ApplicationHandler for App {
             if web::ASKED.with(|a| a.get()) {
                 return;
             }
-            match Self::open_window(event_loop) {
+            match Self::open_window(
+                event_loop,
+                #[cfg(windows)]
+                None,
+            ) {
                 Ok((window, instance, surface)) => web::ask_gpu(window, instance, surface),
                 Err(e) => web::fail(&e.to_string()),
             }
@@ -8643,7 +8770,7 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         if self.state.is_none() {
             match web::take_gpu() {
-                Some((window, surface, Ok(gpu))) => match self.make_state(Box::new(host::WinitHost(window)), surface, gpu) {
+                Some((window, surface, Ok(gpu))) => match self.make_state(Box::new(host::WinitHost(window)), surface, gpu, false) {
                     Ok(state) => {
                         state.host.request_redraw();
                         self.state = Some(state);
@@ -9092,6 +9219,10 @@ impl App {
     /// the time since the last, drawn and shown. Sets `quit` to end the
     /// game.
     fn frame(&mut self) {
+        #[cfg(windows)]
+        if let Some(sl) = &mut self.streamline {
+            sl.begin_frame();
+        }
         if let Some(n) = self.front.as_mut().and_then(|f| f.take_next()) {
             self.next(n);
         }
@@ -9155,6 +9286,10 @@ impl App {
             return;
         }
         self.feel_pad();
+        #[cfg(windows)]
+        if let Some(sl) = &self.streamline {
+            sl.end_simulation_begin_render();
+        }
         frame_log("drawing");
         let drawn = Instant::now();
         self.redraw();
@@ -9238,6 +9373,10 @@ impl App {
         if let Some(s) = &mut self.state {
             (s.config.width, s.config.height) = drawn_size(width, height);
             s.surface.configure(&s.device, &s.config);
+            #[cfg(windows)]
+            if let Some(sl) = &self.streamline {
+                sl.on_surface_configured(&s.surface);
+            }
         }
     }
 }

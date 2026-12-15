@@ -1334,3 +1334,26 @@ fn taa_fsr2(position: vec2<f32>) -> vec4<f32> {
     let blended = mix(hist, up, up_weight / total);
     return vec4<f32>(max(untame(from_ycocg(blended)), vec3<f32>(0.0)), 1.0);
 }
+
+// Combined camera + moving-object motion vectors in UV space (previous UV minus current UV)
+// for NVIDIA Streamline DLSS-G.
+@fragment
+fn fs_dlssg_motion(in: Out) -> @location(0) vec4<f32> {
+    let size = vec2<i32>(post.size.xy);
+    let p = clamp(vec2<i32>(in.position.xy), vec2<i32>(0), size - vec2<i32>(1));
+    let uv = (vec2<f32>(p) + 0.5) * post.size.zw;
+    let d = textureLoad(depth_tex, p, 0);
+    let h = post.taa_inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
+    let world = h.xyz / h.w;
+    let dist = length(world - post.taa_camera.xyz);
+    let m = textureLoad(motion_tex, p, 0);
+    if (m.w > 0.5 && abs(m.z - dist) < 0.03 * dist + 0.5) {
+        return vec4<f32>(m.xy * post.size.zw, 0.0, 1.0);
+    }
+    let c = post.taa_before * vec4<f32>(world, 1.0);
+    if (c.w <= 0.001) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let was = vec2<f32>(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+    return vec4<f32>(was - uv, 0.0, 1.0);
+}
