@@ -47,9 +47,25 @@
   </div>
 </section>
 <section>
+<div class="ccbar" id="ccbar" role="group" aria-label="Engine size" title="Show laps on one engine size only. Each engine size has its own boards in the game.">
+  <span class="cc-label">Engine</span>
+  <button type="button" class="on" data-cc="" title="Laps on every engine size">All</button>
+</div>
+  <h3 class="small" title="Every checked lap on one track, fastest first">Lap times</h3>
+  <div class="boardpick">
+    <select id="b-event" aria-label="Event" title="Pick the event"><option value="3">Supercross</option><option value="2" selected>Nationals</option><option value="1">Baja</option><option value="5">Enduro</option></select>
+    <select id="b-track" aria-label="Track" title="Pick the track (riders in brackets)"><option>Loading…</option></select>
+  </div>
+  <table class="laptable" id="b-table">
+    <thead><tr><th title="Place on this board">#</th><th>Rider</th><th title="The bike's engine size">Engine</th><th class="r">Time</th><th class="r" title="Behind the fastest lap shown">Gap</th></tr></thead>
+    <tbody id="b-rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+  </table>
+  <button type="button" class="btn" id="b-more" hidden>Show all</button>
+</section>
+<section>
   <div class="cols3">
     <div><h3 class="small">Latest best laps</h3><ul class="list" id="recent"><li class="empty">Loading…</li></ul></div>
-    <div><h3 class="small" title="Who holds 1st place on the most boards">Most records</h3><ul class="list" id="kings"><li class="empty">Loading…</li></ul></div>
+    <div><h3 class="small" title="Who holds 1st place on the most boards">Most records <small id="kings-all" class="note" title="This list can't be split by engine size yet" hidden>all engines</small></h3><ul class="list" id="kings"><li class="empty">Loading…</li></ul></div>
     <div><h3 class="small" title="Course Builder tracks players shared, by stars">Top player tracks</h3><ul class="list" id="shared"><li class="empty">Loading…</li></ul></div>
   </div>
 </section>
@@ -95,6 +111,8 @@ fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
   // Live numbers, from the same server as the Live page.
   var SERVER = 'https://openmcm2-laps.openmcm2-laps.workers.dev';
   var EVENTS = { 1: 'Baja', 2: 'Nationals', 3: 'Supercross', 5: 'Enduro' };
+  var SIZES = [125, 250, 400, 500, 600];
+  var SHOWN = 25;
   function el(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function time(ms) { var s = ms / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0'); }
@@ -110,29 +128,143 @@ fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
   function board(b) { return esc(b.title) + '<small>' + (EVENTS[b.event] || 'Event ' + b.event) + ' · ' + b.cls + 'cc</small>'; }
   function fill(id, rows, row, none) { el(id).innerHTML = rows.length ? rows.map(row).join('') : '<li class="empty">' + none + '</li>'; }
   function num(n) { return Number(n).toLocaleString('en'); }
+
+  // The engine size picked (?cc=250 in the address, kept for next time).
+  var q = new URLSearchParams(location.search);
+  var saved = null;
+  try { saved = localStorage.getItem('live-cc'); } catch (e) {}
+  var cc = Number(q.get('cc') || saved || 0) || 0;
+  var community = null, laps = [], all = false;
+  function remember() {
+    var u = new URL(location.href);
+    if (cc) u.searchParams.set('cc', cc); else u.searchParams.delete('cc');
+    u.searchParams.set('event', el('b-event').value);
+    if (el('b-track').value) u.searchParams.set('track', el('b-track').value); else u.searchParams.delete('track');
+    history.replaceState(null, '', u);
+    try { if (cc) localStorage.setItem('live-cc', cc); else localStorage.removeItem('live-cc'); } catch (e) {}
+  }
+  function sizeButtons(seen) {
+    var sizes = SIZES.concat(seen.filter(function (s) { return s && SIZES.indexOf(s) < 0; })).sort(function (a, b) { return a - b; });
+    if (cc && sizes.indexOf(cc) < 0) sizes.push(cc);
+    var bar = el('ccbar');
+    bar.querySelectorAll('button[data-cc]:not([data-cc=""])').forEach(function (b) { b.remove(); });
+    sizes.forEach(function (s) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.dataset.cc = s; b.textContent = s + 'cc'; b.title = 'Only laps on ' + s + 'cc bikes';
+      bar.appendChild(b);
+    });
+    bar.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', Number(b.dataset.cc || 0) === cc); b.setAttribute('aria-pressed', Number(b.dataset.cc || 0) === cc); });
+  }
+  el('ccbar').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    cc = Number(b.dataset.cc || 0);
+    sizeButtons(seenSizes());
+    remember();
+    showCommunity();
+    loadBoard();
+  });
+  function seenSizes() {
+    var s = {};
+    if (community) {
+      (community.recent || []).concat(community.closest || [], community.busiest || []).forEach(function (b) { s[b.cls] = 1; });
+      Object.keys(community.byCc || {}).forEach(function (k) { s[k] = 1; });
+    }
+    laps.forEach(function (l) { s[l.cls] = 1; });
+    return Object.keys(s).map(Number);
+  }
+
+  // The week's lists. A newer server sends them for each engine size
+  // (byCc); an older one only for all, so those are picked from here.
+  function showCommunity() {
+    var c = community;
+    if (!c) return;
+    var one = cc && c.byCc ? (c.byCc[cc] || { recent: [], kings: [], closest: [], busiest: [], laps: 0 }) : null;
+    function mine(list) { return cc ? list.filter(function (b) { return b.cls === cc; }) : list; }
+    var recent = one ? one.recent : mine(c.recent);
+    var kings = one ? one.kings : c.kings;
+    var closest = one ? one.closest : mine(c.closest);
+    var busiest = one ? one.busiest : mine(c.busiest);
+    el('kings-all').hidden = !(cc && !one);
+    var size = cc ? ' on ' + cc + 'cc' : '';
+    fill('recent', recent.slice(0, 8), function (n) {
+      return '<li><span class="what">' + esc(n.rider) + (n.place === 1 ? '<span class="badge">RECORD</span>' : '') + '<small>' + esc(n.title) + ' · ' + (EVENTS[n.event] || '') + ' · ' + n.cls + 'cc</small></span>' +
+        '<span class="num">' + time(n.ms) + '<small>' + (n.place > 1 ? '#' + n.place + ' · ' : '') + ago(n.at) + '</small></span></li>';
+    }, 'No best laps' + size + ' this week yet. Be the first!');
+    fill('kings', kings.slice(0, 8), function (k) {
+      return '<li><span class="what">' + esc(k.rider) + '</span><span class="num">' + k.n + (k.n === 1 ? ' record' : ' records') + '</span></li>';
+    }, 'No records' + size + ' yet.');
+    fill('closest', closest.slice(0, 6), function (b) {
+      return '<li><span class="what">' + board(b) + '</span><span class="num">+' + (b.gap / 1000).toFixed(3) + ' s<small>' + esc(b.first) + ' over ' + esc(b.second) + '</small></span></li>';
+    }, 'No boards' + size + ' with two riders yet.');
+    fill('busiest', busiest.slice(0, 6), function (b) {
+      return '<li><span class="what">' + board(b) + '</span><span class="num">' + b.riders + (b.riders === 1 ? ' rider' : ' riders') + '<small>' + esc(b.first) + ' ' + time(b.ms) + '</small></span></li>';
+    }, 'No boards' + size + ' yet.');
+  }
   fetch(SERVER + '/community').then(function (r) { return r.json(); }).then(function (c) {
+    community = c;
     var riding = c.riding.rooms + c.riding.racers;
     ['riding', 'players', 'hours'].forEach(function (k) {
       var v = num(k === 'riding' ? riding : c[k]);
       el('t-' + k).textContent = v;
     });
     el('t-laps').textContent = num(c.week.laps);
-    fill('recent', c.recent.slice(0, 8), function (n) {
-      return '<li><span class="what">' + esc(n.rider) + (n.place === 1 ? '<span class="badge">RECORD</span>' : '') + '<small>' + esc(n.title) + ' · ' + (EVENTS[n.event] || '') + ' · ' + n.cls + 'cc</small></span>' +
-        '<span class="num">' + time(n.ms) + '<small>' + (n.place > 1 ? '#' + n.place + ' · ' : '') + ago(n.at) + '</small></span></li>';
-    }, 'No best laps this week yet. Be the first!');
-    fill('kings', c.kings.slice(0, 8), function (k) {
-      return '<li><span class="what">' + esc(k.rider) + '</span><span class="num">' + k.n + (k.n === 1 ? ' record' : ' records') + '</span></li>';
-    }, 'No records yet.');
-    fill('closest', c.closest.slice(0, 6), function (b) {
-      return '<li><span class="what">' + board(b) + '</span><span class="num">+' + (b.gap / 1000).toFixed(3) + ' s<small>' + esc(b.first) + ' over ' + esc(b.second) + '</small></span></li>';
-    }, 'No boards with two riders yet.');
-    fill('busiest', c.busiest.slice(0, 6), function (b) {
-      return '<li><span class="what">' + board(b) + '</span><span class="num">' + b.riders + (b.riders === 1 ? ' rider' : ' riders') + '<small>' + esc(b.first) + ' ' + time(b.ms) + '</small></span></li>';
-    }, 'No boards yet.');
+    sizeButtons(seenSizes());
+    showCommunity();
   }).catch(function () {
     ['recent', 'kings', 'closest', 'busiest'].forEach(function (id) { el(id).innerHTML = '<li class="empty">The leaderboard server can\'t be reached just now.</li>'; });
   });
+
+  // One track's board: every engine size (the server's top 100), or
+  // just the picked engine size's own board.
+  function showLaps() {
+    var rows = cc ? laps.filter(function (l) { return l.cls === cc; }) : laps;
+    var tb = el('b-rows');
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="5" class="empty">' + (cc ? 'No ' + cc + 'cc laps on this track yet.' : 'No laps on this track yet.') + '</td></tr>';
+      el('b-more').hidden = true;
+      return;
+    }
+    var best = rows[0].ms;
+    tb.innerHTML = rows.slice(0, all ? rows.length : SHOWN).map(function (l, i) {
+      return '<tr' + (i === 0 ? ' class="first"' : '') + '><td>' + (i + 1) + '</td><td>' + esc(l.rider) + '</td><td>' + l.cls + 'cc</td><td class="r">' + time(l.ms) + '</td><td class="r">' + (i ? '+' + ((l.ms - best) / 1000).toFixed(3) : '') + '</td></tr>';
+    }).join('');
+    el('b-more').hidden = all || rows.length <= SHOWN;
+  }
+  var asked = 0;
+  function loadBoard() {
+    var v = el('b-track').value, me = ++asked;
+    laps = []; all = false;
+    if (!v) { showLaps(); return; }
+    var p = v.split('|');
+    el('b-rows').innerHTML = '<tr><td colspan="5" class="empty">Loading…</td></tr>';
+    fetch(SERVER + '/board?track=' + encodeURIComponent(p[0]) + '&event=' + el('b-event').value + '&course=' + p[1] + (cc ? '&class=' + cc : '')).then(function (r) { return r.text(); }).then(function (t) {
+      if (me !== asked) return;
+      laps = t.split('\n').filter(Boolean).map(function (l) { var f = l.split('\t'); return { rider: f[0], ms: Number(f[1]), cls: Number(f[2] || cc) }; });
+      sizeButtons(seenSizes());
+      showLaps();
+    }).catch(function () { el('b-rows').innerHTML = '<tr><td colspan="5" class="empty">The leaderboard server can\'t be reached just now.</td></tr>'; });
+  }
+  function loadTracks(want) {
+    var sel = el('b-track');
+    sel.innerHTML = '<option value="">Loading…</option>';
+    fetch(SERVER + '/boards?event=' + el('b-event').value).then(function (r) { return r.text(); }).then(function (t) {
+      var rows = t.split('\n').filter(Boolean).map(function (l) { return l.split('\t'); });
+      sel.innerHTML = rows.length ? rows.map(function (f) {
+        return '<option value="' + esc(f[0] + '|' + f[1]) + '">' + esc(f[3] || f[0]) + ' (' + f[2] + ')</option>';
+      }).join('') : '<option value="">No tracks yet</option>';
+      if (want && rows.some(function (f) { return f[0] + '|' + f[1] === want; })) sel.value = want;
+      remember();
+      loadBoard();
+    }).catch(function () { sel.innerHTML = '<option value="">Can\'t load</option>'; loadBoard(); });
+  }
+  if (EVENTS[q.get('event')]) el('b-event').value = q.get('event');
+  el('b-event').addEventListener('change', function () { loadTracks(); });
+  el('b-track').addEventListener('change', function () { remember(); loadBoard(); });
+  el('b-more').addEventListener('click', function () { all = true; showLaps(); });
+  sizeButtons([]);
+  loadTracks(q.get('track'));
+
   // Races started. (The community numbers' "races" is seconds spent
   // racing, not a count.)
   fetch(SERVER + '/playtime').then(function (r) { return r.text(); }).then(function (t) {

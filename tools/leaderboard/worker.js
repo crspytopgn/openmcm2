@@ -30,7 +30,8 @@
 //   GET  /ghost?track=&event=&course=   that ghost's tape, in base64
 //   GET  /community   the site's community page, as JSON: new best laps
 //                this week, the latest ones, the most records, the closest
-//                boards, players and who is riding now
+//                boards, players and who is riding now; byCc has the lap
+//                lists again for each engine size
 //   GET  /refused   the last laps whose tapes didn't fit, and why
 //   POST /shared?voter=   a Course Builder track to share (its .course
 //                JSON); answers ok<TAB>id<TAB>key (the key changes or
@@ -632,16 +633,30 @@ export class Races extends DurableObject {
       for (const r of list) n.set(r, (n.get(r) ?? 0) + 1);
       return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10).map(([rider, n]) => ({ rider, n }));
     };
+    const closestOf = (boards) =>
+      boards
+        .filter(([, t]) => t.top.length >= 2)
+        .map(([k, t]) => ({ ...board(k), first: t.top[0][0], ms: t.top[0][1], second: t.top[1][0], gap: t.top[1][1] - t.top[0][1] }))
+        .sort((a, b) => a.gap - b.gap)
+        .slice(0, 8);
+    const busiestOf = (boards) =>
+      boards
+        .map(([k, t]) => ({ ...board(k), riders: t.riders, first: t.top[0]?.[0] ?? "", ms: t.top[0]?.[1] ?? 0 }))
+        .sort((a, b) => b.riders - a.riders)
+        .slice(0, 8);
+    const kingsOf = (boards) => count(boards.filter(([, t]) => t.top.length).map(([, t]) => t.top[0][0]));
+    const recentOf = (news) => news.slice(-15).reverse().map((n) => ({ at: n[0], ...board(n[1]), rider: n[2], ms: n[3], place: n[4] + 1, was: n[5] }));
     const boards = Object.entries(tops);
-    const closest = boards
-      .filter(([, t]) => t.top.length >= 2)
-      .map(([k, t]) => ({ ...board(k), first: t.top[0][0], ms: t.top[0][1], second: t.top[1][0], gap: t.top[1][1] - t.top[0][1] }))
-      .sort((a, b) => a.gap - b.gap)
-      .slice(0, 8);
-    const busiest = boards
-      .map(([k, t]) => ({ ...board(k), riders: t.riders, first: t.top[0]?.[0] ?? "", ms: t.top[0]?.[1] ?? 0 }))
-      .sort((a, b) => b.riders - a.riders)
-      .slice(0, 8);
+    const closest = closestOf(boards);
+    const busiest = busiestOf(boards);
+    // The same lists for each engine size (the site's engine filter).
+    const cls = (k) => k.split("|")[3];
+    const byCc = {};
+    for (const c of new Set([...boards.map(([k]) => cls(k)), ...news.map((n) => cls(n[1]))])) {
+      const mine = boards.filter(([k]) => cls(k) === c);
+      const heard = news.filter((n) => cls(n[1]) === c);
+      byCc[c] = { laps: heard.length, recent: recentOf(heard), kings: kingsOf(mine), closest: closestOf(mine), busiest: busiestOf(mine) };
+    }
     const playtime = (await this.store().get("playtime")) ?? {};
     const rooms = this.rooms();
     this.sweep();
@@ -658,12 +673,13 @@ export class Races extends DurableObject {
         riders: new Set(news.map((n) => n[2].toLowerCase())).size,
         records: news.filter((n) => n[4] === 0).length,
       },
-      recent: news.slice(-15).reverse().map((n) => ({ at: n[0], ...board(n[1]), rider: n[2], ms: n[3], place: n[4] + 1, was: n[5] })),
+      recent: recentOf(news),
       hot: count(news.filter((n) => n[4] === 0).map((n) => n[2])),
-      kings: count(boards.filter(([, t]) => t.top.length).map(([, t]) => t.top[0][0])),
+      kings: kingsOf(boards),
       closest,
       busiest,
       boards: boards.length,
+      byCc,
     };
   }
 
