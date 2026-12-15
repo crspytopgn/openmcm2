@@ -17,8 +17,8 @@ lto = "fat"
 codegen-units = 1
 
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/punitr2007/wgpu.git", branch = "dlssg-sl-upgrade" }
-wgpu-types = { git = "https://github.com/punitr2007/wgpu.git", branch = "dlssg-sl-upgrade" }
-naga = { git = "https://github.com/punitr2007/wgpu.git", branch = "dlssg-sl-upgrade" }
-naga-types = { git = "https://github.com/punitr2007/wgpu.git", branch = "dlssg-sl-upgrade" }
-wgpu-naga-bridge = { git = "https://github.com/punitr2007/wgpu.git", branch = "dlssg-sl-upgrade" }
+wgpu-hal = { git = "https://github.com/punitr2007/wgpu.git", rev = "af81bd94b3177671983af11775a916b41d81e0c8" }
+wgpu-types = { git = "https://github.com/punitr2007/wgpu.git", rev = "af81bd94b3177671983af11775a916b41d81e0c8" }
+naga = { git = "https://github.com/punitr2007/wgpu.git", rev = "af81bd94b3177671983af11775a916b41d81e0c8" }
+naga-types = { git = "https://github.com/punitr2007/wgpu.git", rev = "af81bd94b3177671983af11775a916b41d81e0c8" }
+wgpu-naga-bridge = { git = "https://github.com/punitr2007/wgpu.git", rev = "af81bd94b3177671983af11775a916b41d81e0c8" }
