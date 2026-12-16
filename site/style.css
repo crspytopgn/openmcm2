@@ -267,6 +267,25 @@ h3.small { font-size: 18px; margin: 0 0 10px; }
 .getboards p { color: var(--text); font-size: 15px; }
 @media (max-width: 960px) { .tiles { grid-template-columns: repeat(3, 1fr); } .cols3 { grid-template-columns: 1fr; gap: 28px; } }
 @media (max-width: 520px) { .tiles { grid-template-columns: 1fr 1fr; } }
+.ccbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 24px; }
+.ccbar .cc-label { color: var(--muted); font-size: 13px; letter-spacing: .1em; text-transform: uppercase; margin-right: 4px; }
+.ccbar button { font: 600 14px/1 Inter, sans-serif; color: var(--text); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.ccbar button:hover, .ccbar button:focus-visible { border-color: var(--accent); outline: none; }
+.ccbar button.on { background: var(--accent); border-color: var(--accent); color: #151410; }
+h3.small .note { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; margin-left: 6px; cursor: help; }
+.boardpick { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; }
+.boardpick select { font: 15px Inter, sans-serif; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; max-width: 100%; }
+.boardpick select:focus { border-color: var(--accent); outline: none; }
+.laptable { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.laptable th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+.laptable td { padding: 9px 6px; border-bottom: 1px solid var(--line); color: var(--text); }
+.laptable td:first-child, .laptable th:first-child { width: 3em; color: var(--muted); }
+.laptable .r { text-align: right; }
+.laptable tr.first td { color: var(--fg); font-weight: 700; }
+.laptable tr.first td:first-child { color: var(--accent); }
+.laptable td.empty { color: var(--muted); }
+#b-more[hidden] { display: none; }
+#b-more { margin-top: 14px; font: inherit; font-weight: 700; cursor: pointer; }
 .home .idea-grid p { font-size: 15px; }
 .split { display: grid; grid-template-columns: 1fr 2fr; gap: 40px; align-items: center; }
 .split h2::before { content: ""; display: inline-block; width: 10px; height: 0.8em; background: var(--accent); transform: skewX(-18deg); box-shadow: 16px 0 0 -2px var(--accent); vertical-align: -0.05em; margin-right: 30px; }

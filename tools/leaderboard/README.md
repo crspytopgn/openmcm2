@@ -77,7 +77,9 @@ would still get through, but that takes real work.
   open races), the week's new best laps (how many, by how many riders,
   the latest 15), who set the most records this week and who holds the
   most, the boards with the closest 1st and 2nd, and the busiest boards.
-  Kept in the `Races` object as laps go on (`news`, `tops`); the boards'
+  `byCc` has the week's laps, the latest 15, the most records, the
+  closest and the busiest boards again for each engine size (the Live
+  page's engine filter). Kept in the `Races` object as laps go on (`news`, `tops`); the boards'
   top three are read from KV once, the first time it's asked for.
 - `GET /ghosts`: the ghosts kept, as
   `track<TAB>event<TAB>course<TAB>class<TAB>rider<TAB>ms<TAB>name` lines.
