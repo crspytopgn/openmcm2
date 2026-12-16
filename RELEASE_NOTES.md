@@ -1,3 +1,27 @@
+# OpenMCM2 0.9.11
+
+**NVIDIA frame generation, and better pad play.**
+
+* **NVIDIA frame generation (extra, off by default).** On Windows with
+  an NVIDIA RTX card, start the game with `--dlssg` (or `--dlssg=2x`
+  up to `6x`) and NVIDIA's DLSS Frame Generation adds extra frames
+  between the game's own, for a much smoother picture, with Reflex to
+  keep it responsive. It uses DirectX 12 and NVIDIA's Streamline files,
+  which aren't included; `run_fg.ps1` in the source shows how to set them up. Without
+  `--dlssg` nothing changes. Thanks to **Punit Ranjan** (punitr2007)
+  for building it.
+* **Pads.** Start pauses a race, the back button no longer quits the
+  game or leaves a race's screens, sliders step through every tick,
+  and with vibration on, pads rumble when you crash or hit something.
+* **Your own music in races (extra, off by default).** Put songs in
+  the Music folder and a Music Volume slider appears on the Sound page.
+  The original Sound page stays as it was until you do.
+* **Fixed: the Linux AppImage quitting at start** on systems without
+  libxkbcommon-x11.
+* **Live page: filter lap times by engine size.**
+* The game is now also a library other front ends can build on.
+  Thanks to **Stormy-Dev** for that work and the pad changes.
+
 # OpenMCM2 0.9.10
 
 **Enhanced is sharp and smooth in the browser on big screens.**

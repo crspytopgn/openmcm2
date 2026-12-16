@@ -380,6 +380,9 @@ MM2_DATA="/path/to/Motocross Madness 2" cargo test
   the terrain line and grass fixes, display settings in the game, the
   launcher's look, ray tracing, night races, TAA, forgiving landings and
   more. Thank you, Daniel.
+* Punit Ranjan ([punitr2007](https://github.com/punitr2007)) added NVIDIA
+  frame generation (`--dlssg`). Stormy-Dev made the game a library other
+  front ends can build on, and improved pad play. Thank you both.
 
 * Mike McCue's Harmonic Cycle tracks (2000 to 2003) are listed in the
   launcher's Classic tracks card with his name on them. Thank you, Mike.
