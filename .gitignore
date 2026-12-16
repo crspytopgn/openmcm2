@@ -27,3 +27,4 @@ __pycache__/
 /site/tools/pkg
 /site/tools/sim
 /site/play
+/*.log

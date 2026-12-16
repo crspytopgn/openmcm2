@@ -70,7 +70,7 @@ impl Game {
         surface: wgpu::Surface<'static>,
         gpu: (wgpu::Adapter, wgpu::Device, wgpu::Queue),
     ) -> Result<(), BoxError> {
-        let state = self.app.make_state(host, surface, gpu)?;
+        let state = self.app.make_state(host, surface, gpu, false)?;
         self.app.state = Some(state);
         Ok(())
     }

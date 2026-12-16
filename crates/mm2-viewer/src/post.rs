@@ -192,11 +192,14 @@ struct Targets {
     msaa: Option<wgpu::TextureView>,
     hdr: wgpu::TextureView,
     depth: wgpu::TextureView,
+    depth_tex: wgpu::Texture,
     /// Anti-aliased, the depth's first sample copied to a plain depth
     /// texture for the occlusion and the reflections, which read it many
     /// times a pixel: a plain texture is a quarter or less of the memory
     /// to fetch from. The same values, so the same picture.
     depth_single: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    depth_single_tex: Option<wgpu::Texture>,
+    dlssg_motion: Option<(wgpu::Texture, wgpu::TextureView, wgpu::BindGroup)>,
     ao_group: wgpu::BindGroup,
     ao: wgpu::TextureView,
     blur_group: wgpu::BindGroup,
@@ -272,6 +275,9 @@ pub struct Post {
     /// Whether FSR's targets are wanted at the next frame (the upgrade
     /// `fsr` on, and the scene drawn smaller or temporally anti-aliased).
     pub fsr_wanted: bool,
+    /// Whether Streamline DLSS-G full-screen motion vectors are generated (`--dlssg`).
+    pub dlssg_wanted: bool,
+    dlssg_motion: wgpu::RenderPipeline,
     /// SMAA (crate::smaa) after the last step, made when first wanted.
     smaa: Option<crate::smaa::Smaa>,
     /// The screen's format, for SMAA's picture.
@@ -434,6 +440,8 @@ impl Post {
                 mapped_at_creation: false,
             }),
             fsr_wanted: false,
+            dlssg_wanted: false,
+            dlssg_motion: pipeline(device, &single, "fs_dlssg_motion", wgpu::TextureFormat::Rg16Float, None),
             smaa: None,
             format,
             ao_settle: pipeline(device, &single, "fs_settle", AO_BLURRED_FORMAT, None),
@@ -499,7 +507,12 @@ impl Post {
 
     /// Makes the targets for `size`, unless they are made.
     fn ready(&mut self, device: &wgpu::Device, size: (u32, u32), output: (u32, u32)) {
-        if self.targets.as_ref().is_some_and(|t| t.size == size && t.output == output && t.fsr.is_some() == self.fsr_wanted) {
+        if self.targets.as_ref().is_some_and(|t| {
+            t.size == size
+                && t.output == output
+                && t.fsr.is_some() == self.fsr_wanted
+                && t.dlssg_motion.is_some() == self.dlssg_wanted
+        }) {
             return;
         }
         let draw = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
@@ -514,6 +527,7 @@ impl Post {
         });
         let hdr = view(Self::texture(device, "scene", size, HDR_FORMAT, 1, draw));
         let depth_texture = keep(Self::texture(device, "scene depth", size, DEPTH_FORMAT, self.samples, draw));
+        let depth_tex = depth_texture.clone();
         let depth = depth_texture.create_view(&Default::default());
         let depth_only = depth_texture.create_view(&wgpu::TextureViewDescriptor {
             aspect: wgpu::TextureAspect::DepthOnly,
@@ -535,18 +549,23 @@ impl Post {
             s = ((s.0 / 2).max(1), (s.1 / 2).max(1));
             bloom.push(view(Self::texture(device, "bloom", s, HDR_FORMAT, 1, draw)));
         }
-        let depth_single = self.depth_copy.as_ref().map(|copy| {
-            let single = view(Self::texture(device, "scene depth (first sample)", size, SINGLE_DEPTH, 1, draw));
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("depth copy"),
-                layout: &copy.get_bind_group_layout(0),
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&depth_only),
-                }],
-            });
-            (single, group)
-        });
+        let (depth_single, depth_single_tex) = match self.depth_copy.as_ref() {
+            Some(copy) => {
+                let raw = keep(Self::texture(device, "scene depth (first sample)", size, SINGLE_DEPTH, 1, draw));
+                let tex = raw.clone();
+                let single = raw.create_view(&Default::default());
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("depth copy"),
+                    layout: &copy.get_bind_group_layout(0),
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&depth_only),
+                    }],
+                });
+                (Some((single, group)), Some(tex))
+            }
+            None => (None, None),
+        };
         let read = depth_single.as_ref().map_or(&depth_only, |(v, _)| v);
         let ao_group = self.group(device, &self.ao, &[(1, read)], true, false);
         let blur_group = self.group(device, &self.ao_blur, &[(3, &ao)], true, true);
@@ -619,6 +638,13 @@ impl Post {
                 sgsr,
             }
         });
+        let dlssg_motion = self.dlssg_wanted.then(|| {
+            let raw = keep(Self::texture(device, "dlssg motion", size, wgpu::TextureFormat::Rg16Float, 1, draw));
+            let tex = raw.clone();
+            let v = raw.create_view(&Default::default());
+            let group = self.group(device, &self.dlssg_motion, &[(1, read), (8, &motion)], true, false);
+            (tex, v, group)
+        });
         self.taa_valid.set(false);
         self.settle_last.set(None);
         self.targets = Some(Targets {
@@ -644,7 +670,10 @@ impl Post {
             msaa,
             hdr,
             depth,
+            depth_tex,
             depth_single,
+            depth_single_tex,
+            dlssg_motion,
             ao_group,
             ao,
             blur_group,
@@ -684,6 +713,14 @@ impl Post {
         self.targets.as_ref().map(|t| (&t.motion, &t.motion_depth))
     }
 
+    /// Single-sample scene depth and combined UV-space motion vector textures for DLSS-G.
+    pub fn dlssg_targets(&self) -> Option<(&wgpu::Texture, &wgpu::Texture, (u32, u32))> {
+        let t = self.targets.as_ref()?;
+        let (mvec, _, _) = t.dlssg_motion.as_ref()?;
+        let depth = t.depth_single_tex.as_ref().unwrap_or(&t.depth_tex);
+        Some((depth, mvec, t.size))
+    }
+
     /// Makes SMAA's pictures for a screen of `size` when `on`, else lets
     /// them go.
     pub fn smaa(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, on: bool, size: (u32, u32)) {
@@ -711,8 +748,10 @@ impl Post {
         rain: Option<([f32; 4], [f32; 3])>,
         screen_fx: Screen,
         mut timer: Option<&mut crate::gpu_time::GpuTimer>,
+        dlssg_motion: Option<Taa>,
     ) {
         let Some(t) = &self.targets else { return };
+        let motion_info = taa.or(dlssg_motion);
         // With SMAA the finished picture goes to its own, then onto the
         // screen through its passes.
         let smaa = self.smaa.as_ref().filter(|_| showing.is_some_and(|e| e.smaa)).and_then(|s| Some((s, s.input()?)));
@@ -796,9 +835,9 @@ impl Post {
                 t.size.0 as f32 / t.output.0.max(1) as f32,
                 fsr.is_some() as u32 as f32,
             ],
-            taa_inverse: taa.map_or(Mat4::IDENTITY, |a| a.inverse).to_cols_array_2d(),
-            taa_before: taa.map_or(Mat4::IDENTITY, |a| a.before).to_cols_array_2d(),
-            taa_camera: taa.map_or([0.0; 4], |a| a.camera.extend(1.0).into()),
+            taa_inverse: motion_info.map_or(Mat4::IDENTITY, |a| a.inverse).to_cols_array_2d(),
+            taa_before: motion_info.map_or(Mat4::IDENTITY, |a| a.before).to_cols_array_2d(),
+            taa_camera: motion_info.map_or([0.0; 4], |a| a.camera.extend(1.0).into()),
             rain: rain.map_or([0.0; 4], |r| r.0),
             rain_colour: rain.map_or([0.0; 4], |r| [r.1[0], r.1[1], r.1[2], 0.0]),
             taa_out: {
@@ -881,7 +920,7 @@ impl Post {
             }
             None => (&t.bloom_first, &t.composite, fsr.map(|f| &f.composite)),
         };
-        if let (Some((single, group)), Some(copy), true) = (&t.depth_single, &self.depth_copy, wet > 0.0 || ao || contact > 0.0 || bounce) {
+        if let (Some((single, group)), Some(copy), true) = (&t.depth_single, &self.depth_copy, wet > 0.0 || ao || contact > 0.0 || bounce || (self.dlssg_wanted && dlssg_motion.is_some())) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("depth copy"),
                 color_attachments: &[],
@@ -972,6 +1011,10 @@ impl Post {
         if let Some((s, _)) = smaa {
             s.apply(encoder, screen_target);
             mark(encoder, "post: smaa");
+        }
+        if let (Some((_, view, group)), Some(_)) = (&t.dlssg_motion, dlssg_motion) {
+            pass(encoder, view, false, &self.dlssg_motion, group);
+            mark(encoder, "post: dlssg motion");
         }
     }
 }

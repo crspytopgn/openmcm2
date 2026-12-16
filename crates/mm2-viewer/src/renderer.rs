@@ -131,6 +131,22 @@ impl SceneLights {
     }
 }
 
+/// Per-frame camera + projection metadata exported for NVIDIA Streamline DLSS-G.
+#[derive(Clone, Copy)]
+pub struct DlssgFrame {
+    pub proj: Mat4,
+    pub prev_view_proj: Mat4,
+    pub view: Mat4,
+    pub camera_pos: [f32; 3],
+    pub near: f32,
+    pub far: f32,
+    pub fov: f32,
+    pub aspect: f32,
+    pub jitter: [f32; 2],
+    pub reset: bool,
+    pub scene_size: (u32, u32),
+}
+
 pub struct TerrainRenderer {
     pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
@@ -210,6 +226,8 @@ pub struct TerrainRenderer {
     /// the last one's view unshifted, the camera's place and way.
     taa_frame: u32,
     taa_last: Option<(Mat4, Vec3, Vec3)>,
+    pub dlssg_wanted: bool,
+    dlssg_frame: Option<DlssgFrame>,
     /// What the scene is drawn in: the target's format, or HDR with the
     /// enhanced drawing; and the samples a pixel.
     scene_format: wgpu::TextureFormat,
@@ -749,6 +767,8 @@ impl TerrainRenderer {
             last_view_proj: None,
             taa_frame: 0,
             taa_last: None,
+            dlssg_wanted: false,
+            dlssg_frame: None,
             gpu_timer: crate::gpu_time::GpuTimer::new(device, queue),
             scene_format,
             samples,
@@ -1234,6 +1254,7 @@ impl TerrainRenderer {
         if let Some(e) = &mut self.enhanced {
             // FSR's targets made while it would be drawn.
             e.post.fsr_wanted = showing.is_some_and(|s| s.fsr || (s.sgsr && !s.taa)) && (scene != (width, height) || showing.is_some_and(|s| s.taa)) && scene.0 <= width;
+            e.post.dlssg_wanted = self.dlssg_wanted;
             e.post.smaa(device, queue, showing.is_some_and(|s| s.smaa), (width, height));
         }
         let (start, end) = self.fog_range;
@@ -1346,9 +1367,10 @@ impl TerrainRenderer {
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
         let seen = crate::cull::Frustum::new(plain * camera.view());
-        // The last frame's view for temporal anti-aliasing, and whether
-        // the camera cut (a jump or a sharp turn): then it starts over.
-        let taa_frame = taa.then(|| {
+        // The last frame's view for temporal anti-aliasing and/or DLSS-G motion vectors,
+        // and whether the camera cut (a jump or a sharp turn): then it starts over.
+        let motion_needed = taa || self.dlssg_wanted;
+        let motion_frame = motion_needed.then(|| {
             let now = plain * camera.view();
             let forward = camera.forward();
             let last = self.taa_last.filter(|l| l.1.distance(camera.position) < 25.0 && l.2.dot(forward) > 0.85);
@@ -1360,7 +1382,22 @@ impl TerrainRenderer {
                 fresh: last.is_none(),
             }
         });
-        self.taa_last = taa.then(|| (plain * camera.view(), camera.position, camera.forward()));
+        let taa_frame = taa.then_some(motion_frame).flatten();
+        let dlssg_motion = self.dlssg_wanted.then_some(motion_frame).flatten();
+        self.taa_last = motion_needed.then(|| (plain * camera.view(), camera.position, camera.forward()));
+        self.dlssg_frame = dlssg_motion.map(|m| DlssgFrame {
+            proj: plain,
+            prev_view_proj: m.before,
+            view: camera.view(),
+            camera_pos: camera.position.into(),
+            near,
+            far,
+            fov: camera.fovy(aspect),
+            aspect,
+            jitter: shift,
+            reset: m.fresh,
+            scene_size: scene,
+        });
         // Nearest first: the ground's shading is the dearest part of an
         // enhanced frame, and a block hidden behind a nearer hill then
         // fails the depth test before it is shaded. The ground never lies
@@ -1948,8 +1985,8 @@ impl TerrainRenderer {
             }
         }
         mark!(self.gpu_timer, &mut encoder, "scene: rain, resolve");
-        // The moving models' motion on screen, for the anti-aliasing.
-        if let (Some(e), Some(objects), Some(t)) = (&self.enhanced, &self.objects, taa_frame) {
+        // The moving models' motion on screen, for the anti-aliasing and/or DLSS-G.
+        if let (Some(e), Some(objects), Some(t)) = (&self.enhanced, &self.objects, motion_frame) {
             if let Some((motion, depth)) = e.post.motion() {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("motion"),
@@ -2071,12 +2108,20 @@ impl TerrainRenderer {
                 heat_info: heat.1,
                 heat_way: heat.2,
             };
-            e.post.finish(queue, &mut encoder, target, proj, showing, sun, cinematic, (width, height), taa_frame, rain, screen_fx, self.gpu_timer.as_mut());
+            e.post.finish(queue, &mut encoder, target, proj, showing, sun, cinematic, (width, height), taa_frame, rain, screen_fx, self.gpu_timer.as_mut(), dlssg_motion);
         }
         if let Some(t) = &mut self.gpu_timer {
             t.end(&mut encoder);
         }
         encoder.finish()
+    }
+
+    /// Frame camera metadata and resolved depth / motion textures for Streamline DLSS-G.
+    pub fn dlssg_data(&self) -> Option<(DlssgFrame, &wgpu::Texture, &wgpu::Texture)> {
+        let frame = self.dlssg_frame?;
+        let e = self.enhanced.as_ref()?;
+        let (depth, mvec, _) = e.post.dlssg_targets()?;
+        Some((frame, depth, mvec))
     }
 }
 
