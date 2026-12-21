@@ -387,7 +387,7 @@ async function addPlaytime(request, env) {
     if (!PLAY_KEY.test(key) || !(n > 0)) continue;
     adds.push([key, Math.min(n, key === "players" ? 1 : MOST_PLAY)]);
   }
-  if (adds.length) await allRaces(env).savePlaytime(adds);
+  if (adds.length) await allRaces(env).savePlaytime(adds, await sender(request, "riding"));
   return text(`ok ${adds.length}\n`);
 }
 
@@ -406,6 +406,8 @@ async function playtime(env) {
 // own SQLite table) so a heartbeat costs one row, not a KV write; a race
 // the host stops telling of drops off after GONE.
 const GONE = 90 * 1000;
+// How long a player counts as riding after their game last sent playtime.
+const RIDING_LATELY = 15 * 60 * 1000;
 const MOST_RACES = 300;
 const RACES_PER_ADDRESS = 4;
 
@@ -659,6 +661,7 @@ export class Races extends DurableObject {
     }
     const playtime = (await this.store().get("playtime")) ?? {};
     const rooms = this.rooms();
+    const solo = (await this.lately()).length;
     this.sweep();
     const live = [...this.races.values()].filter((r) => r.open);
     const open = { n: live.length, p: live.reduce((a, r) => a + r.players, 0) };
@@ -667,7 +670,9 @@ export class Races extends DurableObject {
       players: playtime.players ?? 0,
       hours: Math.round((playtime.total ?? 0) / 3600),
       races: playtime.races ?? 0,
-      riding: { rooms: Object.values(rooms).reduce((a, b) => a + b, 0), races: open.n ?? 0, racers: open.p ?? 0 },
+      // solo: players whose game sent playtime in the last RIDING_LATELY
+      // (those in open races send it too, so the site takes the larger).
+      riding: { rooms: Object.values(rooms).reduce((a, b) => a + b, 0), races: open.n ?? 0, racers: open.p ?? 0, solo },
       week: {
         laps: news.length,
         riders: new Set(news.map((n) => n[2].toLowerCase())).size,
@@ -702,8 +707,24 @@ export class Races extends DurableObject {
     return tops;
   }
 
-  savePlaytime(adds) {
-    return this.locked(() => putPlaytime(this.store(), adds));
+  // The game sends its playtime as each race ends (and the launcher as
+  // it starts), so who sent some lately is who is riding on their own:
+  // the hashed senders of the last RIDING_LATELY, kept with the playtime
+  // (one row more a send) so they outlast the object going to sleep.
+  savePlaytime(adds, who) {
+    return this.locked(async () => {
+      await putPlaytime(this.store(), adds);
+      const now = Date.now();
+      const seen = (await this.lately()).filter(([w]) => w !== who);
+      seen.push([who, now]);
+      await this.ctx.storage.put("riding", seen);
+    });
+  }
+
+  // The senders of the last RIDING_LATELY, as [hash, when] pairs.
+  async lately() {
+    const since = Date.now() - RIDING_LATELY;
+    return ((await this.ctx.storage.get("riding")) ?? []).filter(([, at]) => at > since);
   }
 
   hit(who, kind, minute, day) {

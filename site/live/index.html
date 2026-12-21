@@ -39,7 +39,7 @@
 <main>
 <section>
   <div class="tiles">
-    <div class="tile live" title="Riders in the free roam rooms and in open races now"><b id="t-riding">–</b><span>riding now</span></div>
+    <div class="tile live" title="Riders online now, plus everyone who finished a race in the last 15 minutes"><b id="t-riding">–</b><span>riding now</span></div>
     <div class="tile" title="New best laps set in the last 7 days"><b id="t-laps">–</b><span>best laps this week</span></div>
     <div class="tile" title="Players who share their playtime (it's anonymous)"><b id="t-players">–</b><span>players</span></div>
     <div class="tile" title="Hours ridden by players who share their playtime"><b id="t-hours">–</b><span>hours ridden</span></div>
@@ -203,7 +203,7 @@ fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
   }
   fetch(SERVER + '/community').then(function (r) { return r.json(); }).then(function (c) {
     community = c;
-    var riding = c.riding.rooms + c.riding.racers;
+    var riding = c.riding.rooms + Math.max(c.riding.racers, c.riding.solo || 0);
     ['riding', 'players', 'hours'].forEach(function (k) {
       var v = num(k === 'riding' ? riding : c[k]);
       el('t-' + k).textContent = v;
