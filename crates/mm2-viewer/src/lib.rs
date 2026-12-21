@@ -6385,7 +6385,9 @@ impl App {
                             self.pad_map
                         );
                         self.analog = p.controls.analog_axes;
-                        self.binds = p.binds.clone();
+                        // Jake Richardson's bindings, with the extra on; off,
+                        // the game's own map and race keys.
+                        self.binds = if tweaks::more().more_binds { p.binds.clone() } else { binds::Binds::default() };
                         if let race::Bike::Player(b) = &mut r.racers[r.player].bike {
                             b.gas_gyro = p.controls.gas_gyro;
                             b.brake_gyro = p.controls.brake_gyro;

@@ -18,9 +18,20 @@ use crate::ui::{Dlg, Event, Gfx, Ui};
 use mm2_formats::rs2;
 use std::path::Path;
 
-/// The controls page's rows: the game's actions, then a second binding
-/// for each (the fork's), then the race keys the fork lets you bind.
-const ROWS: usize = 2 * ACTIONS + Extra::ALL.len();
+/// The More control bindings extra (off: the game's own Controls page).
+fn more_binds() -> bool {
+    crate::tweaks::more().more_binds
+}
+
+/// The controls page's rows: the game's actions, then (with the More
+/// control bindings extra) a second binding for each and the race keys.
+fn rows() -> usize {
+    if more_binds() {
+        2 * ACTIONS + Extra::ALL.len()
+    } else {
+        ACTIONS
+    }
+}
 
 /// What a row of the controls page binds: none for the game's own map.
 fn row_slot(line: usize) -> Option<Slot> {
@@ -794,17 +805,22 @@ impl Options {
                     d.show(name, rumble);
                 }
                 let mut actions: Vec<String> = (0..ACTIONS as u32).map(|i| cx.ui.lang(402 + i)).collect();
-                // The fork's: a second binding for each, then the race keys.
-                for i in 0..ACTIONS as u32 {
-                    actions.push(format!("2nd: {}", cx.ui.lang(402 + i)));
+                // More control bindings: a second binding for each, then
+                // the race keys.
+                if more_binds() {
+                    for i in 0..ACTIONS as u32 {
+                        actions.push(format!("2nd: {}", cx.ui.lang(402 + i)));
+                    }
+                    actions.extend(Extra::ALL.iter().map(|e| e.label().to_string()));
                 }
-                actions.extend(Extra::ALL.iter().map(|e| e.label().to_string()));
                 d.set_items("ActionListBox", actions, 0);
-                d.set_tip(
-                    "ActionListBox",
-                    "Click an action, then press the key or pad input for it. Click it again while it waits to clear it. \
-                     The 2nd rows take a second key, button, stick direction or trigger for an action.",
-                );
+                if more_binds() {
+                    d.set_tip(
+                        "ActionListBox",
+                        "Click an action, then press the key or pad input for it. Click it again while it waits to clear it. \
+                         The 2nd rows take a second key, button, stick direction or trigger for an action.",
+                    );
+                }
                 Self::fill_devices(cx.ui, d, p);
                 d.set_selectable("ActionListBox", true);
                 d.set_selectable("MapKeyListBox", true);
@@ -865,11 +881,16 @@ impl Options {
         let mut keys: Vec<String> = map
             .iter()
             .zip(&p.binds.main)
-            .map(|(&(kind, code), main)| match main {
+            .map(|(&(kind, code), main)| match main.filter(|_| more_binds()) {
                 Some(b) => b.name(|id| ui.lang(id)),
                 None => keys::input_name(kind, code, |id| ui.lang(id)),
             })
             .collect();
+        if !more_binds() {
+            let at = d.selected("MapKeyListBox");
+            d.set_items("MapKeyListBox", keys, at);
+            return;
+        }
         keys.extend(p.binds.second.iter().map(|b| b.map_or_else(String::new, |b| b.name(|id| ui.lang(id)))));
         for e in Extra::ALL {
             let names: Vec<String> = p.binds.extra(e).iter().map(|b| b.name(|id| ui.lang(id))).collect();
@@ -1053,7 +1074,7 @@ impl Options {
     /// An action picked: "press any key" in its place until one is
     /// (`0x4b74e0` event 2).
     fn listen(&mut self, ui: &Ui, line: usize) {
-        if line >= ROWS {
+        if line >= rows() {
             return;
         }
         self.listening = Some(line);
@@ -1303,6 +1324,8 @@ impl Options {
             {
                 match self.listening {
                     None => self.listen(cx.ui, line),
+                    // The game's page: a click while it waits does nothing.
+                    Some(_) if !more_binds() => {}
                     Some(l) if l == line => self.clear_row(cx.ui),
                     Some(_) => {
                         self.listening = None;
@@ -2082,7 +2105,7 @@ impl Screen for Options {
     }
 
     fn pad_bind(&mut self, cx: &mut Cx, bind: Bind) -> Go {
-        let Some(line) = self.listening.filter(|_| self.sub.is_none()) else {
+        let Some(line) = self.listening.filter(|_| self.sub.is_none() && more_binds()) else {
             return Go::Stay;
         };
         // The game's rows: buttons and steering or leaning sticks went to
