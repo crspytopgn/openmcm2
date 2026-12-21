@@ -1132,6 +1132,11 @@ pub fn showing() -> Option<Enhanced> {
     enhanced().filter(|_| SHOWING.load(Ordering::Relaxed))
 }
 
+/// Whether the enhanced look is to show, when there is one (F3).
+pub fn showing_on() -> bool {
+    SHOWING.load(Ordering::Relaxed)
+}
+
 /// Shows the enhanced look (true) or the original one.
 pub fn set_showing(on: bool) {
     SHOWING.store(on, Ordering::Relaxed);

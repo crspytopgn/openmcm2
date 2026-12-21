@@ -11,11 +11,25 @@
 use super::keys;
 use super::{popup, Cx, Go, MsgBox, Screen};
 use crate::audio::Voice;
+use crate::binds::{Bind, Extra, Slot};
 use crate::profile::{Controls, Profile, ACTIONS};
 use crate::tweaks::{Tweaks, FOV};
 use crate::ui::{Dlg, Event, Gfx, Ui};
 use mm2_formats::rs2;
 use std::path::Path;
+
+/// The controls page's rows: the game's actions, then a second binding
+/// for each (the fork's), then the race keys the fork lets you bind.
+const ROWS: usize = 2 * ACTIONS + Extra::ALL.len();
+
+/// What a row of the controls page binds: none for the game's own map.
+fn row_slot(line: usize) -> Option<Slot> {
+    match line {
+        l if l < ACTIONS => None,
+        l if l < 2 * ACTIONS => Some(Slot::Second(l - ACTIONS)),
+        l => Extra::ALL.get(l - 2 * ACTIONS).map(|&e| Slot::Extra(e)),
+    }
+}
 
 /// The tabs, their text in `LANG.DLL`, and their pages.
 const PAGES: [(&str, u32, &str); 6] = [
@@ -779,8 +793,18 @@ impl Options {
                 ] {
                     d.show(name, rumble);
                 }
-                let actions = (0..ACTIONS as u32).map(|i| cx.ui.lang(402 + i)).collect();
+                let mut actions: Vec<String> = (0..ACTIONS as u32).map(|i| cx.ui.lang(402 + i)).collect();
+                // The fork's: a second binding for each, then the race keys.
+                for i in 0..ACTIONS as u32 {
+                    actions.push(format!("2nd: {}", cx.ui.lang(402 + i)));
+                }
+                actions.extend(Extra::ALL.iter().map(|e| e.label().to_string()));
                 d.set_items("ActionListBox", actions, 0);
+                d.set_tip(
+                    "ActionListBox",
+                    "Click an action, then press the key or pad input for it. Click it again while it waits to clear it. \
+                     The 2nd rows take a second key, button, stick direction or trigger for an action.",
+                );
                 Self::fill_devices(cx.ui, d, p);
                 d.set_selectable("ActionListBox", true);
                 d.set_selectable("MapKeyListBox", true);
@@ -838,7 +862,19 @@ impl Options {
         if device < crate::input::KEYBOARD && game_pad {
             map = crate::input::with_pad_extras(map);
         }
-        let keys = map.iter().map(|&(kind, code)| keys::input_name(kind, code, |id| ui.lang(id))).collect();
+        let mut keys: Vec<String> = map
+            .iter()
+            .zip(&p.binds.main)
+            .map(|(&(kind, code), main)| match main {
+                Some(b) => b.name(|id| ui.lang(id)),
+                None => keys::input_name(kind, code, |id| ui.lang(id)),
+            })
+            .collect();
+        keys.extend(p.binds.second.iter().map(|b| b.map_or_else(String::new, |b| b.name(|id| ui.lang(id)))));
+        for e in Extra::ALL {
+            let names: Vec<String> = p.binds.extra(e).iter().map(|b| b.name(|id| ui.lang(id))).collect();
+            keys.push(names.join(" / "));
+        }
         let at = d.selected("MapKeyListBox");
         d.set_items("MapKeyListBox", keys, at);
     }
@@ -1017,7 +1053,7 @@ impl Options {
     /// An action picked: "press any key" in its place until one is
     /// (`0x4b74e0` event 2).
     fn listen(&mut self, ui: &Ui, line: usize) {
-        if line >= ACTIONS {
+        if line >= ROWS {
             return;
         }
         self.listening = Some(line);
@@ -1042,8 +1078,83 @@ impl Options {
         if code == 0x01 {
             self.listening = None;
             self.refill_keys(ui);
+        } else if self.listening.is_some_and(|l| row_slot(l).is_some()) {
+            self.take_bind(ui, Bind::Key(code));
         } else {
             self.take_input(ui, (0, code as i32));
+        }
+    }
+
+    /// Clears the waiting row's binding (its row clicked again).
+    fn clear_row(&mut self, ui: &Ui) {
+        let Some(line) = self.listening.take() else {
+            return;
+        };
+        match row_slot(line) {
+            None | Some(Slot::Main(_)) => {
+                let device = self.p.controls.device as usize;
+                self.p.keys.set(device, line, (-1, 0));
+                self.p.binds.main[line] = None;
+            }
+            Some(Slot::Second(a)) => self.p.binds.second[a] = None,
+            Some(Slot::Extra(e)) => self.p.binds.set_extra(e, Vec::new()),
+        }
+        self.refill_keys(ui);
+    }
+
+    /// Binds a key or pad input to the waiting row of the fork's: a
+    /// second binding takes it alone; a race key keeps its other kind (a
+    /// key keeps the pad's buttons, a button the keys). The input comes
+    /// off anything else it worked.
+    fn take_bind(&mut self, ui: &Ui, bind: Bind) {
+        let Some(line) = self.listening else {
+            return;
+        };
+        // The game's own rows take here only what its map can't hold: a
+        // stick's side for an action that isn't steering or leaning, or a
+        // trigger; the rest went to `take_input` already.
+        let slot = row_slot(line).unwrap_or(Slot::Main(line));
+        // Race keys are pressed, not held: no sticks or triggers.
+        if matches!(slot, Slot::Extra(_)) && matches!(bind, Bind::Axis(..) | Bind::Trigger(_)) {
+            return;
+        }
+        self.listening = None;
+        self.unbind_game(bind);
+        self.p.binds.unbind(bind, Some(slot));
+        match slot {
+            Slot::Main(a) => {
+                let device = self.p.controls.device as usize;
+                self.p.keys.set(device, a, (-1, 0));
+                self.p.binds.main[a] = Some(bind);
+            }
+            Slot::Second(a) => self.p.binds.second[a] = Some(bind),
+            Slot::Extra(e) => {
+                let key = matches!(bind, Bind::Key(_));
+                let mut list: Vec<Bind> = self
+                    .p
+                    .binds
+                    .extra(e)
+                    .into_iter()
+                    .filter(|b| matches!(b, Bind::Key(_)) != key)
+                    .collect();
+                list.push(bind);
+                self.p.binds.set_extra(e, list);
+            }
+        }
+        self.refill_keys(ui);
+    }
+
+    /// Takes a key or button off the game's own map, on every device.
+    fn unbind_game(&mut self, bind: Bind) {
+        let Some(input) = bind.game_input() else {
+            return;
+        };
+        for device in 0..self.p.keys.keys.len() {
+            for a in 0..ACTIONS {
+                if self.p.keys.get(device, a) == input {
+                    self.p.keys.set(device, a, (-1, 0));
+                }
+            }
         }
     }
 
@@ -1054,7 +1165,7 @@ impl Options {
     /// them), and Accelerate also takes a stick's throttle lever (the Z
     /// axis), which the game's map can hold (0x449e20).
     fn take_input(&mut self, ui: &Ui, input: (i32, i32)) {
-        let Some(action) = self.listening else {
+        let Some(action) = self.listening.filter(|&l| l < ACTIONS) else {
             return;
         };
         let pair = match action {
@@ -1063,12 +1174,20 @@ impl Options {
             _ => None,
         };
         match input {
+            // A stick's side for a button's action: `take_bind` has it,
+            // with its side.
             (2, code) if code < 0 && pair.is_none() && !(action == crate::input::ACCELERATE && code == -7) => {
                 return
             }
             _ => {}
         }
         self.listening = None;
+        if let Some(pair) = pair.filter(|_| input.0 == 2 && input.1 < 0) {
+            for a in pair {
+                self.p.binds.main[a] = None;
+            }
+        }
+        self.p.binds.main[action] = None;
         // A joystick's input binds on the joystick's own map: shown the
         // keyboard or mouse, the page turns to the pad (as the race reads it).
         if input.0 == 2 && self.p.controls.device as usize >= crate::input::KEYBOARD {
@@ -1097,6 +1216,15 @@ impl Options {
             if a != action && self.p.keys.get(device, a) == input {
                 self.p.keys.set(device, a, (-1, 0));
             }
+        }
+        // And off the fork's bindings, so it does one thing.
+        let bind = match input {
+            (0, code) => u32::try_from(code).ok().map(Bind::Key),
+            (2, code) if code >= 0 => Some(Bind::Button(code)),
+            _ => None,
+        };
+        if let Some(b) = bind {
+            self.p.binds.unbind(b, None);
         }
         self.p.keys.set(device, action, input);
         self.refill_keys(ui);
@@ -1173,8 +1301,14 @@ impl Options {
                 if n.eq_ignore_ascii_case("ActionListBox")
                     || n.eq_ignore_ascii_case("MapKeyListBox") =>
             {
-                if self.listening.is_none() {
-                    self.listen(cx.ui, line);
+                match self.listening {
+                    None => self.listen(cx.ui, line),
+                    Some(l) if l == line => self.clear_row(cx.ui),
+                    Some(_) => {
+                        self.listening = None;
+                        self.refill_keys(cx.ui);
+                        self.listen(cx.ui, line);
+                    }
                 }
             }
             (3, Event::Selected(n, line)) if n.eq_ignore_ascii_case("InputDeviceDDL") => {
@@ -1941,8 +2075,21 @@ impl Screen for Options {
     }
 
     fn pad(&mut self, cx: &mut Cx, input: (i32, i32)) -> Go {
-        if self.sub.is_none() && self.listening.is_some() {
+        if self.sub.is_none() && self.listening.is_some_and(|l| l < ACTIONS) {
             self.take_input(cx.ui, input);
+        }
+        Go::Stay
+    }
+
+    fn pad_bind(&mut self, cx: &mut Cx, bind: Bind) -> Go {
+        let Some(line) = self.listening.filter(|_| self.sub.is_none()) else {
+            return Go::Stay;
+        };
+        // The game's rows: buttons and steering or leaning sticks went to
+        // its map already.
+        let game_row = row_slot(line).is_none();
+        if !game_row || matches!(bind, Bind::Axis(..) | Bind::Trigger(_)) {
+            self.take_bind(cx.ui, bind);
         }
         Go::Stay
     }

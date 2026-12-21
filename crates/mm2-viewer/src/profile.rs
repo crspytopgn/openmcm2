@@ -310,6 +310,9 @@ pub struct Profile {
     /// as picked). Ours; the game's profiles have no such line.
     pub paint: String,
     pub keys: Controls,
+    /// The fork's own bindings (second bindings, race keys), kept in
+    /// `binds.ini` beside `control.ctl`.
+    pub binds: crate::binds::Binds,
 }
 
 impl Profile {
@@ -332,6 +335,7 @@ impl Profile {
             plate: 101,
             paint: String::new(),
             keys,
+            binds: crate::binds::Binds::default(),
         }
     }
 
@@ -609,6 +613,9 @@ impl Store {
             .filter(|c| !c.keys.is_empty())
             .unwrap_or(preset);
         let mut p = Profile::parse(&text, messages, keys);
+        p.binds = crate::fs::read_to_string(folder.join("binds.ini"))
+            .map(|t| crate::binds::Binds::parse(&t))
+            .unwrap_or_default();
         p.name = name.to_string();
         Some(p)
     }
@@ -623,6 +630,11 @@ impl Store {
         crate::fs::create_dir_all(&folder)?;
         crate::fs::write(folder.join(format!("{}.prf", p.name)), p.text())?;
         crate::fs::write(folder.join("control.ctl"), p.keys.text())?;
+        // Only once there is something of the fork's own to keep.
+        let binds = folder.join("binds.ini");
+        if !p.binds.is_factory() || crate::fs::read_to_string(&binds).is_ok() {
+            crate::fs::write(binds, p.binds.text())?;
+        }
         let mut s = self.settings();
         s.set("MRUProfile", &p.name);
         self.save_settings(&s)

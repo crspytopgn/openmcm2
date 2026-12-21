@@ -198,6 +198,18 @@ pub fn scan_code(key: KeyCode) -> Option<u32> {
         PageDown => 0xd1,
         Insert => 0xd2,
         Delete => 0xd3,
+        // The rest a keyboard may have (the fork's, so any key binds).
+        IntlBackslash => 0x56,
+        F13 => 0x64,
+        F14 => 0x65,
+        F15 => 0x66,
+        IntlRo => 0x73,
+        IntlYen => 0x7d,
+        Pause => 0xc5,
+        PrintScreen => 0xb7,
+        SuperLeft => 0xdb,
+        SuperRight => 0xdc,
+        ContextMenu => 0xdd,
         _ => return None,
     })
 }
@@ -313,6 +325,17 @@ fn key_name(code: u32) -> Option<&'static str> {
         0xd1 => "Page Down",
         0xd2 => "Insert",
         0xd3 => "Delete",
+        0x56 => "\\",
+        0x64 => "F13",
+        0x65 => "F14",
+        0x66 => "F15",
+        0x73 => "Ro",
+        0x7d => "Yen",
+        0xc5 => "Pause",
+        0xb7 => "Print Screen",
+        0xdb => "Left Windows",
+        0xdc => "Right Windows",
+        0xdd => "Menu",
         _ => return None,
     })
 }

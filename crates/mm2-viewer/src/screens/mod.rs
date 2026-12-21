@@ -167,6 +167,12 @@ pub trait Screen {
         Go::Stay
     }
 
+    /// A pad's input as the fork's bindings have it (a stick's side, a
+    /// trigger), for the controls page.
+    fn pad_bind(&mut self, _cx: &mut Cx, _bind: crate::binds::Bind) -> Go {
+        Go::Stay
+    }
+
     /// Whether the screen is waiting for a joystick input to bind, so the
     /// pad's buttons should not work the pointer.
     fn wants_pad(&self) -> bool {

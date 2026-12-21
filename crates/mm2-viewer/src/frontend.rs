@@ -849,6 +849,21 @@ impl Frontend {
         self.go(go)
     }
 
+    /// A pad's input as the fork's bindings have it, for the controls page.
+    pub fn pad_bind(&mut self, audio: &Audio, bind: crate::binds::Bind) -> Next {
+        let Screen::Extra(s) = &mut self.screen else {
+            return Next::Stay;
+        };
+        let mut cx = Cx {
+            ui: &mut self.ui,
+            audio: Some(audio),
+            user: &mut self.user,
+            now: self.now,
+        };
+        let go = s.pad_bind(&mut cx, bind);
+        self.go(go)
+    }
+
     /// Whether the screen up is one of `screens`, or a box is open over
     /// the main menu.
     fn extra_up(&self) -> bool {
