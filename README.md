@@ -383,6 +383,8 @@ MM2_DATA="/path/to/Motocross Madness 2" cargo test
 * Punit Ranjan ([punitr2007](https://github.com/punitr2007)) added NVIDIA
   frame generation (`--dlssg`). Stormy-Dev made the game a library other
   front ends can build on, and improved pad play. Thank you both.
+* Jake Richardson ([JRichardson-PGE](https://github.com/JRichardson-PGE))
+  added split screen and the More control bindings extra. Thank you, Jake.
 
 * Mike McCue's Harmonic Cycle tracks (2000 to 2003) are listed in the
   launcher's Classic tracks card with his name on them. Thank you, Mike.

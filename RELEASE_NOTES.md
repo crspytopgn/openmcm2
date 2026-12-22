@@ -1,3 +1,19 @@
+# OpenMCM2 0.9.12
+
+**Split screen, and bind any input you like.**
+
+* **Split screen (extra, off by default).** Up to four players on one
+  PC: the keyboard and each game pad plugged in get a rider of their
+  own in a single race, each with their part of the screen. Split
+  screen races use the original look, and their laps don't go on the
+  leaderboards.
+* **More control bindings (extra, off by default).** Any key, button,
+  stick direction or trigger can be bound to any action, each action
+  gets a second binding, and the race keys (Change View, Helmet Cam,
+  Quick Get-Up, Restart and the rest) can be changed on the Controls
+  page. Off, the Controls page and keys are the original game's.
+* Thanks to **Jake Richardson** (JRichardson-PGE) for building both.
+
 # OpenMCM2 0.9.11
 
 **NVIDIA frame generation, and better pad play.**
