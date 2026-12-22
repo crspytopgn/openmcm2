@@ -1,3 +1,28 @@
+# OpenMCM2 0.9.13
+
+**Dakar mode, and monster trucks.**
+
+* **Dakar mode (extra, off by default).** An 11 km desert rally stage
+  over fast tracks, a dry riverbed, rocks, camel grass, dunes and a
+  village, with the game's own riding. A roadbook on the screen shows
+  the next turns and points to the next waypoint. A missed waypoint adds
+  a minute, speeding in the village adds time, and the best total time
+  wins. It's the last track in the Baja list, for single races and
+  Practice. Your computer builds the stage the first time you ride it.
+* **Monster trucks (extra, off by default).** Monster Truck Madness 2
+  trucks park by the start of the outdoor tracks. In Practice and free
+  roam, press V next to one to drive it with MTM2's own truck physics.
+  C goes in and out of the cab, with MTM2's own cockpit from the free
+  MTM2 trial or your own MTM2 folder.
+* **Get trucks.** The launcher's Tracks page and the browser page fetch
+  eight free trucks by Cale and the free MTM2 trial's four, or use your
+  own. They come from their makers' sites and are never shipped with the
+  game.
+* Thanks to **Juan Pablo Utreras** for OpenPhotex (Apache-2.0), which
+  reads and drives the trucks.
+* Good to know: water doesn't slow the trucks yet, they drive through
+  trees and tents, and driving them in a browser hasn't been tested.
+
 # OpenMCM2 0.9.12
 
 **Split screen, and bind any input you like.**
