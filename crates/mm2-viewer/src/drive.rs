@@ -404,6 +404,8 @@ pub struct Drive {
     /// A monster truck (crate::mtm_trucks): driven by that game's own
     /// truck physics.
     pub truck: Option<Box<crate::mtm_trucks::Ride>>,
+    /// The player looks back (the Reverse Cam's button held).
+    pub look_back: bool,
 }
 
 fn right_of(up: Vec3, forward: Vec3) -> Vec3 {
@@ -475,6 +477,7 @@ impl Drive {
             voice: crate::drive_sound::voice(model, kind),
             upset: 0.0,
             truck,
+            look_back: false,
         })
     }
 
@@ -520,6 +523,7 @@ impl Drive {
             voice: crate::drive_sound::voice(&model.model, c.kind),
             upset: 0.0,
             truck: None,
+            look_back: false,
         }
     }
 
@@ -569,6 +573,7 @@ impl Drive {
             Kind::Plane => format!("Flying the {}: gas for power, lean back to climb, steer to bank. V or D-pad down to get out.", self.name),
             Kind::Hover => format!("Flying the {}: gas to climb, brake to sink, lean to go, steer to turn. V or D-pad down to get out.", self.name),
             Kind::Rail => format!("Driving the {}: gas and brake set the train's speed. V or D-pad down to get out.", self.name),
+            Kind::Car if self.truck.is_some() => format!("Driving the {}. C for the cab view. V or D-pad down to get out.", self.name),
             Kind::Car => format!("Driving the {}. V or D-pad down to get out.", self.name),
         }
     }
@@ -644,6 +649,25 @@ impl Drive {
                 break;
             }
         }
+        // Another monster truck, parked: as round as it is wide, near enough.
+        if hit_normal.is_none() {
+            let mine = match self.seat {
+                Seat::Car(i) => i,
+                Seat::Air(_) => usize::MAX,
+            };
+            let reach = self.car.half_track * 2.0 + 2.0;
+            for (i, other) in traffic.cars.iter().enumerate() {
+                if i == mine || !crate::mtm_trucks::is_truck(&other.model) {
+                    continue;
+                }
+                let away = at - other.vehicle.position;
+                let level = Vec3::new(away.x, 0.0, away.z);
+                if away.y.abs() < 7.0 && level.length() < reach && t.velocity().dot(level) < 0.0 {
+                    hit_normal = Some(level.normalize_or(-forward));
+                    break;
+                }
+            }
+        }
         if let Some(n) = hit_normal {
             let v = t.velocity();
             let into = v.dot(n);
@@ -668,7 +692,7 @@ impl Drive {
         } else {
             self.upset = 0.0;
         }
-        let (at, forward, up) = t.pose();
+        let (at, forward, up) = t.seen();
         self.position = at;
         self.forward = forward;
         self.up = up;

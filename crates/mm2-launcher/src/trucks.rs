@@ -83,7 +83,8 @@ fn spawn(run: impl FnOnce(&Progress) -> Result<(), String> + Send + 'static) -> 
     progress
 }
 
-/// Downloads the MTM2 trial, checks it and keeps its trucks archive.
+/// Downloads the MTM2 trial, checks it and keeps its trucks, sounds and
+/// cockpit archives.
 pub fn install_trial() -> Arc<Progress> {
     spawn(|p| {
         let d = dir();
@@ -167,6 +168,28 @@ pub fn install_free() -> Arc<Progress> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With `MTM2_DOWNLOAD` set (and `MM2_USER_DIR` a scratch folder): both
+    /// real downloads, as the card's buttons run them.
+    #[test]
+    fn downloads_the_trucks() {
+        if std::env::var_os("MTM2_DOWNLOAD").is_none() {
+            return;
+        }
+        for (install, trucks) in [(install_trial as fn() -> Arc<Progress>, 4), (install_free, 12)] {
+            let p = install();
+            while p.result.lock().unwrap().is_none() {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            p.result.lock().unwrap().clone().unwrap().unwrap();
+            assert_eq!(count(&dir()), trucks);
+        }
+        assert_eq!(found(""), (true, true, None));
+        for f in [mtm2_trial::SOUNDS, mtm2_trial::COCKPIT, FREE_SOUNDS] {
+            assert!(dir().join(f).is_file(), "{f}");
+        }
+        assert!(!dir().join("MtM2trial.zip").exists());
+    }
 
     #[test]
     fn counts_trucks_in_a_pod() {

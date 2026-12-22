@@ -294,6 +294,27 @@ impl Pads {
         }
     }
 
+    /// The pads plugged in, each by a number of its own, in the order
+    /// they came (split screen gives each player one).
+    pub fn ids(&self) -> Vec<usize> {
+        match &self.from {
+            #[cfg(feature = "gamepad")]
+            From::Gilrs(g) => g.ids(),
+            From::Front { now, .. } => now.map(|_| vec![0]).unwrap_or_default(),
+        }
+    }
+
+    /// Split screen: reads only pad `id` (from [`Pads::ids`]) from now,
+    /// for one player's input, or with `Some(None)` no pad at all; `None`
+    /// reads all of them again.
+    pub fn set_only(&mut self, only: Option<Option<usize>>) {
+        match &mut self.from {
+            #[cfg(feature = "gamepad")]
+            From::Gilrs(g) => g.set_only(only),
+            From::Front { .. } => {}
+        }
+    }
+
     /// Whether a pad or stick is plugged in.
     pub fn has_pad(&self) -> bool {
         match &self.from {

@@ -97,7 +97,8 @@ in the download and the browser.
 Turn on **Monster trucks** in Extras and Monster Truck Madness 2 trucks park
 by the start of every outdoor track. In Practice or free roam, ride up to one
 and press **V** to drive it with MTM2's own truck physics and engine
-sounds: springs, tyres, gears and engine. The trucks come from your own MTM2 folder (fan trucks too),
+sounds: springs, tyres, gears and engine. **C** goes in and out of the cab
+view, with MTM2's own cockpit from the trial or your own folder. The trucks come from your own MTM2 folder (fan trucks too),
 Microsoft's free MTM2 trial from the Internet Archive, or eight free trucks
 from [openmtm2.github.io](https://openmtm2.github.io/freepack/). All are
 fetched on your own computer; none come with OpenMCM2.
@@ -393,6 +394,8 @@ MM2_DATA="/path/to/Motocross Madness 2" cargo test
 * Punit Ranjan ([punitr2007](https://github.com/punitr2007)) added NVIDIA
   frame generation (`--dlssg`). Stormy-Dev made the game a library other
   front ends can build on, and improved pad play. Thank you both.
+* Jake Richardson ([JRichardson-PGE](https://github.com/JRichardson-PGE))
+  added split screen and the More control bindings extra. Thank you, Jake.
 
 * Mike McCue's Harmonic Cycle tracks (2000 to 2003) are listed in the
   launcher's Classic tracks card with his name on them. Thank you, Mike.
@@ -402,7 +405,9 @@ MM2_DATA="/path/to/Motocross Madness 2" cargo test
   in `vendor/openphotex` with its licence) to read MTM2's trucks and drive
   them with MTM2's truck physics. The eight free trucks are Cale's HD Truck
   Pack 2.1, downloaded from the OpenMTM2 project's site with his leave, with
-  that pack's engine sounds (Freesound recordings, CC0). Thank you all.
+  that pack's engine sounds (Freesound recordings, CC0). MTM2's own engine
+  sounds and cab view come from the free MTM2 trial or the player's own copy,
+  on their machine. Thank you all.
 
 * The Indeo 5 decoder in `crates/mm2-indeo` is a port of
   [FFmpeg](https://ffmpeg.org)'s, by Maxim Poliakovski, and keeps FFmpeg's

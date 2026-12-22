@@ -2,7 +2,8 @@
 //! 1998 (`MtM2trial.EXE`, zipped as `MtM2trial.zip` by the Internet
 //! Archive): one installer with a Microsoft cabinet inside, holding the
 //! game's archives. Its trucks archive, `TRUCK2X.POD` (four trucks with
-//! their tyres and art), is all the monster trucks extra reads.
+//! their tyres and art), and its sounds and cockpit archives are all the
+//! monster trucks extra reads.
 //!
 //! Nothing of the trial is shipped with the port: the launcher and the
 //! browser page fetch it from [`URL`] when the player asks, and check it
@@ -25,6 +26,8 @@ pub const INSTALLER: &str = "MtM2trial.EXE";
 pub const TRUCKS: &str = "TRUCK2X.POD";
 /// The trial's sounds archive: the trucks' engines among them.
 pub const SOUNDS: &str = "SOUNDX.POD";
+/// The trial's cockpit archive: the trucks' view from the cab.
+pub const COCKPIT: &str = "COCKPIT.POD";
 
 /// Whether `bytes` look like the trial: the Internet Archive's zip, or
 /// the installer. Cheap; [`unpack`] does the real check.
@@ -82,9 +85,10 @@ fn installer_from_zip(zip: &[u8]) -> Result<Vec<u8>> {
     Err(BAD)
 }
 
-/// The trial's trucks and sounds archives ([`TRUCKS`], [`SOUNDS`]), by
-/// those names, from the Internet Archive's zip or the installer itself.
-/// The trucks must be there; the sounds are kept when they are.
+/// The trial's trucks, sounds and cockpit archives ([`TRUCKS`],
+/// [`SOUNDS`], [`COCKPIT`]), by those names, from the Internet Archive's
+/// zip or the installer itself. The trucks must be there; the others are
+/// kept when they are.
 pub fn unpack(bytes: &[u8]) -> Result<Vec<(&'static str, Vec<u8>)>> {
     const NOT_TRIAL: Error = Error::Corrupt("this isn't the Monster Truck Madness 2 trial (MtM2trial.EXE)");
     let unzipped;
@@ -107,7 +111,7 @@ pub fn unpack(bytes: &[u8]) -> Result<Vec<(&'static str, Vec<u8>)>> {
             continue;
         }
         let mut out = Vec::new();
-        for want in [TRUCKS, SOUNDS] {
+        for want in [TRUCKS, SOUNDS, COCKPIT] {
             let Some(name) = find(want) else {
                 continue;
             };
@@ -144,7 +148,7 @@ mod tests {
         let bytes = std::fs::read(path).unwrap();
         assert!(looks_like(&bytes));
         let pods = unpack(&bytes).unwrap();
-        assert_eq!(pods.iter().map(|p| p.0).collect::<Vec<_>>(), [TRUCKS, SOUNDS]);
+        assert_eq!(pods.iter().map(|p| p.0).collect::<Vec<_>>(), [TRUCKS, SOUNDS, COCKPIT]);
         let text = String::from_utf8_lossy(&pods[0].1);
         for t in ["EXECUTE.TRK", "FIRESTN.TRK", "SNAKEBIT.TRK", "STINGER.TRK"] {
             assert!(text.contains(t), "{t}");

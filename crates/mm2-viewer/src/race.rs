@@ -2433,6 +2433,31 @@ pub struct Race {
     /// The computer riders' smoothed air lean, one for all of them
     /// (0x57dc10).
     air_lean: f32,
+    /// Split screen (the fork's): the other players at this computer,
+    /// each with a bike, input and camera of their own. The first player
+    /// is the race's own fields (`player`, `chase` and the rest); see
+    /// [`Race::swap_seat`].
+    pub seats: Vec<Seat>,
+}
+
+/// Another player at this computer in a split-screen race: what the race
+/// keeps for the player in its own fields, for this one.
+#[derive(Clone)]
+pub struct Seat {
+    pub player: usize,
+    pub chase: Chase,
+    pub cam_keys: crate::ride::CamKeys,
+    pub cam_head: Option<Vec3>,
+    pub watched: Option<usize>,
+    pub input: Option<crate::input::StepInput>,
+    pub feel: Option<Feel>,
+    pub buttons: [bool; 2],
+    pub actions: [bool; 2],
+    pub popup: Option<(f32, f32, f32)>,
+    /// The frame's controls, when there is no step input.
+    pub controls: Controls,
+    /// The camera's eye and target, as last worked out.
+    pub eye: (Vec3, Vec3),
 }
 
 /// One trick's motions: the rider's and the bike's, their rate and length.
@@ -2605,14 +2630,16 @@ impl Race {
             podium_order: None,
             tag: None,
             air_lean: 0.0,
+            seats: Vec::new(),
         };
         race.restart(ground);
         Some(race)
     }
 
     pub fn restart(&mut self, ground: &TrackGround) {
+        let humans: Vec<usize> = self.humans();
         for (i, r) in self.racers.iter_mut().enumerate() {
-            let me = (i == self.player).then_some(&self.spec);
+            let me = humans.contains(&i).then_some(&self.spec);
             let old = std::mem::replace(r, Racer::new(ground, r.object, r.start, r.skill, me));
             // The rider's own settings stay.
             if let (Bike::Player(was), Bike::Player(b)) = (&old.bike, &mut r.bike) {
@@ -2636,6 +2663,83 @@ impl Race {
         self.popup = None;
         let me = &self.racers[self.player].bike;
         self.chase = self.chase.restart(me.position(), me.forward());
+        for seat in &mut self.seats {
+            seat.popup = None;
+            let me = &self.racers[seat.player].bike;
+            seat.chase = seat.chase.restart(me.position(), me.forward());
+        }
+    }
+
+    /// The racers ridden at this computer: the player, then the other
+    /// seats' (split screen).
+    pub fn humans(&self) -> Vec<usize> {
+        std::iter::once(self.player).chain(self.seats.iter().map(|s| s.player)).collect()
+    }
+
+    /// Whether racer `i` is ridden at this computer.
+    pub fn is_human(&self, i: usize) -> bool {
+        i == self.player || self.seats.iter().any(|s| s.player == i)
+    }
+
+    /// Makes racer `i` another player's at this computer (split screen):
+    /// on the player's bike, with a camera of its own.
+    pub fn add_seat(&mut self, ground: &TrackGround, i: usize) {
+        if i >= self.racers.len() || self.is_human(i) {
+            return;
+        }
+        let r = &mut self.racers[i];
+        let old = std::mem::replace(r, Racer::new(ground, r.object, r.start, r.skill, Some(&self.spec)));
+        r.timing = old.timing;
+        r.lap_gap = old.lap_gap;
+        if let Some(c) = &self.course {
+            r.target = c.nearest(r.bike.position());
+        }
+        // The first player's riding settings.
+        if let Bike::Player(me) = &self.racers[self.player].bike {
+            let (gas, brake, sliders, fixed) = (me.gas_gyro, me.brake_gyro, me.sliders, me.fixed_step);
+            if let Bike::Player(b) = &mut self.racers[i].bike {
+                b.gas_gyro = gas;
+                b.brake_gyro = brake;
+                b.sliders = sliders;
+                b.fixed_step = fixed;
+            }
+        }
+        let me = &self.racers[i].bike;
+        self.seats.push(Seat {
+            player: i,
+            chase: Chase::new(Vec3::ZERO, Vec3::Z).restart(me.position(), me.forward()),
+            cam_keys: Default::default(),
+            cam_head: None,
+            watched: None,
+            input: None,
+            // Made for this rider's own models when first wanted.
+            feel: None,
+            buttons: [false; 2],
+            actions: [false; 2],
+            popup: None,
+            controls: Controls::default(),
+            eye: (me.position(), me.position() + me.forward()),
+        });
+    }
+
+    /// Swaps the race's player fields with seat `k`'s (from 1; 0 does
+    /// nothing): between two swaps, everything the race does for "the
+    /// player" (the camera, the quick get-up, the display) it does for
+    /// that seat's player. Swap again to put them back.
+    pub fn swap_seat(&mut self, k: usize) {
+        let Some(seat) = k.checked_sub(1).and_then(|k| self.seats.get_mut(k)) else {
+            return;
+        };
+        std::mem::swap(&mut self.player, &mut seat.player);
+        std::mem::swap(&mut self.chase, &mut seat.chase);
+        std::mem::swap(&mut self.cam_keys, &mut seat.cam_keys);
+        std::mem::swap(&mut self.cam_head, &mut seat.cam_head);
+        std::mem::swap(&mut self.watched, &mut seat.watched);
+        std::mem::swap(&mut self.input, &mut seat.input);
+        std::mem::swap(&mut self.feel, &mut seat.feel);
+        std::mem::swap(&mut self.buttons, &mut seat.buttons);
+        std::mem::swap(&mut self.actions, &mut seat.actions);
+        std::mem::swap(&mut self.popup, &mut seat.popup);
     }
 
     /// The fork's quick get-up for the player: a crash ends now, as when
@@ -2781,8 +2885,12 @@ impl Race {
             };
             let mut shells: Vec<Option<mm2_physics::collision::Solid>> =
                 (0..self.racers.len()).map(|i| if self.away(i) { None } else { shell(&self.racers[i]) }).collect();
+            let humans = self.humans();
             for (i, r) in self.racers.iter_mut().enumerate() {
-                let computer = i != self.player || self.autopilot;
+                // Another player at this computer (split screen), and
+                // which seat.
+                let seat = self.seats.iter().position(|s| s.player == i);
+                let computer = !humans.contains(&i) || (i == self.player && self.autopilot);
                 let ai = matches!(r.bike, Bike::Computer(_));
                 // A crashed computer rider is on the full model, which
                 // steps in whole 0.02 s steps like the player's, each
@@ -2797,7 +2905,7 @@ impl Race {
                 };
                 // The controller tries its trick before the model steps
                 // (0x414000 → 0x415170), on the frame's starting state.
-                let pick = if i != self.player && first && racing && ai_dt > 0.0 {
+                let pick = if !humans.contains(&i) && first && racing && ai_dt > 0.0 {
                     r.ai_trick(ground, self.level, self.stunt_event, &mut self.seed, ai_dt)
                 } else {
                     None
@@ -2847,7 +2955,10 @@ impl Race {
                     },
                     (Some(course), true) => r.drive(course),
                     (None, true) => r.roam(ground.terrain.scale, &mut self.seed),
-                    (_, false) => controls,
+                    (_, false) => match seat {
+                        Some(k) => self.seats[k].controls,
+                        None => controls,
+                    },
                 };
                 if let Bike::Player(b) = &mut r.bike {
                     // The game holds the player's bike itself, engine running.
@@ -2869,7 +2980,14 @@ impl Race {
                 }
                 let trick = r.trick_motion(&self.tricks);
                 let taunt = r.taunt.map(|(_, p)| p);
-                match (&mut r.bike, &mut self.input) {
+                let (input, feel) = match seat {
+                    Some(k) => {
+                        let s = &mut self.seats[k];
+                        (&mut s.input, &mut s.feel)
+                    }
+                    None => (&mut self.input, &mut self.feel),
+                };
+                match (&mut r.bike, input) {
                     (Bike::Player(b), Some(input)) if !computer && self.fixed_step => {
                         if first {
                             b.fixed_step = true;
@@ -2877,7 +2995,6 @@ impl Race {
                             // The whole frame's steps at once, as
                             // `Bike::step` does, each with its own input
                             // and the rider posed for it.
-                            let feel = &mut self.feel;
                             let start = frame_start;
                             // The crash restart place from the last upright
                             // spot before each step, not once a frame, so a
@@ -2911,23 +3028,30 @@ impl Race {
                 if first && shells[i].is_some() {
                     shells[i] = shell(r);
                 }
-                let scored = if i == self.player {
+                let scored = if humans.contains(&i) {
+                    let (actions, buttons, popup) = match seat {
+                        Some(k) => {
+                            let s = &mut self.seats[k];
+                            (s.actions, s.buttons, &mut s.popup)
+                        }
+                        None => (self.actions, self.buttons, &mut self.popup),
+                    };
                     if let Bike::Player(b) = &mut r.bike {
-                        if self.actions[0] && !busy {
+                        if actions[0] && !busy {
                             b.dump();
                         }
                     }
-                    let s = r.tricks(c, self.buttons, &self.tricks, step, None);
+                    let s = r.tricks(c, buttons, &self.tricks, step, None);
                     if let Some((base, m)) = s {
-                        self.popup = Some((self.time, base, m));
+                        *popup = Some((self.time, base, m));
                     }
                     // A crash takes the score away once it is 2 s old (0x48dc70).
-                    if let Some((at, _, _)) = self.popup {
+                    if let Some((at, _, _)) = *popup {
                         if r.bike.crashed() && self.time - at > crate::popup::CRASHED_LIFE {
-                            self.popup = None;
+                            *popup = None;
                         }
                     }
-                    r.taunting(&places, i, self.actions[1], step);
+                    r.taunting(&places, i, actions[1], step);
                     s
                 } else if racing {
                     // The controller runs once a frame.
@@ -2943,7 +3067,7 @@ impl Race {
                 if crashed && !r.was_crashed && racing && r.finished.is_none() {
                     let seed = &mut self.seed;
                     let (repair, medical) =
-                        mm2_physics::career::crash_units(i != self.player, || {
+                        mm2_physics::career::crash_units(!humans.contains(&i), || {
                             *seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
                             (*seed >> 8) as f32 / (1u32 << 24) as f32
                         });
@@ -3021,7 +3145,7 @@ impl Race {
                         Bike::Player(b) => Some(b.upright_at),
                         _ => (!crashed).then(|| r.bike.position()),
                     };
-                    let upright = upright.filter(|_| self.gates.is_empty() && (self.wreck_reset || i != self.player));
+                    let upright = upright.filter(|_| self.gates.is_empty() && (self.wreck_reset || !humans.contains(&i)));
                     if let Some(at) = upright {
                         // The player's target follows the upright spot, not
                         // the sliding wreck sampled once per step, so the
@@ -3075,6 +3199,18 @@ impl Race {
             self.flag_girl
                 .update(self.time, me.laps, self.laps, me.finished.is_some(), ahead, behind);
         }
+        // Each seat's camera (split screen), then the player's.
+        for k in 1..=self.seats.len() {
+            self.swap_seat(k);
+            let eye = self.follow(ground, dt);
+            self.swap_seat(k);
+            self.seats[k - 1].eye = eye;
+        }
+        self.follow(ground, dt)
+    }
+
+    /// The chase camera on the rider watched.
+    fn follow(&mut self, ground: &TrackGround, dt: f32) -> (Vec3, Vec3) {
         let watched = &self.racers[self.watching()];
         let me = crate::ride::Followed {
             head: self.cam_head,
@@ -3312,9 +3448,11 @@ impl Race {
         let mut timings: Vec<Timing> = self.racers.iter().map(|r| r.timing.clone()).collect();
         race::behind_leader(&order, &mut timings, !self.gates.is_empty());
         let me = self.player;
-        let player_done = self.racers[me].finished.is_some();
+        let humans = self.humans();
+        // Split screen: the rest are timed once every player is in.
+        let player_done = humans.iter().all(|&h| self.racers[h].finished.is_some());
         if player_done && self.laps < ENDLESS {
-            let computer: Vec<bool> = (0..self.racers.len()).map(|i| i != me).collect();
+            let computer: Vec<bool> = (0..self.racers.len()).map(|i| !humans.contains(&i)).collect();
             let player_lap = timings[me].lap_time;
             let seed = &mut self.seed;
             race::finish_the_rest(

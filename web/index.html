@@ -553,15 +553,15 @@
     <summary>Monster trucks</summary>
     <fieldset>
       <legend>Trucks to drive</legend>
-      <p class="hint" title="Monster Truck Madness 2 trucks parked by the start of every outdoor track. In Practice and free roam, ride up to one and press V (or the pad's D-pad down) to get in and drive it with MTM2's own truck physics. V again puts you back on your bike. Turn Monster trucks on under Extras (getting trucks here turns it on). Truck physics: OpenPhotex by Juan Pablo Utreras (Apache-2.0). None of the trucks come with OpenMCM2 itself: they're kept only in this browser.">Get some trucks, then ride up to one and press V.</p>
+      <p class="hint" title="Monster Truck Madness 2 trucks parked by the start of every outdoor track. In Practice and free roam, ride up to one and press V (or the pad's D-pad down) to get in and drive it with MTM2's own truck physics. C goes in and out of the cab view. V again puts you back on your bike. Turn Monster trucks on under Extras (getting trucks here turns it on). Truck physics: OpenPhotex by Juan Pablo Utreras (Apache-2.0). None of the trucks come with OpenMCM2 itself: they're kept only in this browser.">Get some trucks, then ride up to one and press V.</p>
       <p id="mtmstatus" class="hint" aria-live="polite">No trucks kept in this browser.</p>
       <div class="row">
         <button type="button" id="getfreetrucks"
           title="Eight trucks made by Cale (HD Truck Pack 2.1, repainted), from the standalone pack of the MTM2 remake at openmtm2.github.io, used with his leave. With the pack's engine sounds (free recordings), used when you have no MTM2 sounds. Downloaded from their site (16 MB) and kept in this browser.">Get free trucks (16 MB)</button>
         <button type="button" id="gettrialtrucks"
-          title="Microsoft's free 1998 trial of Monster Truck Madness 2, from the Internet Archive (18 MB): Executioner, Firestone, Snake Bite and Stinger, with MTM2's own engine sounds. Kept in this browser.">Get MTM2 trial trucks (18 MB)</button>
+          title="Microsoft's free 1998 trial of Monster Truck Madness 2, from the Internet Archive (18 MB): Executioner, Firestone, Snake Bite and Stinger, with MTM2's own engine sounds and cab view. Kept in this browser.">Get MTM2 trial trucks (18 MB)</button>
         <label class="button plainbutton" for="mtmfiles"
-          title="Your own Monster Truck Madness 2 .pod files: single .pod trucks (fan trucks work too), and the game's SOUND.POD for its engine sounds. Only .pod files are kept in this browser; nothing is uploaded.">Your MTM2 .pod files</label>
+          title="Your own Monster Truck Madness 2 .pod files: single .pod trucks (fan trucks work too), the game's SOUND.POD for its engine sounds and COCKPIT.POD for its cab view. Only .pod files are kept in this browser; nothing is uploaded.">Your MTM2 .pod files</label>
         <button type="button" class="ghost" id="forgettrucks" hidden
           title="Takes the trucks out of this browser again.">Remove them</button>
       </div>
@@ -3122,9 +3122,10 @@ async function podNames(blob) {
 async function podTrucks(blob) {
   return (await podNames(blob)).filter((n) => /\.trk$/i.test(n)).length;
 }
-// Whether a .pod holds MTM2's engine sounds (the game's SOUND.POD).
-async function podEngine(blob) {
-  return (await podNames(blob)).some((n) => /startidl\.wav$/i.test(n));
+// Whether a .pod holds MTM2's engine sounds (the game's SOUND.POD) or its
+// cockpit (COCKPIT.POD).
+async function podExtras(blob) {
+  return (await podNames(blob)).some((n) => /(startidl\.wav|powerbig\.480)$/i.test(n));
 }
 function mtmSay(text) {
   $("mtmstatus").textContent = text;
@@ -3197,9 +3198,9 @@ $("mtmfiles").addEventListener("change", async (e) => {
   const files = [...e.target.files].filter((f) => /\.pod$/i.test(f.name));
   e.target.value = "";
   const list = [];
-  for (const f of files) if ((await podTrucks(f).catch(() => 0)) > 0 || (await podEngine(f).catch(() => false))) list.push([`/mtm2/${f.name}`, f]);
+  for (const f of files) if ((await podTrucks(f).catch(() => 0)) > 0 || (await podExtras(f).catch(() => false))) list.push([`/mtm2/${f.name}`, f]);
   if (!list.length) {
-    mtmSay("None of those .pod files hold a truck or MTM2's sounds.");
+    mtmSay("None of those .pod files hold a truck, MTM2's sounds or its cockpit.");
     return;
   }
   try {

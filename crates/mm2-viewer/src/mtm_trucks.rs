@@ -20,7 +20,7 @@ use openphotex::model::bin::{parse_bin, BinKind, BIN_UV_SCALE};
 use mm2_formats::wav::Sound;
 use openphotex::pod::{parse_pod_prefix, PodArchive, PodEntry};
 use openphotex::texture::act::decode_act_palette;
-use openphotex::texture::bundled_palettes::bundled_palette;
+use openphotex::texture::bundled_palettes::{bundled_palette, BundledPaletteId};
 use openphotex::texture::palette_rank::{palette_candidates, PaletteCandidate, PaletteCandidateOptions, PaletteTextureKind};
 use openphotex::texture::raw::{decode_raw_texture, raw_texture_side, DecodeRawTextureOptions, RawTextureFamily};
 use openphotex::truck::manifest::{parse_truck_manifest, TruckManifest};
@@ -48,6 +48,8 @@ pub const BROWSER_FOLDER: &str = "/mtm2";
 const FREE_PODS: [&str; 2] = ["OTRUCKS2.POD", "OSOUND.POD"];
 /// The simulation's fixed step, s (the game's 60 Hz).
 const STEP: f64 = 1.0 / 60.0;
+/// Slower than this, ft/s, holding the brake backs the truck up.
+const CREEP: f64 = 4.0;
 /// The tyre frames and hub frames, in the simulation's order: front
 /// right, front left, rear right, rear left.
 pub const HUBS: [&str; 4] = ["MtmHubFR", "MtmHubFL", "MtmHubRR", "MtmHubRL"];
@@ -149,7 +151,7 @@ pub struct Pods {
 }
 
 impl Pods {
-    fn mount(folders: &[PathBuf]) -> Pods {
+    pub fn mount(folders: &[PathBuf]) -> Pods {
         let mut pods = Vec::new();
         for dir in folders {
             let mut files: Vec<PathBuf> = crate::fs::read_dir(dir)
@@ -205,6 +207,21 @@ impl Pods {
         let &(i, j) = self.index.get(&normal(path))?;
         let pod = &self.pods[i];
         pod.read(&pod.archive.entries[j])
+    }
+
+    /// How long a file of the archives is, if it is there.
+    pub fn entry_len(&self, path: &str) -> Option<usize> {
+        self.entry(path).map(|e| e.length as usize)
+    }
+
+    /// `ART\<stem>.ACT`, or the game's METALCR2 where there is none.
+    pub fn palette_named(&self, stem: &str) -> Option<Vec<u8>> {
+        let stem = stem.rsplit_once('.').map_or(stem, |(s, _)| s);
+        self.read(&format!("ART\\{stem}.ACT"))
+            .or_else(|| self.read("ART\\METALCR2.ACT"))
+            .and_then(|b| decode_act_palette(&b))
+            .or_else(|| decode_act_palette(bundled_palette(BundledPaletteId::Metalcr2Mtm1)))
+            .filter(|p| p.len() >= 768)
     }
 
     /// Each truck file (`TRUCK\<NAME>.TRK`), by name.
@@ -324,7 +341,7 @@ fn pod_ini(dir: &Path) -> Vec<String> {
 
 static PODS: Mutex<Option<Arc<Pods>>> = Mutex::new(None);
 
-/// The archives, read once (again after [`forget`]).
+/// The archives, read once.
 pub fn pods() -> Arc<Pods> {
     let mut held = PODS.lock().unwrap_or_else(|e| e.into_inner());
     held.get_or_insert_with(|| {
@@ -358,11 +375,6 @@ fn unpack_trial_in_browser() {
     }
 }
 
-/// Forgets the archives read, so trucks downloaded since are found.
-pub fn forget() {
-    *PODS.lock().unwrap_or_else(|e| e.into_inner()) = None;
-}
-
 /// One truck to drive.
 #[derive(Debug, Clone)]
 pub struct Truck {
@@ -370,8 +382,6 @@ pub struct Truck {
     pub model: String,
     /// How high its body stands over level ground, ft.
     pub lift: f32,
-    /// Its own name ("Executioner").
-    pub name: String,
 }
 
 /// Every truck the archives hold whose body is there too.
@@ -385,7 +395,7 @@ pub fn trucks() -> Vec<Truck> {
             pods.entry(&model_path(body))?;
             let stem = file.rsplit_once('.').map_or(file.as_str(), |(s, _)| s);
             let model = format!("{PREFIX}{}.slt", stem.to_ascii_lowercase());
-            Some(Truck { lift: lift(&model), model, name: trk.truck_name.trim().to_string() })
+            Some(Truck { lift: lift(&model), model })
         })
         .collect()
 }
@@ -574,6 +584,18 @@ fn read_part(pods: &Pods, name: &str) -> Option<Part> {
     Some(Part { groups, normals })
 }
 
+/// A flat-coloured model's triangles seen from the front, by colour.
+pub fn flat_shapes(pods: &Pods, name: &str) -> Vec<([u8; 3], Vec<[f32; 2]>)> {
+    read_part(pods, name)
+        .map(|p| {
+            p.groups
+                .into_iter()
+                .map(|(look, at, _)| (if let Look::Flat(c) = look { c } else { [255; 3] }, at.iter().map(|p| [p[0], p[1]]).collect()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// A texture of the archives, RGBA, with its size.
 fn texture(pods: &Pods, name: &str, cutout: bool) -> Option<(u32, u32, Vec<u8>)> {
     let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
@@ -743,6 +765,8 @@ pub struct Ride {
     /// Time not yet run, s.
     owed: f64,
     shift: (bool, bool),
+    /// Its pose a step ago, for drawing between steps.
+    last: (Vec3, Vec3, Vec3),
 }
 
 impl Ride {
@@ -753,7 +777,9 @@ impl Ride {
         // Its wheels on the ground: the body stands its hubs' height up.
         let pos = [at.x as f64, at.y as f64 + rest_lift(&params) + 0.5, at.z as f64];
         let state = create_truck_state(&pos, heading, openphotex_sim::mtm2::gear::FIRST, Some(&params));
-        Some(Ride { model: model.to_string(), state, params, owed: 0.0, shift: (false, false) })
+        let mut ride = Ride { model: model.to_string(), state, params, owed: 0.0, shift: (false, false), last: Default::default() };
+        ride.last = ride.pose();
+        Some(ride)
     }
 
     /// Runs it on by `dt`: `throttle` and `brake` 0..1, `steer` -1..1
@@ -767,8 +793,13 @@ impl Ride {
         let mut first = true;
         while self.owed >= STEP {
             self.owed -= STEP;
+            self.last = self.pose();
             let s = &mut self.state;
-            let ctx = ControlContext { dt: STEP, auto_shift: self.params.auto_shift, forward_speed: s.bvel[2], ..Default::default() };
+            // MTM2 goes into reverse once the brake has stopped the truck
+            // dead, which one creeping down a slope or against a wall
+            // never is: a walking pace counts as stopped here.
+            let forward_speed = if s.bvel[2] < CREEP { s.bvel[2].min(0.0) } else { s.bvel[2] };
+            let ctx = ControlContext { dt: STEP, auto_shift: self.params.auto_shift, forward_speed, ..Default::default() };
             let keys = KeyInput {
                 accelerate: throttle > 0.5,
                 brake: brake > 0.5,
@@ -797,6 +828,25 @@ impl Ride {
         let m = &self.state.matrix;
         let v = |a: f64, b: f64, c: f64| Vec3::new(a as f32, b as f32, c as f32);
         (v(self.state.pos[0], self.state.pos[1], self.state.pos[2]), v(m[2], m[5], m[8]), v(m[1], m[4], m[7]))
+    }
+
+    /// Where to draw it: between its last two steps by the time not yet
+    /// run, so it moves evenly at any frame rate.
+    pub fn seen(&self) -> (Vec3, Vec3, Vec3) {
+        let (a, b) = (self.last, self.pose());
+        // Set down somewhere else.
+        if a.0.distance(b.0) > 20.0 {
+            return b;
+        }
+        let t = (self.owed / STEP).clamp(0.0, 1.0) as f32;
+        let forward = a.1.lerp(b.1, t).normalize_or(b.1);
+        let up = a.2.lerp(b.2, t);
+        (a.0.lerp(b.0, t), forward, (up - forward * up.dot(forward)).normalize_or(b.2))
+    }
+
+    /// The front wheels' steer, rad, right above 0.
+    pub fn steer(&self) -> f32 {
+        self.state.controls.steer as f32
     }
 
     /// Moves it to `at` going at `velocity` (game axes), as a wall it ran
