@@ -69,6 +69,8 @@ mod mm1_tracks;
 mod mm1_rides;
 mod ride_fit;
 mod drive;
+mod mtm_cab;
+mod mtm_trucks;
 mod drive_sound;
 mod help;
 mod addons;
@@ -802,6 +804,10 @@ fn prepare() -> Result<Option<App>, BoxError> {
             let mut elapsed = 0.0;
             let mut k = 0usize;
             let mut driving: Option<drive::Drive> = None;
+            // `--cab`: a monster truck is seen from its cab.
+            if args.iter().any(|a| a == "--cab") {
+                mtm_cab::toggle();
+            }
             while elapsed < seconds {
                 while next < frames.len() && frames[next] <= r.time + 1e-4 {
                     next += 1;
@@ -937,7 +943,8 @@ fn prepare() -> Result<Option<App>, BoxError> {
                 if let Some(d) = &mut driving {
                     chase = d.camera(&track.terrain, frame);
                     if k % 30 == 0 {
-                        eprintln!("drive t {:.1} at {:.0?} speed {:.0} up {:.2?} fwd {:.2?} springs {:.2?}", r.time - script_at, d.position, d.speed, d.up, d.forward, d.springs);
+                        let over = d.position.y - ride::ground(&track.terrain, d.position.x, d.position.z);
+                        eprintln!("drive t {:.1} at {:.0?} speed {:.0} up {:.2?} fwd {:.2?} springs {:.2?} over the ground {over:.1}", r.time - script_at, d.position, d.speed, d.up, d.forward, d.springs);
                     }
                 }
                 if let Some(f) = &mut film {
@@ -2473,8 +2480,22 @@ fn drive_show(d: &drive::Drive, race: &Race, track: &Track, renderer: &mut Terra
         }
         drive::Seat::Car(c) => track.traffic.cars.get(c).and_then(|c| c.object),
     };
+    // From its own cab a truck isn't drawn: the cab is drawn over the track.
+    if let (Some(cab), Some(o)) = (mtm_cab::Cab::of(d), object) {
+        renderer.set_object_place(o, Mat4::from_cols(Vec4::ZERO, Vec4::ZERO, Vec4::ZERO, cab.eye.extend(1.0)));
+        return;
+    }
     if let Some(o) = object {
-        renderer.set_shadow([o, o], d.position + Vec3::Y * 2.0, track.sun);
+        renderer.set_shadow_sized([o, o], d.position + Vec3::Y * 2.0, track.sun, d.shadow_radius());
+    }
+    // A monster truck's wheels: each hub rides up and down on its spring
+    // and the front (and rear) ones steer; the tyres roll.
+    if let (Some(t), Some(o)) = (&d.truck, object) {
+        for (i, (slide, steer, roll)) in t.wheels().into_iter().enumerate() {
+            renderer.set_slide(o, mtm_trucks::HUBS[i], slide);
+            renderer.set_turn(o, mtm_trucks::HUBS[i], Vec3::Y, steer);
+            renderer.set_turn(o, mtm_trucks::TYRES[i], Vec3::X, roll);
+        }
     }
     // A parked craft's propellers and rotors turn while it is flown (one
     // in its own flight turns them in its motion).
@@ -3128,6 +3149,24 @@ async fn load_track_steps(
                 let gates: Vec<Vec3> = gate_list.iter().map(|g| g.position).collect();
                 let parked = scenery::parking(&terrain, course.as_ref(), &gates, (start.position, start.direction), &statics, &drive::FLEET);
                 eprintln!("{} parked vehicles to drive", parked.len());
+                for place in parked {
+                    let (at, look) = (Vec3::from(place.position), Vec3::from(place.look));
+                    let path = mm2_physics::procedural::Path { keys: vec![(0.0, at), (15.0, at + look)], fps: 15.0 };
+                    let mut vehicle = mm2_physics::procedural::Vehicle::new(path, 0.0, Vec3::ZERO);
+                    vehicle.position = at;
+                    vehicle.heading = look;
+                    vehicle.up = Vec3::Y;
+                    vehicles.push((traffic::PARKED, vehicle, place));
+                }
+            }
+            // Monster trucks (an extra): a row of them parked by the start
+            // of any outdoor track, to drive.
+            if mtm_trucks::on() && scene.stadium.is_none() {
+                let trucks = mtm_trucks::trucks();
+                let fleet: Vec<(&str, f32, f32, scenery::Park)> = trucks.iter().take(16).map(|t| (t.model.as_str(), 13.0, t.lift, scenery::Park::Lot)).collect();
+                let gates: Vec<Vec3> = gate_list.iter().map(|g| g.position).collect();
+                let parked = scenery::parking(&terrain, course.as_ref(), &gates, (start.position, start.direction), &statics, &fleet);
+                eprintln!("{} of {} monster trucks parked{}", parked.len(), trucks.len(), parked.first().map_or(String::new(), |p| format!(", the first at {:.0?}", p.position)));
                 for place in parked {
                     let (at, look) = (Vec3::from(place.position), Vec3::from(place.look));
                     let path = mm2_physics::procedural::Path { keys: vec![(0.0, at), (15.0, at + look)], fps: 15.0 };
@@ -4924,6 +4963,8 @@ struct Film {
     log: Option<(PathBuf, String)>,
     /// The vehicle the player drives, if any.
     drive: Option<drive::Drive>,
+    /// What is drawn over the picture: a monster truck's cab.
+    over: Option<(sprites::Sprites, ui::Ui)>,
     /// `MM2_FILM_BENCH`: each frame drawn and timed instead of saved
     /// (crate::bench), for finding where frames come late.
     bench: Option<bench::Bench>,
@@ -4939,7 +4980,7 @@ impl Film {
             .ok()
             .map(|f| (PathBuf::from(f), String::from("t,stage,motion,x,y,z,xx,xy,xz,yx,yy,yz,zx,zy,zz\n")));
         let bench = bench::Bench::wanted();
-        Ok(Film { device, queue, renderer, dir, from, size, next: from, shot: 0, log, drive: None, bench, step: 0.0 })
+        Ok(Film { device, queue, renderer, dir, from, size, next: from, shot: 0, log, drive: None, over: None, bench, step: 0.0 })
     }
 
     /// Poses the race at `clock` s into the ride, and films it.
@@ -5019,9 +5060,24 @@ impl Film {
         if own_view {
             camera.roll = race.camera_roll();
         }
+        let cab = self.drive.as_ref().and_then(mtm_cab::Cab::of);
+        if let Some(cab) = &cab {
+            camera = cab.camera(w as f32 / h as f32);
+        }
         let draw = self.renderer.render(&self.device, &self.queue, &view, (w, h), &camera, race.time);
-        let encoder = self.device.create_command_encoder(&Default::default());
+        let mut encoder = self.device.create_command_encoder(&Default::default());
         self.queue.submit([draw]);
+        if let Some(cab) = &cab {
+            let (sprites, ui) = self.over.get_or_insert_with(|| (sprites::Sprites::new(&self.device, format), ui::Ui::new(Path::new(""))));
+            let mut gfx = ui::Gfx { sprites, device: &self.device, queue: &self.queue };
+            let drawn = cab.draw(ui, &mut gfx, w as f32 / h as f32);
+            if !drawn {
+                cab.dials(ui, &mut gfx);
+            }
+            sprites.stretch = true;
+            sprites.widescreen = !drawn;
+            sprites.render(&self.device, &mut encoder, &view, (w, h), false);
+        }
         let out = dir.join(format!("{:04}.png", self.shot));
         self.shot += 1;
         save_png(&self.device, &self.queue, encoder.finish(), &target, &out)
@@ -7384,7 +7440,7 @@ impl App {
             self.leave_vehicle(true);
             return;
         }
-        if !self.follow || self.replay.is_some() || !tweaks::more().drive_vehicles {
+        if !self.follow || self.replay.is_some() || !(tweaks::more().drive_vehicles || mtm_trucks::on()) {
             return;
         }
         let practice = self.front.is_none() || self.race.as_ref().is_some_and(|r| r.practice);
@@ -7499,6 +7555,13 @@ impl App {
             }
             // The Helmet Cam (F1), straight in and out; the next view
             // (Numpad 5, 0x467ec0).
+            // At a monster truck's wheel: into its cab, and out behind it.
+            Extra::HelmetCam | Extra::ChangeView if self.follow && self.drive.as_ref().is_some_and(|d| d.truck.is_some()) => {
+                let name = mtm_cab::toggle();
+                if let Some((_, hud)) = &mut self.hud {
+                    hud.say(name);
+                }
+            }
             Extra::HelmetCam | Extra::ChangeView if self.follow => {
                 let name = self.race.as_mut().map(|r| if e == Extra::HelmetCam { r.toggle_helmet() } else { r.next_view() });
                 if let (Some(name), Some((_, hud))) = (name, &mut self.hud) {
@@ -8578,7 +8641,10 @@ impl App {
                 }
                 let (eye, target) = r.update(&track.ground(), controls, dt);
                 let (eye, target) = match &mut self.drive {
-                    Some(d) => d.camera(&track.terrain, dt),
+                    Some(d) => {
+                        d.look_back = acts[input::REVERSE_CAM];
+                        d.camera(&track.terrain, dt)
+                    }
                     None => (eye, target),
                 };
                 self.first_eye = (eye, target);
@@ -8662,6 +8728,9 @@ impl App {
                         Camera::looking_at(renderer::from_game(eye), renderer::from_game(target));
                     state.camera.fov = r.fov();
                     state.camera.roll = r.camera_roll();
+                    if let (Some(cab), Some(renderer)) = (self.drive.as_ref().and_then(mtm_cab::Cab::of), &state.renderer) {
+                        state.camera = cab.camera(renderer.aspect());
+                    }
                     return;
                 }
             }
@@ -8922,6 +8991,27 @@ impl App {
                     commands.push(encoder.finish());
                 }
             }
+            // A monster truck's cab, under the race's display.
+            let cab = self
+                .drive
+                .as_ref()
+                .filter(|_| self.follow && self.replay.is_none() && !self.photo && self.trailer.is_none())
+                .and_then(mtm_cab::Cab::of);
+            let mut cab_drawn = false;
+            if let (Some(cab), Some((ui, _))) = (&cab, &mut self.hud) {
+                let mut gfx = ui::Gfx { sprites: &mut s.sprites, device: &s.device, queue: &s.queue };
+                cab_drawn = cab.draw(ui, &mut gfx, size.0 as f32 / size.1.max(1) as f32);
+                if cab_drawn {
+                    let mut encoder = s.device.create_command_encoder(&Default::default());
+                    s.sprites.stretch = true;
+                    s.sprites.render(&s.device, &mut encoder, view, size, false);
+                    s.sprites.stretch = false;
+                    // Off to the card now: the display's sprites next free
+                    // the buffers these are drawn from.
+                    commands.push(encoder.finish());
+                    s.queue.submit(std::mem::take(&mut commands));
+                }
+            }
             if let (Some((ui, hud)), Some(race)) = (&mut self.hud, &self.race) {
                 let mut gfx = ui::Gfx {
                     sprites: &mut s.sprites,
@@ -8957,7 +9047,18 @@ impl App {
                     }
                     None => {
                         hud.builder_keys = self.builder_watch && self.builder.is_some() && !self.photo;
+                        // The bike's dials and lap panel make way for the
+                        // truck's own.
+                        let shown = hud.show;
+                        hud.driven = self.drive.as_ref().map(|d| d.velocity().length());
+                        if let Some(cab) = &cab {
+                            (hud.show.gauges, hud.show.stats) = (false, false);
+                            if !cab_drawn {
+                                cab.dials(ui, &mut gfx);
+                            }
+                        }
                         hud.draw(ui, &mut gfx, race, self.frame);
+                        hud.show = shown;
                         if self.pad_pause {
                             #[cfg(feature = "pads")]
                             let family = self.pads.as_ref().and_then(|p| p.info()).and_then(|i| i.family);

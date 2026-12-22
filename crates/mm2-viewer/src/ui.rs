@@ -534,6 +534,12 @@ impl Ui {
         );
     }
 
+    /// A triangle filled with `color`.
+    pub fn triangle(&mut self, gfx: &mut Gfx, [a, b, c]: [[f32; 2]; 3], color: [f32; 4]) {
+        let white = self.white(gfx);
+        gfx.sprites.corners(white, [a, b, c, c], color);
+    }
+
     /// One of the race's overlay pictures in `RES/GLOBAL.RES` (they carry
     /// their own alpha).
     pub fn overlay(&mut self, gfx: &mut Gfx, name: &str) -> Option<TextureId> {

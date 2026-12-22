@@ -290,6 +290,8 @@ pub struct Hud {
     looks: usize,
     /// The speed the dial shows, mph; in the air it winds down.
     shown: f32,
+    /// The speed of the vehicle the player drives (crate::drive), ft/s.
+    pub driven: Option<f32>,
     pub zoom: f32,
     /// The message showing and how long it has been up.
     message: Option<(String, f32)>,
@@ -314,6 +316,7 @@ impl Default for Hud {
             labels: Vec::new(),
             looks: 0,
             shown: 0.0,
+            driven: None,
             zoom: 2.0,
             message: None,
             told: false,
@@ -502,7 +505,10 @@ impl Hud {
 
         // Speedometer (0x51dfc0): the bike's speed whichever way it goes
         // (+0xbc, |velocity|), not just along its nose.
-        if bike.airborne() {
+        if let Some(speed) = self.driven {
+            // At the wheel of a vehicle, the vehicle's.
+            self.shown = speed * MPH;
+        } else if bike.airborne() {
             // 0.5 mph a frame at the game's 30 frames a second.
             self.shown = (self.shown - 0.5 * dt * 30.0).max(0.0);
         } else {

@@ -22,6 +22,7 @@ mod shared;
 mod shortcut;
 mod steam;
 mod tracks;
+mod trucks;
 mod update;
 
 use eframe::egui;
@@ -162,6 +163,8 @@ struct Launcher {
     demo_download: Option<Arc<freepack::Progress>>,
     /// The first Motocross Madness's demo being downloaded and unpacked.
     mm1_download: Option<Arc<freepack::Progress>>,
+    /// Monster trucks being downloaded (the MTM2 trial's or the free ones).
+    trucks_download: Option<Arc<freepack::Progress>>,
     /// A newer Free Pack, once looked for.
     pack_update: Slot<Option<freepack::Update>>,
     /// The new look menus alone being downloaded or updated.
@@ -629,6 +632,7 @@ impl Launcher {
             pack_download: None,
             demo_download: None,
             mm1_download: None,
+            trucks_download: None,
             pack_update: Arc::new(Mutex::new(None)),
             menus_download: None,
             menus_update: Arc::new(Mutex::new(None)),
@@ -865,6 +869,23 @@ impl Launcher {
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
         }
+        if let Some(p) = self.trucks_download.clone() {
+            let r = p.result.lock().unwrap().take();
+            if let Some(r) = r {
+                match r {
+                    Ok(_) => {
+                        // Downloaded trucks are for driving: the extra goes on.
+                        self.settings.more.monster_trucks = true;
+                        let _ = self.settings.save();
+                        self.note = Some((p.stage.lock().unwrap().clone(), false));
+                    }
+                    Err(e) => self.note = Some((e, true)),
+                }
+                self.trucks_download = None;
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
+        }
         if let Some(p) = self.pack_import.clone() {
             let r = p.result.lock().unwrap().take();
             if let Some(r) = r {
@@ -1009,7 +1030,8 @@ impl Launcher {
             || self.pack_download.is_some()
             || self.menus_download.is_some()
             || self.demo_download.is_some()
-            || self.mm1_download.is_some();
+            || self.mm1_download.is_some()
+            || self.trucks_download.is_some();
         egui::Panel::left("nav")
             .exact_size(236.0)
             .resizable(false)
@@ -2951,6 +2973,7 @@ impl Launcher {
         });
         ui.add_space(8.0);
         self.mm1_card(ui, busy);
+        self.trucks_card(ui, busy);
         // Tracks go into the game folder and the Free Pack's folder, so
         // they're in the track lists with either graphics.
         let homes: Vec<std::path::PathBuf> = [self.settings.game.clone(), self.settings.freepack.clone()].into_iter().flatten().collect();
@@ -4115,6 +4138,91 @@ impl Launcher {
                 }
             });
             if let Some(p) = &self.mm1_download {
+                let total = p.total.load(Ordering::Relaxed).max(1);
+                let done = p.done.load(Ordering::Relaxed);
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.add(egui::ProgressBar::new(done as f32 / total as f32).show_percentage().desired_width(ui.available_width() - 90.0));
+                    if ui.button("Cancel").clicked() {
+                        p.cancel.store(true, Ordering::Relaxed);
+                    }
+                });
+                let stage = p.stage.lock().unwrap().clone();
+                ui.label(look::weak(if total > 1 << 20 { format!("{stage} {} of {} MB", done >> 20, total >> 20) } else { stage }));
+            }
+        });
+    }
+}
+
+const ABOUT_TRUCKS: &str = "Off unless you turn it on. Monster Truck Madness 2 trucks parked by the start of every outdoor track. In Practice and free roam, ride up to one and press V (or the pad's D-pad down) to get in and drive it with MTM2's own truck physics: its springs, tyres, gears and engine, with MTM2's engine sounds. C goes in and out of the cab view, with MTM2's own cockpit when you have the MTM2 trial or your own MTM2 folder. V again puts you back on your bike. The trucks come from your own MTM2 folder (with any fan trucks you added to it), the free MTM2 trial or the free trucks below. They stay on your computer and are never shared.";
+const ABOUT_TRUCKS_TRIAL: &str = "Microsoft's free 1998 trial of Monster Truck Madness 2, downloaded from the Internet Archive (18 MB). Only its trucks, sounds and cockpit are kept: Executioner, Firestone, Snake Bite and Stinger, with MTM2's own engine sounds and cab view for every truck.";
+const ABOUT_TRUCKS_FREE: &str = "Eight trucks made by Cale (HD Truck Pack 2.1, repainted), from the standalone pack of the MTM2 remake at openmtm2.github.io, used with his leave, and the pack's engine sounds (free recordings), used when you have no MTM2 sounds. Downloaded from their site (16 MB).";
+
+impl Launcher {
+    /// Monster Truck Madness 2 trucks to drive: the switch, the trucks
+    /// found, and ways to get some.
+    fn trucks_card(&mut self, ui: &mut egui::Ui, busy: bool) {
+        use look::icon;
+        let (trial, free, own) = trucks::found(&self.settings.more.mtm2_folder);
+        let downloaded = trucks::count(&trucks::dir());
+        let total = downloaded + own.unwrap_or(0);
+        look::card(ui, icon::ICON_SPORTS_MOTORSPORTS, "Monster trucks", |ui| {
+            ui.checkbox(&mut self.settings.more.monster_trucks, "Monster trucks to drive").on_hover_text(ABOUT_TRUCKS);
+            if total > 0 {
+                look::status(ui, true, &format!("{total} trucks ready"));
+            } else {
+                look::note(ui, "No trucks yet.", ABOUT_TRUCKS);
+            }
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if !free
+                    && ui
+                        .add_enabled(!busy, egui::Button::new(look::with(icon::ICON_DOWNLOAD, "Get free trucks (16 MB)")))
+                        .on_hover_text(ABOUT_TRUCKS_FREE)
+                        .on_disabled_hover_text("Wait for the download that's running to finish.")
+                        .clicked()
+                {
+                    self.note = None;
+                    self.trucks_download = Some(trucks::install_free());
+                }
+                if !trial
+                    && ui
+                        .add_enabled(!busy, egui::Button::new(look::with(icon::ICON_DOWNLOAD, "Get MTM2 trial trucks (18 MB)")))
+                        .on_hover_text(ABOUT_TRUCKS_TRIAL)
+                        .on_disabled_hover_text("Wait for the download that's running to finish.")
+                        .clicked()
+                {
+                    self.note = None;
+                    self.trucks_download = Some(trucks::install_trial());
+                }
+                let path = &mut self.settings.more.mtm2_folder;
+                if ui
+                    .button(look::with(icon::ICON_DRIVE_FOLDER_UPLOAD, if path.is_empty() { "MTM2 folder…" } else { "Other MTM2 folder…" }))
+                    .on_hover_text("Your own Monster Truck Madness 2 folder (the one with POD.INI): its trucks and any fan trucks added to it. They're read where they are.")
+                    .clicked()
+                {
+                    if let Some(d) = rfd::FileDialog::new().set_title("Your Monster Truck Madness 2 folder").pick_folder() {
+                        *path = d.display().to_string();
+                        self.settings.more.monster_trucks = true;
+                    }
+                }
+                if !self.settings.more.mtm2_folder.is_empty() && ui.button("Forget folder").on_hover_text("Stops using your MTM2 folder. Its files are left where they are.").clicked() {
+                    self.settings.more.mtm2_folder.clear();
+                }
+                if (trial || free)
+                    && ui
+                        .add_enabled(!busy, egui::Button::new("Remove downloaded trucks"))
+                        .on_hover_text("Deletes the trucks downloaded here. Your own MTM2 folder isn't touched.")
+                        .clicked()
+                {
+                    let _ = std::fs::remove_dir_all(trucks::dir());
+                }
+            });
+            if let Some(dir) = own.and(Some(&self.settings.more.mtm2_folder)) {
+                ui.add(egui::Label::new(look::weak(format!("{dir}: {} trucks", own.unwrap_or(0)))).truncate()).on_hover_text(dir.clone());
+            }
+            ui.label(look::weak("Truck physics: OpenPhotex by Juan Pablo Utreras (Apache-2.0)."));
+            if let Some(p) = &self.trucks_download {
                 let total = p.total.load(Ordering::Relaxed).max(1);
                 let done = p.done.load(Ordering::Relaxed);
                 ui.add_space(6.0);

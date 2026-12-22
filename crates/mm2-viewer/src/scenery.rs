@@ -101,12 +101,14 @@ fn flat(v: Vec3) -> Vec2 {
 
 /// The course as `Ground` to place things clear of (its course, or else
 /// its gates, in order), with what already stands there taken, and each
-/// run of it as points with their sides.
+/// run of it as points with their sides. None without a course, unless
+/// `anywhere` will do.
 fn course_ground<'a>(
     terrain: &'a Terrain,
     course: Option<&TrackDef>,
     gates: &[Vec3],
     standing: &[Placement],
+    anywhere: bool,
 ) -> Option<(Ground<'a>, Vec<Vec<(Vec2, Vec2, Vec2)>>)> {
     let mut path = Vec::new();
     // Each run of the course: points with their sides.
@@ -141,7 +143,7 @@ fn course_ground<'a>(
             runs.push(run);
         }
     }
-    if path.len() < 3 {
+    if path.len() < 3 && !anywhere {
         return None;
     }
     let mut ground = Ground {
@@ -167,7 +169,7 @@ pub fn place(
     standing: &[Placement],
     desert: bool,
 ) -> (Vec<Placement>, Vec<(Vec3, Vec3)>) {
-    let Some((mut ground, runs)) = course_ground(terrain, course, gates, standing) else {
+    let Some((mut ground, runs)) = course_ground(terrain, course, gates, standing, false) else {
         return (Vec::new(), Vec::new());
     };
     let mut out = Vec::new();
@@ -308,7 +310,8 @@ pub fn parking(
     standing: &[Placement],
     fleet: &[(&str, f32, f32, Park)],
 ) -> Vec<Placement> {
-    let Some((mut ground, _)) = course_ground(terrain, course, gates, standing) else {
+    // A quarry has no course to keep off.
+    let Some((mut ground, _)) = course_ground(terrain, course, gates, standing, true) else {
         return Vec::new();
     };
     let at = flat(start.0);

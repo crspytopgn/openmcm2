@@ -116,11 +116,12 @@ function request(r) {
 
 export async function open() {
   if (db) return db;
-  const r = indexedDB.open("openmcm2", 3);
+  const r = indexedDB.open("openmcm2", 4);
   r.onupgradeneeded = () => {
     // Version 2 added the downloaded Free Pack's files, by their hash;
-    // version 3 the player's first Motocross Madness files.
-    for (const name of ["user", "game", "pack", "mm1"]) {
+    // version 3 the player's first Motocross Madness files; version 4
+    // the Monster Truck Madness 2 trucks.
+    for (const name of ["user", "game", "pack", "mm1", "mtm2"]) {
       if (!r.result.objectStoreNames.contains(name)) r.result.createObjectStore(name);
     }
   };
@@ -213,6 +214,28 @@ export async function keepMM1(list) {
 export async function forgetMM1() {
   await open();
   await request(store("mm1", "readwrite").clear());
+}
+
+// ---- Monster Truck Madness 2 trucks the player added (Extras): their
+// .pod files, and the trial's zip, under /mtm2. ----
+
+/// The kept truck files ([path, Blob]), or null.
+export async function keptTrucks() {
+  await open();
+  const keys = await request(store("mtm2", "readonly").getAllKeys());
+  const values = await request(store("mtm2", "readonly").getAll());
+  return keys.length ? keys.map((k, i) => [k, values[i]]) : null;
+}
+
+/// Keeps one truck file, beside the ones before.
+export async function keepTruck(path, blob) {
+  await open();
+  await request(store("mtm2", "readwrite").put(blob, path));
+}
+
+export async function forgetTrucks() {
+  await open();
+  await request(store("mtm2", "readwrite").clear());
 }
 
 export async function keepGame(list) {
@@ -372,7 +395,7 @@ function remove(path) {
 // visit, like a picked folder.
 function putGame(path, data) {
   path = norm(path);
-  if (!/^\/(game|mm1)\//i.test(path)) return false;
+  if (!/^\/(game|mm1|mtm2)\//i.test(path)) return false;
   put(path, new Uint8Array(data));
   return true;
 }

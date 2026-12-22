@@ -2586,6 +2586,8 @@ dependencies = [
  "mp4",
  "naga",
  "openh264",
+ "openphotex",
+ "openphotex-sim",
  "png",
  "pollster 1.0.1",
  "rfd",
@@ -3271,6 +3273,21 @@ dependencies = [
  "cc",
  "nasm-rs",
  "walkdir",
+]
+
+[[package]]
+name = "openphotex"
+version = "1.7.8"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "openphotex-sim"
+version = "1.7.8"
+dependencies = [
+ "openphotex",
+ "serde",
 ]
 
 [[package]]

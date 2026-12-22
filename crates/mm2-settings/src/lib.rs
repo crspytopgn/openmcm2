@@ -649,6 +649,15 @@ pub struct More {
     /// on the Controls page (`binds.ini`; `--more-binds`). Off, the
     /// Controls page and the race keys are the original game's.
     pub more_binds: bool,
+    /// Monster trucks: in Practice and free roam, Monster Truck Madness 2
+    /// trucks parked by the start, V to drive one with that game's truck
+    /// physics (`--monster-trucks`). The trucks come from the player's own
+    /// MTM2 folder ([`More::mtm2_folder`]), the MTM2 trial or the free
+    /// trucks, all downloaded on the player's computer.
+    pub monster_trucks: bool,
+    /// The player's own Monster Truck Madness 2 folder (`--mtm2-folder=`):
+    /// its trucks, and the fan trucks added to it. Empty: none.
+    pub mtm2_folder: String,
 }
 
 /// Gyro steering's widest full-lock tilt, degrees.
@@ -701,6 +710,8 @@ impl Default for More {
             split_screen: false,
             dakar: false,
             more_binds: false,
+            monster_trucks: false,
+            mtm2_folder: String::new(),
         }
     }
 }
@@ -761,6 +772,8 @@ impl More {
             "split_screen" => self.split_screen = yes,
             "dakar" => self.dakar = yes,
             "more_binds" => self.more_binds = yes,
+            "monster_trucks" => self.monster_trucks = yes,
+            "mtm2_folder" => self.mtm2_folder = v.trim().to_string(),
             _ => return false,
         }
         true
@@ -769,7 +782,7 @@ impl More {
     fn text(&self) -> String {
         let b = |v: bool| if v { "1" } else { "0" };
         format!(
-            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nphysics_studio={}\nphysics={}\nintro_video={}\nmm1_folder={}\nown_ai_riders={}\nspawn_markers={}\nsplit_screen={}\ndakar={}\nmore_binds={}\n",
+            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nphysics_studio={}\nphysics={}\nintro_video={}\nmm1_folder={}\nown_ai_riders={}\nspawn_markers={}\nsplit_screen={}\ndakar={}\nmore_binds={}\nmonster_trucks={}\nmtm2_folder={}\n",
             b(self.own_skins),
             b(self.all_gear),
             b(self.track_filter),
@@ -808,6 +821,8 @@ impl More {
             b(self.split_screen),
             b(self.dakar),
             b(self.more_binds),
+            b(self.monster_trucks),
+            self.mtm2_folder,
         )
     }
 
@@ -842,6 +857,7 @@ impl More {
             (self.split_screen, "--split-screen"),
             (self.dakar, "--dakar"),
             (self.more_binds, "--more-binds"),
+            (self.monster_trucks, "--monster-trucks"),
         ] {
             if on {
                 a.push(flag.to_string());
@@ -869,6 +885,9 @@ impl More {
         }
         if !self.mm1_folder.is_empty() {
             a.push(format!("--mm1-folder={}", self.mm1_folder));
+        }
+        if !self.mtm2_folder.is_empty() {
+            a.push(format!("--mtm2-folder={}", self.mtm2_folder));
         }
         if self.leaderboard_url != LEADERBOARD_URL {
             // Empty: kept on this computer only.
@@ -920,6 +939,7 @@ impl More {
             split_screen: has("--split-screen"),
             dakar: has("--dakar"),
             more_binds: has("--more-binds"),
+            monster_trucks: has("--monster-trucks"),
             physics_studio: value("--physics").is_some_and(|v| !physics::Setup::from_text(v).is_original()),
             physics: value("--physics").map_or(physics::Setup::ORIGINAL, physics::Setup::from_text),
             ..d.clone()
@@ -936,6 +956,7 @@ impl More {
             ("--leaderboard-url", "leaderboard_url"),
             ("--intro-video", "intro_video"),
             ("--mm1-folder", "mm1_folder"),
+            ("--mtm2-folder", "mtm2_folder"),
         ] {
             if let Some(v) = value(flag) {
                 m.read(key, v);
@@ -1694,6 +1715,8 @@ mod tests {
             split_screen: true,
             dakar: true,
             more_binds: true,
+            monster_trucks: true,
+            mtm2_folder: "/games/Monster Truck Madness 2".into(),
         };
         s.free_graphics = true;
         s.freepack = Some("/packs/free".into());
