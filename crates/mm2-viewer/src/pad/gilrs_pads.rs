@@ -62,6 +62,10 @@ pub(super) struct GilrsPads {
     /// The pad vibrating: its heavy and light motors, each a steady
     /// effect turned up and down, and the strengths last asked.
     motors: Option<(GamepadId, [Effect; 2], [f32; 2])>,
+    /// Split screen: only this pad is read, for its player's input; with
+    /// `blind`, none.
+    only: Option<GamepadId>,
+    blind: bool,
 }
 
 impl GilrsPads {
@@ -81,6 +85,8 @@ impl GilrsPads {
             touched: HashSet::new(),
             logged: HashSet::new(),
             motors: None,
+            only: None,
+            blind: false,
         })
     }
 
@@ -118,7 +124,7 @@ impl GilrsPads {
 
     /// Whether a stick's throttle lever is pushed over half way.
     pub(super) fn lever_pushed(&self) -> bool {
-        self.gilrs.gamepads().any(|(_, p)| throttle(&p).is_some_and(|v| v > PUSHED))
+        self.pads().any(|(_, p)| throttle(&p).is_some_and(|v| v > PUSHED))
     }
 
     /// What the pad does to the menus' pointer: the left stick's push
@@ -150,7 +156,7 @@ impl GilrsPads {
 
     /// Whether DirectInput's button `n` is down on any pad or stick.
     pub(super) fn button(&self, n: i32) -> bool {
-        self.gilrs.gamepads().any(|(_, p)| button(&p, n))
+        self.pads().any(|(_, p)| button(&p, n))
     }
 
     /// An axis (−3 X to −13 RZ): the pad in use's, unless it sits in
@@ -161,8 +167,7 @@ impl GilrsPads {
         if own.is_some_and(|v| v.abs() >= IN_USE) {
             return own;
         }
-        self.gilrs
-            .gamepads()
+        self.pads()
             .filter(|(id, _)| self.touched.contains(id))
             .filter_map(|(_, p)| axis(&p, code, &self.rest))
             .chain(own)
@@ -172,7 +177,7 @@ impl GilrsPads {
     /// Accelerate on the Z axis: a stick's throttle lever (a separate
     /// throttle counts), else a pad's Z, as `throttle_axis`.
     pub(super) fn throttle_axis(&self, code: i32) -> Option<f32> {
-        let lever = self.gilrs.gamepads().find(|(_, p)| throttle(p).is_some());
+        let lever = self.pads().find(|(_, p)| throttle(p).is_some());
         match lever {
             Some((_, p)) => throttle_axis(&p, code, &self.rest),
             None => self.pad().and_then(|p| throttle_axis(&p, code, &self.rest)),
@@ -185,8 +190,7 @@ impl GilrsPads {
             Trigger::Left => Button::LeftTrigger2,
             Trigger::Right => Button::RightTrigger2,
         };
-        self.gilrs
-            .gamepads()
+        self.pads()
             .map(|(_, p)| p.button_data(b).map_or(0.0, |d| d.value()))
             .fold(0.0, f32::max)
     }
@@ -292,6 +296,25 @@ impl GilrsPads {
         }
     }
 
+    /// The pads read: every one plugged in, or only the one split screen
+    /// reads just now.
+    fn pads(&self) -> impl Iterator<Item = (GamepadId, Gamepad<'_>)> {
+        let (only, blind) = (self.only, self.blind);
+        self.gilrs.gamepads().filter(move |(id, _)| !blind && only.is_none_or(|o| o == *id))
+    }
+
+    /// The pads plugged in, by gilrs's number, in the order they came.
+    pub(super) fn ids(&self) -> Vec<usize> {
+        self.gilrs.gamepads().map(|(id, _)| usize::from(id)).collect()
+    }
+
+    /// Reads only this pad from now (`Some(None)`: none at all; `None`:
+    /// all of them again).
+    pub(super) fn set_only(&mut self, only: Option<Option<usize>>) {
+        self.only = only.flatten().and_then(|n| self.gilrs.gamepads().map(|(id, _)| id).find(|&id| usize::from(id) == n));
+        self.blind = only.is_some() && self.only.is_none();
+    }
+
     /// Whether a pad or stick is plugged in.
     pub(super) fn has_pad(&self) -> bool {
         self.pad().is_some()
@@ -300,6 +323,12 @@ impl GilrsPads {
     /// The pad in use: the last one touched, else the first game pad
     /// connected, else the first stick.
     fn pad(&self) -> Option<Gamepad<'_>> {
+        if self.blind {
+            return None;
+        }
+        if let Some(id) = self.only {
+            return self.gilrs.connected_gamepad(id);
+        }
         if let Some(p) = self.active.and_then(|id| self.gilrs.connected_gamepad(id)) {
             return Some(p);
         }
