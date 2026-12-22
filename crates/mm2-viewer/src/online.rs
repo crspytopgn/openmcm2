@@ -210,10 +210,55 @@ pub const GHOSTS_PENDING: &str = "ghosts-pending";
 
 /// Keeps a new best lap's ghost to send with the laps.
 pub fn keep_ghost(dir: &Path, lap: &laps::Lap, tape: &mm2_formats::vcr::Tape) -> std::io::Result<()> {
-    let folder = dir.join(GHOSTS_PENDING);
-    crate::fs::create_dir_all(&folder)?;
-    let name: String = lap.board.key().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    crate::fs::write(&folder.join(format!("{name}.txt")), ghost_body(lap, tape))
+    crate::fs::create_dir_all(&dir.join(GHOSTS_PENDING))?;
+    crate::fs::write(&ghost_path(dir, &lap.board), ghost_body(lap, tape))
+}
+
+/// Where the ghost waiting to go up for `board` is kept.
+fn ghost_path(dir: &Path, board: &laps::Board) -> PathBuf {
+    let name: String = board.key().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    dir.join(GHOSTS_PENDING).join(format!("{name}.txt"))
+}
+
+/// Asks the server for `board`'s laps, at the start of a race that sends
+/// its laps there (see [`unblock`]).
+pub fn ask_board(board: &laps::Board) -> Option<Reply> {
+    let url = address()?;
+    Some(get(format!(
+        "{url}/board?track={}&event={}&course={}&class={}",
+        escape(&board.track),
+        board.event,
+        board.course,
+        board.class
+    )))
+}
+
+/// The best laps kept in the user folder `dir` without `rider`'s on
+/// `board` when the server's board (`board_text`, its `GET /board`
+/// answer) hasn't got it: a lap lost on the way (from before the lap
+/// tapes were fixed) would otherwise stop every slower lap going up. Not
+/// while the lap or its ghost still waits to be sent. None when nothing
+/// changes.
+pub fn unblock(dir: &Path, board: &laps::Board, rider: &str, board_text: &str) -> Option<String> {
+    let read = |n: &str| crate::fs::read_to_string(dir.join(n)).unwrap_or_default();
+    let waiting = crate::fs::read_to_string(ghost_path(dir, board)).is_ok();
+    unblocked(&read(laps::BEST), &read(laps::PENDING), waiting, board, rider, board_text)
+}
+
+fn unblocked(best: &str, pending: &str, ghost_waiting: bool, board: &laps::Board, rider: &str, board_text: &str) -> Option<String> {
+    let mine = |l: &laps::Lap| l.board == *board && l.rider.eq_ignore_ascii_case(rider);
+    let kept = laps::parse_all(best);
+    let saved = kept.iter().find(|l| mine(l))?;
+    if ghost_waiting || laps::parse_all(pending).iter().any(mine) {
+        return None;
+    }
+    let shown = mm2_settings::clean::mask(&laps::clean(rider));
+    let on_board = parse_board(board_text).iter().any(|(r, ms, _)| r.eq_ignore_ascii_case(&shown) && *ms <= saved.ms);
+    if on_board {
+        return None;
+    }
+    let left: Vec<_> = kept.iter().filter(|l| !mine(l)).cloned().collect();
+    Some(laps::text(&left))
 }
 
 /// What `POST /ghost` takes: the lap's line, then its tape in base64.
@@ -228,13 +273,28 @@ fn send_ghosts(url: &str, dir: &Path) {
     let Ok(files) = crate::fs::read_dir(&dir.join(GHOSTS_PENDING)) else { return };
     for path in files.filter_map(|e| e.ok().map(|e| e.path())) {
         let Ok(body) = crate::fs::read_to_string(&path) else { continue };
+        let lap = laps::parse_all(body.lines().next().unwrap_or_default());
+        let best = dir.join(laps::BEST);
         let reply = post(format!("{url}/ghost"), body);
         after(reply, path, move |path, answer| {
             if !answer.starts_with("wait") {
                 let _ = crate::fs::remove_file(path);
             }
+            // The server turned the lap down ("bad" and why): it isn't
+            // on the board, so it stops being the best kept here, or no
+            // slower lap would go up after it.
+            if answer.starts_with("bad") {
+                let kept = crate::fs::read_to_string(&best).unwrap_or_default();
+                let _ = crate::fs::write(&best, forget(&kept, &lap));
+            }
         });
     }
+}
+
+/// The best laps' text `kept` without the laps `gone`.
+fn forget(kept: &str, gone: &[laps::Lap]) -> String {
+    let left: Vec<_> = laps::parse_all(kept).into_iter().filter(|l| !gone.contains(l)).collect();
+    laps::text(&left)
 }
 
 /// One ghost on the server: the fastest lap of a track and course that
@@ -376,6 +436,34 @@ pub fn escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_best_not_on_the_board_stops_blocking() {
+        let board = laps::Board::new(Path::new("nat04"), 2, 0, 400);
+        let lap = |rider: &str, ms| laps::Lap { board: board.clone(), rider: rider.into(), ms, title: String::new() };
+        let best = laps::text(&[lap("Mike", 54_936), lap("Other", 60_000)]);
+        // Not on the board: it goes, the others' stay.
+        let left = unblocked(&best, "", false, &board, "mike", "Fer\t53508\n").unwrap();
+        assert_eq!(laps::parse_all(&left), vec![lap("Other", 60_000)]);
+        // On the board, or faster there: it stays.
+        assert_eq!(unblocked(&best, "", false, &board, "Mike", "Fer\t53508\nMike\t54936\n"), None);
+        assert_eq!(unblocked(&best, "", false, &board, "Mike", "Mike\t52000\n"), None);
+        // Still waiting to go up: it stays.
+        assert_eq!(unblocked(&best, &laps::text(&[lap("Mike", 54_936)]), false, &board, "Mike", ""), None);
+        assert_eq!(unblocked(&best, "", true, &board, "Mike", ""), None);
+        // Nothing kept for this rider.
+        assert_eq!(unblocked(&best, "", false, &board, "Nobody", ""), None);
+    }
+
+    #[test]
+    fn a_turned_down_lap_stops_being_the_best_kept() {
+        let board = |t: &str| laps::Board::new(Path::new(t), 2, 0, 400);
+        let lap = |t: &str, ms| laps::Lap { board: board(t), rider: "Mike".into(), ms, title: "Voodoo Basin".into() };
+        let kept = laps::text(&[lap("nat04", 54_936), lap("nat01", 61_000)]);
+        let body = ghost_body(&lap("nat04", 54_936), &mm2_formats::vcr::Tape::new(vec![0; mm2_formats::vcr::SETTINGS_LEN], Vec::new()));
+        let gone = laps::parse_all(body.lines().next().unwrap());
+        assert_eq!(laps::parse_all(&forget(&kept, &gone)), vec![lap("nat01", 61_000)]);
+    }
 
     #[test]
     fn answers_read() {

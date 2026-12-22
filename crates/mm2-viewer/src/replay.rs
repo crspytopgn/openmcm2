@@ -341,6 +341,12 @@ fn date() -> String {
 /// default).
 const GHOST_LIMIT: f32 = 300.0;
 
+/// Whether the race restarted since the last tick: the player has fewer
+/// laps than were counted, or the clock went back past the lap's start.
+fn restarted(laps: u32, counted: u32, time: f32, lap_start: f32) -> bool {
+    laps < counted || time < lap_start
+}
+
 /// A ghost race (race mode 4): each of the player's laps goes on tape
 /// (`VCRghost.dat`), and the best so far, or the saved ghost chosen, rides
 /// along as the ghost from the start of each lap (`0x421b10` swaps in a
@@ -389,6 +395,12 @@ impl Ghost {
         let Some(player) = race.racers.get(me) else {
             return;
         };
+        // The race restarted (R): the lap on tape is gone with it.
+        if restarted(player.laps, self.laps, race.time, self.lap_start) {
+            self.laps = 0;
+            self.lap_start = race.lead;
+            self.rec = None;
+        }
         if race.gate_down() {
             if player.laps > self.laps {
                 // A lap done.
@@ -491,6 +503,13 @@ impl LapTapes {
         let Some(player) = race.racers.get(race.player) else {
             return;
         };
+        // The race restarted (R): its laps start again from none, so the
+        // lap on tape and the laps kept (by their place in the old lap
+        // times) go. Kept, the next lap's tape would have the wrong times
+        // and the server would turn the lap down.
+        if restarted(player.laps, self.laps, race.time, self.lap_start) {
+            self.restart();
+        }
         if !race.gate_down() {
             return;
         }
@@ -521,6 +540,15 @@ impl LapTapes {
             let s = state_of(player, (into * 1000.0) as u32, 1, 0, race.clock());
             rec.frame(into, FRAME, &[s]);
         }
+    }
+
+    /// Forgets the race so far, as when it restarts.
+    fn restart(&mut self) {
+        self.rec = None;
+        self.lap_start = 0.0;
+        self.laps = 0;
+        self.wait = 0.0;
+        self.kept.clear();
     }
 
     /// The tape of the lap at `index` in the racer's lap times, if it was
@@ -848,6 +876,28 @@ fn free_name(user_dir: &Path, stem: &str, ext: &str) -> std::io::Result<PathBuf>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_restart_starts_the_lap_tapes_again() {
+        // Mid-lap 3 (two laps done), the race restarts: the clock goes
+        // back to 0 and the laps to none.
+        assert!(restarted(0, 2, 0.0, 61.3));
+        assert!(restarted(0, 2, 4.0, 61.3));
+        // A restart before a lap was done: the clock alone goes back.
+        assert!(restarted(0, 0, 0.5, 20.0));
+        // Riding on, or a lap just done: not a restart.
+        assert!(!restarted(2, 2, 70.0, 61.3));
+        assert!(!restarted(3, 2, 120.0, 61.3));
+
+        let mut t = LapTapes::new(Tape::new(vec![0; vcr::SETTINGS_LEN], Vec::new()));
+        t.laps = 2;
+        t.lap_start = 61.3;
+        t.rec = Some(vcr::Recorder::new(t.header.clone()));
+        t.kept.push((1, Tape::new(vec![0; vcr::SETTINGS_LEN], Vec::new())));
+        t.restart();
+        assert!(t.rec.is_none() && t.kept.is_empty() && t.laps == 0 && t.lap_start == 0.0);
+        assert!(t.take(1).is_none());
+    }
 
     #[test]
     fn a_saved_replay_is_named_as_the_game_names_it() {

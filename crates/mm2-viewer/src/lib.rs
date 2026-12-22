@@ -5678,6 +5678,9 @@ struct App {
     /// The lap leaderboard this race's laps go on (the extra), and the
     /// player's rider name for it.
     lap_board: Option<(mm2_settings::laps::Board, String)>,
+    /// The server's board for `lap_board`, asked at the race's start
+    /// ([`online::unblock`]).
+    lap_board_asked: Option<crate::online::Reply>,
     /// The player's laps on tape, for the online ghosts (the extra).
     lap_tapes: Option<replay::LapTapes>,
     /// A network race: whose bikes are whose, the other machines' bikes
@@ -6000,6 +6003,7 @@ impl App {
             event: None,
             records: None,
             lap_board: None,
+            lap_board_asked: None,
             lap_tapes: None,
             net: None,
             remote: Vec::new(),
@@ -6370,6 +6374,7 @@ impl App {
                 // best can go up with its lap. Every leaderboard lap goes
                 // up with its ghost (or nobody would have one to race);
                 // the online ghosts extra only lists and races them.
+                self.lap_board_asked = self.lap_board.as_ref().and_then(|(b, _)| crate::online::ask_board(b));
                 self.lap_tapes = match (&self.race, &self.lap_board) {
                     (Some(r), Some(_)) if crate::online::address().is_some() => {
                         let mut h = heading(&setup, r);
@@ -6691,7 +6696,32 @@ impl App {
                 .map(|(i, &t)| (i, mm2_settings::laps::Lap { board: board.clone(), rider: rider.clone(), ms: (t * 1000.0).round() as u32, title: title.clone() }))
                 .filter(|(_, l)| l.ms >= mm2_settings::laps::SHORTEST)
                 .collect();
-            let laps: Vec<_> = indexed.iter().map(|(_, l)| l.clone()).collect();
+            // With a leaderboard server, a lap goes on only with its tape
+            // (the server checks the two fit): the fastest lap, taped. A
+            // lap without its tape would never show, and as the best kept
+            // here it would stop every slower lap going up after it.
+            let fastest = indexed.iter().min_by_key(|(_, l)| l.ms).cloned();
+            let mut ghost = None;
+            let laps: Vec<_> = match (&mut self.lap_tapes, fastest) {
+                (Some(tapes), Some((i, lap))) => match tapes.take(i) {
+                    Some(tape) => {
+                        ghost = Some((lap.clone(), tape));
+                        vec![lap]
+                    }
+                    None => Vec::new(),
+                },
+                _ => indexed.iter().map(|(_, l)| l.clone()).collect(),
+            };
+            // A best kept here that never reached the board (lost on the
+            // way) stops blocking this race's laps.
+            if let (Some(Ok(text)), false) = (self.lap_board_asked.as_ref().and_then(crate::online::take), laps.is_empty()) {
+                let dir = &f.user().store.dir;
+                if let Some(left) = crate::online::unblock(dir, &board, &rider, &text) {
+                    if let Err(e) = crate::fs::write(dir.join(mm2_settings::laps::BEST), left) {
+                        eprintln!("the lap leaderboards: {e}");
+                    }
+                }
+            }
             if !laps.is_empty() {
                 let dir = &f.user().store.dir;
                 let old = |n: &str| crate::fs::read_to_string(dir.join(n)).unwrap_or_default();
@@ -6703,20 +6733,17 @@ impl App {
                         }
                     }
                     // The online ghosts: a new best lap goes up with its
-                    // ghost, if it was taped.
-                    let fastest = indexed.iter().min_by_key(|(_, l)| l.ms);
-                    if let (Some((i, lap)), Some(tapes)) = (fastest, &mut self.lap_tapes) {
-                        let is_best = mm2_settings::laps::parse_all(&best).contains(lap);
-                        if let (true, Some(tape)) = (is_best, tapes.take(*i)) {
-                            if let Err(e) = crate::online::keep_ghost(dir, lap, &tape) {
-                                eprintln!("the online ghosts: {e}");
-                            }
+                    // ghost.
+                    if let Some((lap, tape)) = ghost.filter(|(lap, _)| mm2_settings::laps::parse_all(&best).contains(lap)) {
+                        if let Err(e) = crate::online::keep_ghost(dir, &lap, &tape) {
+                            eprintln!("the online ghosts: {e}");
                         }
                     }
                 }
             }
         }
         self.lap_tapes = None;
+        self.lap_board_asked = None;
         // New laps and playtime go to the leaderboard server now (the
         // browser has no launcher to send them).
         crate::online::send_saved(&self.play_dir());
