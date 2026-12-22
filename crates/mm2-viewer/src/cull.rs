@@ -43,6 +43,19 @@ pub fn runs(ranges: impl Iterator<Item = std::ops::Range<u32>>, out: &mut Vec<st
     }
 }
 
+/// Nearer than this, ft, a box is never taken as hidden.
+const NEAR: f32 = 24.0;
+
+/// Frames a block found in sight is taken as still in sight.
+pub const REUSE_SEEN: u8 = 3;
+
+/// The most steps along one line of sight. Each step is longer the
+/// farther the box (4 ft at least): a hill thinner than a step may be
+/// missed, which only leaves a box drawn that could have been left out.
+/// Steps of at most 8 ft took some 50 ms a frame on a laptop's processor
+/// (the race's whole frame being 16), for about 13% fewer blocks drawn.
+const MOST_STEPS: f32 = 48.0;
+
 /// The ground's heights, to tell what a hill hides: a block wholly
 /// behind a hill need not be drawn at all, where the frustum alone
 /// would keep it (a hill in view hides what is behind it, not only
@@ -103,8 +116,8 @@ impl Heightfield {
     }
 
     /// Whether the ground hides the whole box from `lo` to `hi` as seen
-    /// from `eye`: every corner, face middle and centre of the box is
-    /// reached only by a ray that dips a foot or more under the ground
+    /// from `eye`: every corner, edge middle and the centre of the box's
+    /// top is reached only by a ray that dips a foot or more under the ground
     /// first, and the march stops short of the box itself, so a ray
     /// grazing the ground by the box never counts. Where the eye is at
     /// or under the ground, or the box is close or past the far plane,
@@ -113,33 +126,35 @@ impl Heightfield {
         if self.height(eye.x, eye.z).is_some_and(|h| eye.y <= h + 1.0) {
             return false;
         }
-        // The box's corners, the middle of each face, and its centre:
-        // no heap work, this runs for every block every frame.
+        // Points on the box's top: its corners, the middle of each top
+        // edge and the top's centre. No heap work, this runs for every
+        // block every frame. The rest of the box need not be asked: a
+        // point under one of these is seen along a line that runs under
+        // the line to it all the way from the eye, so if the ground blocks
+        // that one, it blocks this one too.
+        if eye.clamp(lo, hi).distance(eye) < NEAR {
+            return false;
+        }
         let mid = (lo + hi) * 0.5;
+        let y = hi.y;
         let points = [
-            Vec3::new(lo.x, lo.y, lo.z),
-            Vec3::new(lo.x, lo.y, hi.z),
-            Vec3::new(lo.x, hi.y, lo.z),
-            Vec3::new(lo.x, hi.y, hi.z),
-            Vec3::new(hi.x, lo.y, lo.z),
-            Vec3::new(hi.x, lo.y, hi.z),
-            Vec3::new(hi.x, hi.y, lo.z),
-            Vec3::new(hi.x, hi.y, hi.z),
-            Vec3::new(mid.x, lo.y, mid.z),
-            Vec3::new(mid.x, hi.y, mid.z),
-            Vec3::new(lo.x, mid.y, mid.z),
-            Vec3::new(hi.x, mid.y, mid.z),
-            Vec3::new(mid.x, mid.y, lo.z),
-            Vec3::new(mid.x, mid.y, hi.z),
-            mid,
+            Vec3::new(mid.x, y, mid.z),
+            Vec3::new(lo.x, y, lo.z),
+            Vec3::new(lo.x, y, hi.z),
+            Vec3::new(hi.x, y, lo.z),
+            Vec3::new(hi.x, y, hi.z),
+            Vec3::new(mid.x, y, lo.z),
+            Vec3::new(mid.x, y, hi.z),
+            Vec3::new(lo.x, y, mid.z),
+            Vec3::new(hi.x, y, mid.z),
         ];
         for p in points {
             let d = eye.distance(p);
-            if !(24.0..4000.0).contains(&d) {
+            if !(NEAR..4000.0).contains(&d) {
                 return false;
             }
             let way = (p - eye) / d;
-            let step = (d / 64.0).clamp(4.0, 8.0);
+            let step = (d / MOST_STEPS).max(4.0);
             let mut blocked = false;
             let mut t = step;
             while t < d - 8.0 {
