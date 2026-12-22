@@ -297,6 +297,8 @@ pub struct Hud {
     message: Option<(String, f32)>,
     /// The player's finish has been announced.
     told: bool,
+    /// How many of a Dakar stage's messages have been shown.
+    stage_told: usize,
     /// "Final Lap" dropping down the screen, and how long it has been
     /// falling; and whether it has shown this race (0x50a750).
     final_lap: Option<f32>,
@@ -318,6 +320,7 @@ impl Default for Hud {
             zoom: 2.0,
             message: None,
             told: false,
+            stage_told: 0,
             final_lap: None,
             builder_keys: false,
             final_lap_shown: false,
@@ -392,6 +395,11 @@ impl Hud {
             let place = race.position().clamp(1, 12) as u32;
             self.say(&ui.lang(5248 + place));
         }
+        if let Some(d) = race.dakar.as_ref().filter(|d| d.said.1 != self.stage_told) {
+            self.stage_told = d.said.1;
+            self.say(&d.said.0);
+        }
+        crate::dakar::draw(ui, gfx, race);
         self.draw_message(ui, gfx, dt);
         self.draw_final_lap(ui, gfx, race, dt);
         if self.show.radar {
@@ -725,6 +733,9 @@ impl Hud {
             };
             lines[5] = format!("{} {gate} / {count}", ui.lang(5037));
         }
+        if let Some(d) = &race.dakar {
+            lines = crate::dakar::panel(race, d);
+        }
         for (text, (x, y)) in lines.iter().zip(LINES) {
             if let Some(t) = ui.cell_text(gfx, text, TEXT, false) {
                 let (w, h) = gfx.sprites.size(t);
@@ -931,7 +942,7 @@ impl Hud {
     /// is past the bottom.
     fn draw_final_lap(&mut self, ui: &mut Ui, gfx: &mut Gfx, race: &Race, dt: f32) {
         let me = &race.racers[race.player];
-        let lap_race = !race.practice && !race.stunt_event && race.tag.is_none() && race.laps > 0;
+        let lap_race = !race.practice && !race.stunt_event && race.tag.is_none() && race.dakar.is_none() && race.laps > 0;
         if lap_race && !self.final_lap_shown && race.gate_down() && me.finished.is_none() && me.laps + 1 == race.laps {
             self.final_lap_shown = true;
             self.final_lap = Some(0.0);

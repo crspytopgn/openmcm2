@@ -700,7 +700,12 @@ impl Multi {
         let game = ui.game().to_path_buf();
         self.tracks
             .entry(event)
-            .or_insert_with(|| crate::frontend::picker_tracks(list_tracks(&game.join(event.folder()), event)))
+            .or_insert_with(|| {
+                // A Dakar stage's rules are for one computer's riders.
+                let mut list = crate::frontend::picker_tracks(list_tracks(&game.join(event.folder()), event));
+                list.retain(|t| !crate::dakar::is_stage(&t.path));
+                list
+            })
             .clone()
     }
 

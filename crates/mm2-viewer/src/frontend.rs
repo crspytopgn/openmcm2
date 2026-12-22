@@ -2579,7 +2579,8 @@ pub fn picker_tracks(list: Vec<TrackEntry>) -> Vec<TrackEntry> {
     if crate::tweaks::more().free_tracks {
         return list;
     }
-    let ours = |t: &TrackEntry| t.path.file_stem().and_then(|s| s.to_str()).and_then(mm2_course::free::find).is_some();
+    // (The Dakar stages, listed only with their own extra, stay.)
+    let ours = |t: &TrackEntry| !crate::dakar::is_stage(&t.path) && t.path.file_stem().and_then(|s| s.to_str()).and_then(mm2_course::free::find).is_some();
     let others: Vec<TrackEntry> = list.iter().filter(|t| !ours(t)).cloned().collect();
     if others.is_empty() {
         list
@@ -2607,6 +2608,14 @@ pub fn list_tracks(folder: &Path, event: EventKind) -> Vec<TrackEntry> {
     // (an extra); once built, still listed only as that.
     let rebuilt = crate::demo_tracks::listed(folder);
     files.retain(|p| !crate::fs::is_file(&p.with_extension("rebuilt")));
+    // The Dakar stages (an extra): last in the Baja's list, built the
+    // first time they are ridden.
+    files.retain(|p| !crate::dakar::is_stage(p));
+    let stages: Vec<TrackEntry> = if event == EventKind::Baja && crate::dakar::on() {
+        mm2_course::free::dakar::STAGES.iter().flat_map(|d| free_entries(&folder.join(format!("{}.ENV", d.file)), d, event)).collect()
+    } else {
+        Vec::new()
+    };
     // The first game's tracks (an extra): listed only as that, and not
     // at all with the extra off.
     let mm1 = crate::mm1_tracks::listed(folder);
@@ -2679,6 +2688,7 @@ pub fn list_tracks(folder: &Path, event: EventKind) -> Vec<TrackEntry> {
     }
     // After the game's own.
     out.extend(extra);
+    out.extend(stages);
     out
 }
 
