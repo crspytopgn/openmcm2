@@ -5678,6 +5678,9 @@ struct App {
     /// The lap leaderboard this race's laps go on (the extra), and the
     /// player's rider name for it.
     lap_board: Option<(mm2_settings::laps::Board, String)>,
+    /// The server's board for `lap_board`, asked at the race's start
+    /// ([`online::unblock`]).
+    lap_board_asked: Option<crate::online::Reply>,
     /// The player's laps on tape, for the online ghosts (the extra).
     lap_tapes: Option<replay::LapTapes>,
     /// A network race: whose bikes are whose, the other machines' bikes
@@ -6000,6 +6003,7 @@ impl App {
             event: None,
             records: None,
             lap_board: None,
+            lap_board_asked: None,
             lap_tapes: None,
             net: None,
             remote: Vec::new(),
@@ -6370,6 +6374,7 @@ impl App {
                 // best can go up with its lap. Every leaderboard lap goes
                 // up with its ghost (or nobody would have one to race);
                 // the online ghosts extra only lists and races them.
+                self.lap_board_asked = self.lap_board.as_ref().and_then(|(b, _)| crate::online::ask_board(b));
                 self.lap_tapes = match (&self.race, &self.lap_board) {
                     (Some(r), Some(_)) if crate::online::address().is_some() => {
                         let mut h = heading(&setup, r);
@@ -6707,6 +6712,16 @@ impl App {
                 },
                 _ => indexed.iter().map(|(_, l)| l.clone()).collect(),
             };
+            // A best kept here that never reached the board (lost on the
+            // way) stops blocking this race's laps.
+            if let (Some(Ok(text)), false) = (self.lap_board_asked.as_ref().and_then(crate::online::take), laps.is_empty()) {
+                let dir = &f.user().store.dir;
+                if let Some(left) = crate::online::unblock(dir, &board, &rider, &text) {
+                    if let Err(e) = crate::fs::write(dir.join(mm2_settings::laps::BEST), left) {
+                        eprintln!("the lap leaderboards: {e}");
+                    }
+                }
+            }
             if !laps.is_empty() {
                 let dir = &f.user().store.dir;
                 let old = |n: &str| crate::fs::read_to_string(dir.join(n)).unwrap_or_default();
@@ -6728,6 +6743,7 @@ impl App {
             }
         }
         self.lap_tapes = None;
+        self.lap_board_asked = None;
         // New laps and playtime go to the leaderboard server now (the
         // browser has no launcher to send them).
         crate::online::send_saved(&self.play_dir());
