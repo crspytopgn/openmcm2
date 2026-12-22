@@ -127,7 +127,7 @@ impl Manifest {
     }
 }
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(3600)))
         .timeout_connect(Some(Duration::from_secs(15)))

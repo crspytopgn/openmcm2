@@ -65,6 +65,8 @@ pub fn voice(model: &str, kind: Kind) -> (&'static str, f32) {
         Kind::Hover if is("blimp") || is("zeppelin") => ("prop", 0.6),
         Kind::Hover => ("heli", 1.0),
         Kind::Rail => ("truck", 0.75),
+        // A monster truck: a big-block V8.
+        Kind::Car if is(crate::mtm_trucks::PREFIX) => ("v8", 0.8),
         Kind::Car if is("300zx") || is("chevelle") || is("cop") => ("v8", 1.0),
         Kind::Car if is("mx3") || is("sts") => ("car", 1.05),
         Kind::Car if is("jeep") || is("4runner") || is("famtrk") => ("diesel", 1.0),
@@ -83,11 +85,14 @@ pub struct DriveSound {
     skid: Option<Voice>,
     /// The engine's revs, 0 (idle) to 1, smoothed.
     revs: f32,
+    /// A monster truck's own engine, from MTM2's sounds: its three loops
+    /// and the gear it was last in.
+    truck: Option<([Voice; 3], i32)>,
 }
 
 impl DriveSound {
     pub fn new() -> DriveSound {
-        DriveSound { loops: load_loops(), engine: None, skid: None, revs: 0.0 }
+        DriveSound { loops: load_loops(), engine: None, skid: None, revs: 0.0, truck: None }
     }
 
     fn sound(&self, name: &str) -> Option<&Arc<Sound>> {
@@ -106,13 +111,50 @@ impl DriveSound {
         if self.loops.is_empty() {
             self.loops = load_loops();
         }
+        // A monster truck with MTM2's engine sounds to hand plays those,
+        // mixed as MTM2 mixes them; otherwise the V8 below.
+        let mtm = d.truck.as_ref().and_then(|t| crate::mtm_trucks::pods().engine().map(|e| (t, e)));
+        let mtm_on = mtm.is_some();
+        if let Some((t, e)) = mtm {
+            if let Some((v, _)) = self.engine.take() {
+                audio.stop(v);
+            }
+            let (volume, pan, doppler) = l.hear(d.position, d.velocity(), RANGE);
+            if self.truck.is_some_and(|(v, _)| v.iter().any(|v| !audio.playing(*v))) {
+                for v in self.truck.take().unwrap().0 {
+                    audio.stop(v);
+                }
+            }
+            let (voices, last) = self.truck.get_or_insert_with(|| ([&e.idle, &e.mid, &e.accel].map(|s| audio.play(s, 0.0, true)), t.gear()));
+            for (v, (g, rate)) in voices.iter().zip(crate::mtm_trucks::engine_mix(t.rpm(), t.throttle(), t.airborne())) {
+                audio.place(*v, volume * gain * g, pan, rate * doppler);
+            }
+            // MTM2's gear change into second and third.
+            let gear = t.gear();
+            let shift = match (*last, gear) {
+                (4, 5) => e.gears[0].as_ref(),
+                (5, 6) => e.gears[1].as_ref(),
+                _ => None,
+            };
+            if let Some(s) = shift {
+                let v = audio.play(s, 0.0, false);
+                audio.place(v, volume * gain, pan, doppler);
+            }
+            *last = gear;
+        } else if let Some((voices, _)) = self.truck.take() {
+            for v in voices {
+                audio.stop(v);
+            }
+        }
         let (name, base) = d.voice;
-        if self.engine.is_some_and(|(v, n)| n != name || !audio.playing(v)) {
+        if mtm_on {
+            // (The truck's tyres still squeal below.)
+        } else if self.engine.is_some_and(|(v, n)| n != name || !audio.playing(v)) {
             if let Some((v, _)) = self.engine.take() {
                 audio.stop(v);
             }
         }
-        if self.engine.is_none() {
+        if self.engine.is_none() && !mtm_on {
             if let Some(s) = self.sound(name).cloned() {
                 self.engine = Some((audio.play(&s, 0.0, true), name));
             }
@@ -122,6 +164,8 @@ impl DriveSound {
         // A car or truck runs up through four gears; a craft's engine
         // follows the gas.
         let want = match d.kind {
+            // A monster truck's own engine speed, idle to its limit.
+            Kind::Car if d.truck.is_some() => d.truck.as_ref().map_or(0.2, |t| 0.1 + 0.95 * ((t.rpm() - 800.0) / 7700.0).clamp(0.0, 1.0)),
             Kind::Car => {
                 let x = (pace * 4.0).min(3.999);
                 let gear = x.floor();
@@ -155,6 +199,11 @@ impl DriveSound {
     pub fn stop(&mut self, audio: &Audio) {
         if let Some((v, _)) = self.engine.take() {
             audio.stop(v);
+        }
+        if let Some((voices, _)) = self.truck.take() {
+            for v in voices {
+                audio.stop(v);
+            }
         }
         if let Some(v) = self.skid.take() {
             audio.stop(v);
