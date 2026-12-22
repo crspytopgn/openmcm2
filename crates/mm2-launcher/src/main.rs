@@ -4151,9 +4151,9 @@ impl Launcher {
     }
 }
 
-const ABOUT_TRUCKS: &str = "Off unless you turn it on. Monster Truck Madness 2 trucks parked by the start of every outdoor track. In Practice and free roam, ride up to one and press V (or the pad's D-pad down) to get in and drive it with MTM2's own truck physics: its springs, tyres, gears and engine. V again puts you back on your bike. The trucks come from your own MTM2 folder (with any fan trucks you added to it), the free MTM2 trial or the free trucks below. They stay on your computer and are never shared.";
-const ABOUT_TRUCKS_TRIAL: &str = "Microsoft's free 1998 trial of Monster Truck Madness 2, downloaded from the Internet Archive (18 MB). Only its trucks archive is kept: Executioner, Firestone, Snake Bite and Stinger.";
-const ABOUT_TRUCKS_FREE: &str = "Eight trucks made by Cale (HD Truck Pack 2.1, repainted), from the standalone pack of the MTM2 remake at openmtm2.github.io, used with his leave. Downloaded from their site (8 MB).";
+const ABOUT_TRUCKS: &str = "Off unless you turn it on. Monster Truck Madness 2 trucks parked by the start of every outdoor track. In Practice and free roam, ride up to one and press V (or the pad's D-pad down) to get in and drive it with MTM2's own truck physics: its springs, tyres, gears and engine, with MTM2's engine sounds. V again puts you back on your bike. The trucks come from your own MTM2 folder (with any fan trucks you added to it), the free MTM2 trial or the free trucks below. They stay on your computer and are never shared.";
+const ABOUT_TRUCKS_TRIAL: &str = "Microsoft's free 1998 trial of Monster Truck Madness 2, downloaded from the Internet Archive (18 MB). Only its trucks and sounds are kept: Executioner, Firestone, Snake Bite and Stinger, with MTM2's own engine sounds for every truck.";
+const ABOUT_TRUCKS_FREE: &str = "Eight trucks made by Cale (HD Truck Pack 2.1, repainted), from the standalone pack of the MTM2 remake at openmtm2.github.io, used with his leave, and the pack's engine sounds (free recordings), used when you have no MTM2 sounds. Downloaded from their site (16 MB).";
 
 impl Launcher {
     /// Monster Truck Madness 2 trucks to drive: the switch, the trucks
@@ -4174,7 +4174,7 @@ impl Launcher {
             ui.horizontal_wrapped(|ui| {
                 if !free
                     && ui
-                        .add_enabled(!busy, egui::Button::new(look::with(icon::ICON_DOWNLOAD, "Get free trucks (8 MB)")))
+                        .add_enabled(!busy, egui::Button::new(look::with(icon::ICON_DOWNLOAD, "Get free trucks (16 MB)")))
                         .on_hover_text(ABOUT_TRUCKS_FREE)
                         .on_disabled_hover_text("Wait for the download that's running to finish.")
                         .clicked()

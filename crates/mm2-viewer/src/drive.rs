@@ -980,6 +980,16 @@ impl Drive {
         self.speed = self.velocity.length();
     }
 
+    /// How far round its middle the vehicle's shadow reaches, ft: its
+    /// length (or span) and the shadow's slant toward a low sun.
+    pub fn shadow_radius(&self) -> f32 {
+        match self.kind {
+            Kind::Car | Kind::Rail => self.car.half_base.max(self.car.half_track) + if self.truck.is_some() { 6.0 } else { 3.0 },
+            Kind::Plane => if self.big { 60.0 } else { 22.0 },
+            Kind::Hover => if self.big { 70.0 } else { 26.0 },
+        }
+    }
+
     /// The chase camera's eye and target, game coordinates.
     pub fn camera(&mut self, terrain: &Terrain, dt: f32) -> (Vec3, Vec3) {
         let size = match self.kind {
@@ -989,8 +999,6 @@ impl Drive {
             // of it.
             Kind::Hover => if self.big { 90.0 } else { 34.0 },
         };
-        // A monster truck is tall: further back, and over its cab.
-        let size = if self.truck.is_some() { size * 1.35 } else { size };
         // From higher over a helicopter, so its long tail boom isn't seen end on.
         let lift = if self.kind == Kind::Hover || (self.big && self.kind == Kind::Car) { 0.5 } else { 0.3 };
         let (back, high) = (size * 1.05 + 4.0, size * lift + 3.5);
@@ -1000,15 +1008,25 @@ impl Drive {
             Kind::Plane => (self.forward * 0.6 + flat * 0.4).normalize(),
             _ => flat,
         };
+        // A monster truck: MTM2's own Chase Near view, 21.3 ft back from
+        // the truck along 11.25 degrees up, looking at it.
+        let (back, high, target) = if self.truck.is_some() {
+            let d = 0x1555 as f32 / 256.0;
+            let pitch = (0x800 as f32 / 65536.0) * std::f32::consts::TAU;
+            (d * pitch.cos(), d * pitch.sin(), self.position)
+        } else {
+            (back, high, self.position + self.forward * 12.0 + Vec3::Y * high * 0.35)
+        };
         let want = self.position - behind * back + Vec3::Y * high;
         let eye = match self.eye {
-            Some(e) => e.lerp(want, 1.0 - (-5.0 * dt).exp()),
+            // (A monster truck's view keeps closer: MTM2 eases only its heading.)
+            Some(e) => e.lerp(want, 1.0 - (-(if self.truck.is_some() { 12.0 } else { 5.0 }) * dt).exp()),
             None => want,
         };
         let floor = crate::ride::ground(terrain, eye.x, eye.z) + 3.0;
         let eye = Vec3::new(eye.x, eye.y.max(floor), eye.z);
         self.eye = Some(eye);
-        (eye, self.position + self.forward * 12.0 + Vec3::Y * high * 0.35)
+        (eye, target)
     }
 
     /// Where the bike goes when the player gets out: on the ground beside

@@ -96,8 +96,8 @@ in the download and the browser.
 
 Turn on **Monster trucks** in Extras and Monster Truck Madness 2 trucks park
 by the start of every outdoor track. In Practice or free roam, ride up to one
-and press **V** to drive it with MTM2's own truck physics: springs, tyres,
-gears and engine. The trucks come from your own MTM2 folder (fan trucks too),
+and press **V** to drive it with MTM2's own truck physics and engine
+sounds: springs, tyres, gears and engine. The trucks come from your own MTM2 folder (fan trucks too),
 Microsoft's free MTM2 trial from the Internet Archive, or eight free trucks
 from [openmtm2.github.io](https://openmtm2.github.io/freepack/). All are
 fetched on your own computer; none come with OpenMCM2.
@@ -401,8 +401,8 @@ MM2_DATA="/path/to/Motocross Madness 2" cargo test
   [OpenPhotex](https://github.com/juanputrerasm/OpenPhotex) (Apache-2.0,
   in `vendor/openphotex` with its licence) to read MTM2's trucks and drive
   them with MTM2's truck physics. The eight free trucks are Cale's HD Truck
-  Pack 2.1, downloaded from the OpenMTM2 project's site with his leave.
-  Thank you both.
+  Pack 2.1, downloaded from the OpenMTM2 project's site with his leave, with
+  that pack's engine sounds (Freesound recordings, CC0). Thank you all.
 
 * The Indeo 5 decoder in `crates/mm2-indeo` is a port of
   [FFmpeg](https://ffmpeg.org)'s, by Maxim Poliakovski, and keeps FFmpeg's

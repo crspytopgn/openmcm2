@@ -23,6 +23,8 @@ pub const SHA256: &str = "70416cde4e4285d91f440b2477c4351eee8f56175663e2c4b28be1
 pub const INSTALLER: &str = "MtM2trial.EXE";
 /// The archive kept: the trial's trucks.
 pub const TRUCKS: &str = "TRUCK2X.POD";
+/// The trial's sounds archive: the trucks' engines among them.
+pub const SOUNDS: &str = "SOUNDX.POD";
 
 /// Whether `bytes` look like the trial: the Internet Archive's zip, or
 /// the installer. Cheap; [`unpack`] does the real check.
@@ -80,9 +82,10 @@ fn installer_from_zip(zip: &[u8]) -> Result<Vec<u8>> {
     Err(BAD)
 }
 
-/// The trial's trucks archive ([`TRUCKS`]), from the Internet Archive's
-/// zip or the installer itself.
-pub fn unpack(bytes: &[u8]) -> Result<Vec<u8>> {
+/// The trial's trucks and sounds archives ([`TRUCKS`], [`SOUNDS`]), by
+/// those names, from the Internet Archive's zip or the installer itself.
+/// The trucks must be there; the sounds are kept when they are.
+pub fn unpack(bytes: &[u8]) -> Result<Vec<(&'static str, Vec<u8>)>> {
     const NOT_TRIAL: Error = Error::Corrupt("this isn't the Monster Truck Madness 2 trial (MtM2trial.EXE)");
     let unzipped;
     let exe = if bytes.starts_with(b"PK\x03\x04") {
@@ -99,15 +102,23 @@ pub fn unpack(bytes: &[u8]) -> Result<Vec<u8>> {
             .folder_entries()
             .flat_map(|f| f.file_entries().map(|e| e.name().to_string()).collect::<Vec<_>>())
             .collect();
-        let Some(name) = names.iter().find(|n| n.rsplit(['/', '\\']).next().is_some_and(|b| b.eq_ignore_ascii_case(TRUCKS))) else {
+        let find = |want: &str| names.iter().find(|n| n.rsplit(['/', '\\']).next().is_some_and(|b| b.eq_ignore_ascii_case(want))).cloned();
+        if find(TRUCKS).is_none() {
             continue;
-        };
-        let mut data = Vec::new();
-        cabinet
-            .read_file(name)
-            .and_then(|mut r| r.read_to_end(&mut data))
-            .map_err(|_| Error::Corrupt("the trial's cabinet is damaged"))?;
-        return Ok(data);
+        }
+        let mut out = Vec::new();
+        for want in [TRUCKS, SOUNDS] {
+            let Some(name) = find(want) else {
+                continue;
+            };
+            let mut data = Vec::new();
+            cabinet
+                .read_file(&name)
+                .and_then(|mut r| r.read_to_end(&mut data))
+                .map_err(|_| Error::Corrupt("the trial's cabinet is damaged"))?;
+            out.push((want, data));
+        }
+        return Ok(out);
     }
     Err(NOT_TRIAL)
 }
@@ -132,8 +143,9 @@ mod tests {
         };
         let bytes = std::fs::read(path).unwrap();
         assert!(looks_like(&bytes));
-        let pod = unpack(&bytes).unwrap();
-        let text = String::from_utf8_lossy(&pod);
+        let pods = unpack(&bytes).unwrap();
+        assert_eq!(pods.iter().map(|p| p.0).collect::<Vec<_>>(), [TRUCKS, SOUNDS]);
+        let text = String::from_utf8_lossy(&pods[0].1);
         for t in ["EXECUTE.TRK", "FIRESTN.TRK", "SNAKEBIT.TRK", "STINGER.TRK"] {
             assert!(text.contains(t), "{t}");
         }

@@ -17,9 +17,12 @@ use std::sync::Arc;
 pub const DIR: &str = "MTM2TRUCKS";
 /// The free trucks' archive and the list of the pack it is in, which
 /// gives its size.
-pub const FREE_URL: &str = "https://openmtm2.github.io/freepack/OTRUCKS2.POD";
 pub const FREE_LIST: &str = "https://openmtm2.github.io/freepack/pack.json";
 pub const FREE_FILE: &str = "OTRUCKS2.POD";
+/// The same pack's sounds (free recordings, CC0), for the trucks' engines
+/// when the game's own aren't there.
+pub const FREE_SOUNDS: &str = "OSOUND.POD";
+const FREE_BASE: &str = "https://openmtm2.github.io/freepack/";
 
 pub fn dir() -> PathBuf {
     mm2_settings::user_dir().join(DIR)
@@ -93,9 +96,10 @@ pub fn install_trial() -> Arc<Progress> {
         freepack::download(mtm2_trial::URL, &part, &zip, p, stage)?;
         *p.stage.lock().unwrap() = "Taking out its trucks…".into();
         let bytes = std::fs::read(&zip).map_err(|e| format!("{}: {e}", zip.display()))?;
-        let pod = mtm2_trial::unpack(&bytes).map_err(|e| e.to_string())?;
-        let out = d.join(mtm2_trial::TRUCKS);
-        std::fs::write(&out, pod).map_err(|e| format!("{}: {e}", out.display()))?;
+        for (name, pod) in mtm2_trial::unpack(&bytes).map_err(|e| e.to_string())? {
+            let out = d.join(name);
+            std::fs::write(&out, pod).map_err(|e| format!("{}: {e}", out.display()))?;
+        }
         let _ = std::fs::remove_file(&zip);
         *p.stage.lock().unwrap() = "The MTM2 trial's four trucks are ready.".into();
         Ok(())
@@ -115,41 +119,46 @@ pub fn install_free() -> Arc<Progress> {
             .and_then(|mut r| r.body_mut().read_to_string())
             .map_err(|e| format!("couldn't reach the free trucks' site: {e}"))?;
         let json: serde_json::Value = serde_json::from_str(&list).map_err(|e| format!("the free trucks' list didn't read: {e}"))?;
-        let size = json["files"]
-            .as_array()
-            .and_then(|files| files.iter().find(|f| f["name"].as_str() == Some(FREE_FILE)))
-            .and_then(|f| f["size"].as_u64())
-            .ok_or("the free trucks aren't in their pack's list any more")?;
-        if size > 64 << 20 {
+        let size_of = |name: &str| {
+            json["files"].as_array().and_then(|files| files.iter().find(|f| f["name"].as_str() == Some(name))).and_then(|f| f["size"].as_u64())
+        };
+        let trucks = size_of(FREE_FILE).ok_or("the free trucks aren't in their pack's list any more")?;
+        let sounds = size_of(FREE_SOUNDS);
+        let files: Vec<(&str, u64)> = std::iter::once((FREE_FILE, trucks)).chain(sounds.map(|s| (FREE_SOUNDS, s))).collect();
+        if files.iter().any(|f| f.1 > 64 << 20) {
             return Err("the free trucks are far bigger than they should be".into());
         }
-        p.total.store(size, Ordering::Relaxed);
-        let mut response = freepack::agent().get(FREE_URL).call().map_err(|e| format!("couldn't download the free trucks: {e}"))?;
-        let mut body = response.body_mut().with_config().limit(size + 1).reader();
-        let mut bytes = Vec::with_capacity(size as usize);
-        let mut buf = vec![0u8; 1 << 16];
-        loop {
-            if p.cancel.load(Ordering::Relaxed) {
-                return Err("download cancelled".into());
+        p.total.store(files.iter().map(|f| f.1).sum(), Ordering::Relaxed);
+        let mut done = 0;
+        for (name, size) in files {
+            let mut response = freepack::agent().get(&format!("{FREE_BASE}{name}")).call().map_err(|e| format!("couldn't download the free trucks: {e}"))?;
+            let mut body = response.body_mut().with_config().limit(size + 1).reader();
+            let mut bytes = Vec::with_capacity(size as usize);
+            let mut buf = vec![0u8; 1 << 16];
+            loop {
+                if p.cancel.load(Ordering::Relaxed) {
+                    return Err("download cancelled".into());
+                }
+                let n = std::io::Read::read(&mut body, &mut buf).map_err(|e| e.to_string())?;
+                if n == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&buf[..n]);
+                p.done.store(done + bytes.len() as u64, Ordering::Relaxed);
             }
-            let n = std::io::Read::read(&mut body, &mut buf).map_err(|e| e.to_string())?;
-            if n == 0 {
-                break;
+            if bytes.len() as u64 != size {
+                return Err("the free trucks came down cut short; try again".into());
             }
-            bytes.extend_from_slice(&buf[..n]);
-            p.done.store(bytes.len() as u64, Ordering::Relaxed);
+            done += size;
+            let tmp = d.join(format!("{name}.part"));
+            std::fs::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+            if name == FREE_FILE && trucks_in(&tmp) == 0 {
+                let _ = std::fs::remove_file(&tmp);
+                return Err("the free trucks' file isn't a truck archive".into());
+            }
+            let out = d.join(name);
+            std::fs::rename(&tmp, &out).map_err(|e| format!("{}: {e}", out.display()))?;
         }
-        if bytes.len() as u64 != size {
-            return Err("the free trucks came down cut short; try again".into());
-        }
-        let tmp = d.join(format!("{FREE_FILE}.part"));
-        std::fs::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        if trucks_in(&tmp) == 0 {
-            let _ = std::fs::remove_file(&tmp);
-            return Err("the free trucks' file isn't a truck archive".into());
-        }
-        let out = d.join(FREE_FILE);
-        std::fs::rename(&tmp, &out).map_err(|e| format!("{}: {e}", out.display()))?;
         *p.stage.lock().unwrap() = "The eight free trucks are ready.".into();
         Ok(())
     })

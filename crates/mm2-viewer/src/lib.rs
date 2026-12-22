@@ -2438,7 +2438,7 @@ fn drive_show(d: &drive::Drive, race: &Race, track: &Track, renderer: &mut Terra
         drive::Seat::Car(c) => track.traffic.cars.get(c).and_then(|c| c.object),
     };
     if let Some(o) = object {
-        renderer.set_shadow([o, o], d.position + Vec3::Y * 2.0, track.sun);
+        renderer.set_shadow_sized([o, o], d.position + Vec3::Y * 2.0, track.sun, d.shadow_radius());
     }
     // A monster truck's wheels: each hub rides up and down on its spring
     // and the front (and rear) ones steer; the tyres roll.

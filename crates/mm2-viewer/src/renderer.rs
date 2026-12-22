@@ -198,6 +198,9 @@ pub struct TerrainRenderer {
     /// The Shadows switch (F10).
     pub shadows_on: bool,
     shadow: Option<([usize; 2], Vec3, Vec3)>,
+    /// Half the side of the square the player's shadow is drawn in, ft:
+    /// the bike's [`SHADOW_RADIUS`], or a driven vehicle's own.
+    shadow_radius: f32,
     shadow_casters: Option<[usize; 2]>,
     /// The models that cast no sun shadow, and whether the objects know.
     shadowless: (Vec<usize>, bool),
@@ -757,6 +760,7 @@ impl TerrainRenderer {
             shadows_on: true,
             shadow: None,
             shadow_casters: None,
+            shadow_radius: SHADOW_RADIUS,
             shadowless: (Vec::new(), true),
             desert: false,
             stadium: false,
@@ -953,6 +957,14 @@ impl TerrainRenderer {
     /// them and the way the light travels, game coordinates.
     pub fn set_shadow(&mut self, casters: [usize; 2], centre: Vec3, light: Vec3) {
         self.shadow = Some((casters, from_game(centre), from_game(light)));
+        self.shadow_radius = SHADOW_RADIUS;
+    }
+
+    /// The same, for something bigger than the bike: `radius` ft round
+    /// `centre` holds all of it, so its shadow isn't cut off square.
+    pub fn set_shadow_sized(&mut self, casters: [usize; 2], centre: Vec3, light: Vec3, radius: f32) {
+        self.set_shadow(casters, centre, light);
+        self.shadow_radius = radius.max(SHADOW_RADIUS);
     }
 
     /// Where animated object `index`'s frame `name` is at `time`, in game
@@ -1305,7 +1317,7 @@ impl TerrainRenderer {
             let to_sun = (-light).normalize_or(Vec3::Y);
             let up = if to_sun.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
             let view = Mat4::look_at_rh(centre + to_sun * SHADOW_REACH, centre, up);
-            let r = SHADOW_RADIUS;
+            let r = self.shadow_radius;
             Mat4::orthographic_rh(-r, r, -r, r, 0.0, SHADOW_REACH * 2.0) * view
         });
         // The enhanced drawing's hour and weather light the scene in

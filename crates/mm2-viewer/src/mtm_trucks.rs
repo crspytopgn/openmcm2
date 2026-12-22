@@ -17,6 +17,7 @@ use mm2_formats::slb::{Frame, Lod, Material, Model, Surface};
 use mm2_formats::trn::Terrain;
 use mm2_physics::collision::World;
 use openphotex::model::bin::{parse_bin, BinKind, BIN_UV_SCALE};
+use mm2_formats::wav::Sound;
 use openphotex::pod::{parse_pod_prefix, PodArchive, PodEntry};
 use openphotex::texture::act::decode_act_palette;
 use openphotex::texture::bundled_palettes::bundled_palette;
@@ -42,6 +43,9 @@ pub const PREFIX: &str = "mtm_";
 pub const FOLDER: &str = "MTM2TRUCKS";
 /// Where the browser page puts them (web/index.html).
 pub const BROWSER_FOLDER: &str = "/mtm2";
+/// The free trucks' archives, from openmtm2.github.io: used after the
+/// game's own in the same folder.
+const FREE_PODS: [&str; 2] = ["OTRUCKS2.POD", "OSOUND.POD"];
 /// The simulation's fixed step, s (the game's 60 Hz).
 const STEP: f64 = 1.0 / 60.0;
 /// The tyre frames and hub frames, in the simulation's order: front
@@ -140,6 +144,8 @@ pub struct Pods {
     /// By normalised path: the archive and its entry.
     index: HashMap<String, (usize, usize)>,
     merged: PodArchive,
+    /// The engine's sounds, read the first time a truck is driven.
+    engine: std::sync::OnceLock<Option<Arc<EngineSounds>>>,
 }
 
 impl Pods {
@@ -154,7 +160,10 @@ impl Pods {
             let listed = pod_ini(dir);
             files.sort_by_key(|p| {
                 let name = p.file_name().map(|n| n.to_string_lossy().to_ascii_uppercase()).unwrap_or_default();
-                (listed.iter().position(|l| *l == name).unwrap_or(usize::MAX), name)
+                // The free trucks' own sounds (OSOUND.POD) only where
+                // the game's are missing: the trial's or the player's win.
+                let stand_in = FREE_PODS.contains(&name.as_str());
+                (listed.iter().position(|l| *l == name).unwrap_or(usize::MAX), stand_in, name)
             });
             pods.extend(files.iter().filter_map(|p| Pod::open(p)));
         }
@@ -183,7 +192,7 @@ impl Pods {
         if !pods.is_empty() {
             eprintln!("monster trucks: {} archives, {} files", pods.len(), merged.entries.len());
         }
-        Pods { pods, index, merged }
+        Pods { pods, index, merged, engine: std::sync::OnceLock::new() }
     }
 
     fn entry(&self, path: &str) -> Option<&PodEntry> {
@@ -234,6 +243,68 @@ impl Pods {
     }
 }
 
+/// MTM2's engine: its three loops (idle, running, on the gas) and the
+/// gear changes into second and third.
+pub struct EngineSounds {
+    pub idle: Arc<Sound>,
+    pub mid: Arc<Sound>,
+    pub accel: Arc<Sound>,
+    pub gears: [Option<Arc<Sound>>; 2],
+}
+
+impl Pods {
+    /// `SOUND\<stem>.WAV`; a loop starts at its `.KLP`'s loop point
+    /// (what comes before plays only once in MTM2, so is left out here).
+    fn sound(&self, stem: &str, looped: bool) -> Option<Sound> {
+        let mut sound = mm2_formats::wav::decode(&self.read(&format!("SOUND\\{stem}.WAV"))?).ok()?;
+        if looped {
+            let klp = self.read(&format!("SOUND\\{stem}.KLP")).and_then(|b| openphotex::mtm::sound::parse_klp(&b));
+            if let Some(l) = klp.and_then(|k| k.loops.first().cloned()) {
+                let ch = sound.channels.max(1) as usize;
+                let frames = sound.frames();
+                let start = (l.start.max(0.0) as usize).min(frames);
+                let end = l.end.map_or(frames, |e| (e as usize).min(frames));
+                if end > start + 1000 {
+                    sound.samples = sound.samples[start * ch..end * ch].to_vec();
+                }
+            }
+        }
+        Some(sound)
+    }
+
+    pub fn engine(&self) -> Option<Arc<EngineSounds>> {
+        self.engine
+            .get_or_init(|| {
+                let looped = |stem: &str| self.sound(stem, true).map(Arc::new);
+                let sounds = EngineSounds {
+                    idle: looped("STARTIDL")?,
+                    mid: looped("M1-2-M2")?,
+                    accel: looped("ACCEL3B")?,
+                    gears: ["2NDGEAR", "3RDGEAR"].map(|g| self.sound(g, false).map(Arc::new)),
+                };
+                Some(Arc::new(sounds))
+            })
+            .clone()
+    }
+}
+
+/// How loud and how fast each engine loop plays (OpenPhotex's
+/// `engine_voices`, as MTM2 mixes them): idle fades out from 1000 to 3000
+/// rpm, the running and on-the-gas loops share the rest by revs and gas.
+/// (gain, rate) for idle, running and on the gas.
+pub fn engine_mix(rpm: f32, throttle: f32, airborne: f32) -> [(f32, f32); 3] {
+    let clamp = |v: f32, a: f32, b: f32| v.max(a).min(b);
+    let f = (((airborne * 0.02 + 1.0) * rpm) / 3700.0).max(1e-3);
+    let rate = if f >= 1.0 { 1.0 + 0.5 * (f - 1.0) } else { 1.0 / (1.0 + 0.5 * (1.0 / f - 1.0)) };
+    let pitch = clamp(rate, 0.625, 1.6);
+    let idle = if rpm < 1000.0 { 1.0 } else if rpm < 3000.0 { (rpm - 1000.0) * -0.0005 + 1.0 } else { 0.0 };
+    let k = 0.97;
+    let body = (1.0 - idle) * k * (rpm * 5e-5 + throttle * 0.3 + 0.55);
+    let taper = if rpm < 2000.0 { 1.0 } else if rpm < 7000.0 { (rpm - 2000.0) * -0.00016 + 1.0 } else { 0.2 };
+    let accel = clamp(taper * throttle * 0.8 + (rpm - 5500.0) * 0.000363636, 0.0, 1.0);
+    [(idle * k, 1.0), ((accel * -0.95 + 1.0) * body, pitch), ((accel * 0.8 + 0.2) * body, pitch * 0.65)]
+}
+
 /// `MODELS\x.bin` as the archives' key, `MODELS/X.BIN`.
 fn normal(path: &str) -> String {
     openphotex::pod::normalize_pod_path(path)
@@ -278,8 +349,10 @@ fn unpack_trial_in_browser() {
         return;
     }
     match crate::fs::read(TRIAL_ZIP).map_err(|e| e.to_string()).and_then(|zip| mm2_formats::mtm2_trial::unpack(&zip).map_err(|e| e.to_string())) {
-        Ok(bytes) => {
-            crate::fs::put_game(&pod, &bytes);
+        Ok(pods) => {
+            for (name, bytes) in pods {
+                crate::fs::put_game(format!("{BROWSER_FOLDER}/{name}"), &bytes);
+            }
         }
         Err(e) => eprintln!("the MTM2 trial: {e}"),
     }
@@ -392,6 +465,56 @@ fn rest_lift(p: &Mtm2TruckParams) -> f64 {
 /// group's texture (or flat colour), positions and texture coordinates.
 struct Part {
     groups: Vec<(Look, Vec<[f32; 3]>, Vec<[f32; 2]>)>,
+    /// Each corner's normal, smoothed as MTM2's remake does (below).
+    normals: Vec<Vec<[f32; 3]>>,
+}
+
+/// The crease past which faces meeting at a corner keep their own
+/// normals: rounded panels and tyres look smooth, edges stay sharp.
+const CREASE_DEGREES: f32 = 60.0;
+
+/// Each corner's normal over the faces that meet at its place (area
+/// weighted), leaving out faces bent past the crease from its own
+/// (OpenPhotex's `smooth_normals`).
+fn smooth_normals(groups: &[(Look, Vec<[f32; 3]>, Vec<[f32; 2]>)]) -> Vec<Vec<[f32; 3]>> {
+    let cos_crease = CREASE_DEGREES.to_radians().cos();
+    let key = |p: [f32; 3]| p.map(|v| (v * 1000.0).round() as i64);
+    let face = |t: &[[f32; 3]]| {
+        let (a, b, c) = (Vec3::from(t[0]), Vec3::from(t[1]), Vec3::from(t[2]));
+        (b - a).cross(c - a)
+    };
+    let mut at: HashMap<[i64; 3], Vec<Vec3>> = HashMap::new();
+    for g in groups {
+        for t in g.1.chunks_exact(3) {
+            let n = face(t);
+            for p in t {
+                at.entry(key(*p)).or_default().push(n);
+            }
+        }
+    }
+    groups
+        .iter()
+        .map(|g| {
+            g.1.chunks_exact(3)
+                .flat_map(|t| {
+                    let own = face(t);
+                    let flat = own.normalize_or(Vec3::Y);
+                    t.iter()
+                        .map(|p| {
+                            if own.length_squared() == 0.0 {
+                                return flat.to_array();
+                            }
+                            let sum: Vec3 = at[&key(*p)]
+                                .iter()
+                                .filter(|o| o.length_squared() > 0.0 && own.normalize().dot(o.normalize()) >= cos_crease)
+                                .sum();
+                            sum.normalize_or(flat).to_array()
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -447,7 +570,8 @@ fn read_part(pods: &Pods, name: &str) -> Option<Part> {
             }
         }
     }
-    Some(Part { groups })
+    let normals = smooth_normals(&groups);
+    Some(Part { groups, normals })
 }
 
 /// A texture of the archives, RGBA, with its size.
@@ -518,7 +642,7 @@ pub fn model(stem: &str) -> Option<(Model, Vec<(String, crate::hires::Image)>)> 
     let mut surfaces: Vec<Surface> = Vec::new();
     let low = stem.trim().to_ascii_lowercase();
     let mut add = |part: &Part, frame: usize, at: [f32; 3]| {
-        for (look, pos, uv) in &part.groups {
+        for ((look, pos, uv), smooth) in part.groups.iter().zip(&part.normals) {
             let (texture, colour) = match look {
                 Look::Texture(name, cutout) => {
                     let key = format!("mtm:{low}:{}", name.to_ascii_lowercase());
@@ -541,16 +665,9 @@ pub fn model(stem: &str) -> Option<(Model, Vec<(String, crate::hires::Image)>)> 
                 }
             };
             // At most 65536 corners a surface.
-            for (chunk, uvs) in pos.chunks(65535 / 3 * 3).zip(uv.chunks(65535 / 3 * 3)) {
+            for ((chunk, uvs), normals) in pos.chunks(65535 / 3 * 3).zip(uv.chunks(65535 / 3 * 3)).zip(smooth.chunks(65535 / 3 * 3)) {
                 let positions: Vec<[f32; 3]> = chunk.iter().map(|p| [p[0] + at[0], p[1] + at[1], p[2] + at[2]]).collect();
-                let normals = chunk
-                    .chunks_exact(3)
-                    .flat_map(|t| {
-                        let (a, b, c) = (Vec3::from(t[0]), Vec3::from(t[1]), Vec3::from(t[2]));
-                        let n = (b - a).cross(c - a).normalize_or(Vec3::Y).to_array();
-                        [n; 3]
-                    })
-                    .collect();
+                let normals = normals.to_vec();
                 let n = positions.len();
                 surfaces.push(Surface {
                     positions,
@@ -726,5 +843,133 @@ impl Ride {
     /// The engine's speed, rpm.
     pub fn rpm(&self) -> f32 {
         self.state.rpm as f32
+    }
+
+    /// The gear it is in (the simulation's numbering).
+    pub fn gear(&self) -> i32 {
+        self.state.controls.gear
+    }
+
+    /// The gas, 0 to 1.
+    pub fn throttle(&self) -> f32 {
+        self.state.controls.throttle.clamp(0.0, 1.0) as f32
+    }
+
+    /// Wheels off the ground, 0 to 4.
+    pub fn airborne(&self) -> f32 {
+        self.state.tires.iter().filter(|t| !t.on_ground).count() as f32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With `MTM2_PODS` naming a folder of MTM2 archives with sounds in
+    /// (the trial's SOUNDX.POD, a game's SOUND.POD or the free OSOUND.POD):
+    /// the engine's loops read, cut to their loops.
+    #[test]
+    fn reads_the_engine_sounds() {
+        let Some(dir) = std::env::var_os("MTM2_PODS") else {
+            return;
+        };
+        let pods = Pods::mount(&[PathBuf::from(dir)]);
+        let e = pods.engine().expect("engine sounds");
+        for s in [&e.idle, &e.mid, &e.accel] {
+            assert!(s.frames() > 1000, "{} frames", s.frames());
+            eprintln!("{} Hz, {:.2} s", s.rate, s.frames() as f32 / s.rate as f32);
+        }
+        assert!(e.gears.iter().all(|g| g.is_some()));
+    }
+
+    /// With `MTM2_PODS` and `MTM2_ENGINE_WAV` too: a run up through the
+    /// gears and back to idle, written out to listen to.
+    #[test]
+    fn writes_an_engine_run() {
+        let (Some(dir), Some(out)) = (std::env::var_os("MTM2_PODS"), std::env::var_os("MTM2_ENGINE_WAV")) else {
+            return;
+        };
+        let e = Pods::mount(&[PathBuf::from(dir)]).engine().unwrap();
+        let rate = 22050.0;
+        let audio = crate::audio::Audio::offline(rate);
+        let voices = [&e.idle, &e.mid, &e.accel].map(|s| audio.play(s, 0.0, true));
+        let mut samples = Vec::new();
+        let step = 1.0 / 60.0;
+        let mut rpm: f32 = 800.0;
+        let mut gear = 4;
+        for i in 0..(10.0 / step) as usize {
+            let t = i as f32 * step;
+            let throttle = if t > 1.0 && t < 8.0 { 1.0 } else { 0.0 };
+            rpm += if throttle > 0.0 { 2200.0 * step } else { -3000.0 * step };
+            if rpm > 6200.0 && gear < 6 {
+                gear += 1;
+                rpm = 3800.0;
+                if let Some(s) = &e.gears[gear as usize - 5] {
+                    let v = audio.play(s, 0.0, false);
+                    audio.place(v, 1.0, 0.0, 1.0);
+                }
+            }
+            rpm = rpm.clamp(800.0, 7000.0);
+            for (v, (g, r)) in voices.iter().zip(engine_mix(rpm, throttle, 0.0)) {
+                audio.place(*v, g, 0.0, r);
+            }
+            samples.extend(audio.render((rate * step) as usize));
+        }
+        let mut wav = Vec::new();
+        let data = samples.len() * 2;
+        wav.extend(b"RIFF");
+        wav.extend(((36 + data) as u32).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend(1u16.to_le_bytes());
+        wav.extend(2u16.to_le_bytes());
+        wav.extend((rate as u32).to_le_bytes());
+        wav.extend((rate as u32 * 4).to_le_bytes());
+        wav.extend(4u16.to_le_bytes());
+        wav.extend(16u16.to_le_bytes());
+        wav.extend(b"data");
+        wav.extend((data as u32).to_le_bytes());
+        for s in samples {
+            wav.extend(((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+        }
+        std::fs::write(out, wav).unwrap();
+    }
+
+    /// With `MTM2_SIZES` naming a folder of truck archives: each truck's
+    /// body and tyre sizes, ft, printed.
+    #[test]
+    fn prints_sizes() {
+        let Some(dir) = std::env::var_os("MTM2_SIZES") else {
+            return;
+        };
+        let pods = Pods::mount(&[PathBuf::from(dir)]);
+        for f in pods.truck_files() {
+            let Some(trk) = manifest(&pods, &f) else { continue };
+            let size = |name: &str| {
+                let part = read_part(&pods, name)?;
+                let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+                for (_, p, _) in &part.groups {
+                    for v in p {
+                        for k in 0..3 {
+                            lo[k] = lo[k].min(v[k]);
+                            hi[k] = hi[k].max(v[k]);
+                        }
+                    }
+                }
+                Some([0, 1, 2].map(|k| hi[k] - lo[k]))
+            };
+            let body = trk.truck_model_base_name.as_deref().and_then(size);
+            let base = trk.tire_model_base_name.clone().unwrap_or_default();
+            let tyre = size(&format!("{base}16L")).or_else(|| size(&base));
+            eprintln!("{f}: body {body:.1?} tyre {tyre:.1?}");
+        }
+    }
+
+    #[test]
+    fn engine_mix_idles_then_runs() {
+        let idle = engine_mix(800.0, 0.0, 0.0);
+        assert!(idle[0].0 > 0.9 && idle[1].0 == 0.0);
+        let run = engine_mix(5000.0, 1.0, 0.0);
+        assert!(run[0].0 == 0.0 && run[1].0 > 0.0 && run[2].0 > 0.0 && run[2].1 < run[1].1);
     }
 }
