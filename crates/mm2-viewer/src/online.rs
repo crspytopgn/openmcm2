@@ -228,13 +228,28 @@ fn send_ghosts(url: &str, dir: &Path) {
     let Ok(files) = crate::fs::read_dir(&dir.join(GHOSTS_PENDING)) else { return };
     for path in files.filter_map(|e| e.ok().map(|e| e.path())) {
         let Ok(body) = crate::fs::read_to_string(&path) else { continue };
+        let lap = laps::parse_all(body.lines().next().unwrap_or_default());
+        let best = dir.join(laps::BEST);
         let reply = post(format!("{url}/ghost"), body);
         after(reply, path, move |path, answer| {
             if !answer.starts_with("wait") {
                 let _ = crate::fs::remove_file(path);
             }
+            // The server turned the lap down ("bad" and why): it isn't
+            // on the board, so it stops being the best kept here, or no
+            // slower lap would go up after it.
+            if answer.starts_with("bad") {
+                let kept = crate::fs::read_to_string(&best).unwrap_or_default();
+                let _ = crate::fs::write(&best, forget(&kept, &lap));
+            }
         });
     }
+}
+
+/// The best laps' text `kept` without the laps `gone`.
+fn forget(kept: &str, gone: &[laps::Lap]) -> String {
+    let left: Vec<_> = laps::parse_all(kept).into_iter().filter(|l| !gone.contains(l)).collect();
+    laps::text(&left)
 }
 
 /// One ghost on the server: the fastest lap of a track and course that
@@ -376,6 +391,16 @@ pub fn escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turned_down_lap_stops_being_the_best_kept() {
+        let board = |t: &str| laps::Board::new(Path::new(t), 2, 0, 400);
+        let lap = |t: &str, ms| laps::Lap { board: board(t), rider: "Mike".into(), ms, title: "Voodoo Basin".into() };
+        let kept = laps::text(&[lap("nat04", 54_936), lap("nat01", 61_000)]);
+        let body = ghost_body(&lap("nat04", 54_936), &mm2_formats::vcr::Tape::new(vec![0; mm2_formats::vcr::SETTINGS_LEN], Vec::new()));
+        let gone = laps::parse_all(body.lines().next().unwrap());
+        assert_eq!(laps::parse_all(&forget(&kept, &gone)), vec![lap("nat01", 61_000)]);
+    }
 
     #[test]
     fn answers_read() {

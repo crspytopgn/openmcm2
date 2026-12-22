@@ -6691,7 +6691,22 @@ impl App {
                 .map(|(i, &t)| (i, mm2_settings::laps::Lap { board: board.clone(), rider: rider.clone(), ms: (t * 1000.0).round() as u32, title: title.clone() }))
                 .filter(|(_, l)| l.ms >= mm2_settings::laps::SHORTEST)
                 .collect();
-            let laps: Vec<_> = indexed.iter().map(|(_, l)| l.clone()).collect();
+            // With a leaderboard server, a lap goes on only with its tape
+            // (the server checks the two fit): the fastest lap, taped. A
+            // lap without its tape would never show, and as the best kept
+            // here it would stop every slower lap going up after it.
+            let fastest = indexed.iter().min_by_key(|(_, l)| l.ms).cloned();
+            let mut ghost = None;
+            let laps: Vec<_> = match (&mut self.lap_tapes, fastest) {
+                (Some(tapes), Some((i, lap))) => match tapes.take(i) {
+                    Some(tape) => {
+                        ghost = Some((lap.clone(), tape));
+                        vec![lap]
+                    }
+                    None => Vec::new(),
+                },
+                _ => indexed.iter().map(|(_, l)| l.clone()).collect(),
+            };
             if !laps.is_empty() {
                 let dir = &f.user().store.dir;
                 let old = |n: &str| crate::fs::read_to_string(dir.join(n)).unwrap_or_default();
@@ -6703,14 +6718,10 @@ impl App {
                         }
                     }
                     // The online ghosts: a new best lap goes up with its
-                    // ghost, if it was taped.
-                    let fastest = indexed.iter().min_by_key(|(_, l)| l.ms);
-                    if let (Some((i, lap)), Some(tapes)) = (fastest, &mut self.lap_tapes) {
-                        let is_best = mm2_settings::laps::parse_all(&best).contains(lap);
-                        if let (true, Some(tape)) = (is_best, tapes.take(*i)) {
-                            if let Err(e) = crate::online::keep_ghost(dir, lap, &tape) {
-                                eprintln!("the online ghosts: {e}");
-                            }
+                    // ghost.
+                    if let Some((lap, tape)) = ghost.filter(|(lap, _)| mm2_settings::laps::parse_all(&best).contains(lap)) {
+                        if let Err(e) = crate::online::keep_ghost(dir, &lap, &tape) {
+                            eprintln!("the online ghosts: {e}");
                         }
                     }
                 }
