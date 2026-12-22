@@ -549,6 +549,25 @@
       <input id="mm1file" type="file" multiple accept=".zip,.iso,.bin,.img,.mdf,.nrg,application/zip" hidden>
     </fieldset>
   </details>
+  <details class="more" id="mtmbox">
+    <summary>Monster trucks</summary>
+    <fieldset>
+      <legend>Trucks to drive</legend>
+      <p class="hint" title="Monster Truck Madness 2 trucks parked by the start of every outdoor track. In Practice and free roam, ride up to one and press V (or the pad's D-pad down) to get in and drive it with MTM2's own truck physics. V again puts you back on your bike. Turn Monster trucks on under Extras (getting trucks here turns it on). Truck physics: OpenPhotex by Juan Pablo Utreras (Apache-2.0). None of the trucks come with OpenMCM2 itself: they're kept only in this browser.">Get some trucks, then ride up to one and press V.</p>
+      <p id="mtmstatus" class="hint" aria-live="polite">No trucks kept in this browser.</p>
+      <div class="row">
+        <button type="button" id="getfreetrucks"
+          title="Eight trucks made by Cale (HD Truck Pack 2.1, repainted), from the standalone pack of the MTM2 remake at openmtm2.github.io, used with his leave. Downloaded from their site (8 MB) and kept in this browser.">Get free trucks (8 MB)</button>
+        <button type="button" id="gettrialtrucks"
+          title="Microsoft's free 1998 trial of Monster Truck Madness 2, from the Internet Archive (18 MB): Executioner, Firestone, Snake Bite and Stinger. Kept in this browser.">Get MTM2 trial trucks (18 MB)</button>
+        <label class="button plainbutton" for="mtmfiles"
+          title="Your own Monster Truck Madness 2 .pod files: pick the game's folder or single .pod trucks (fan trucks work too). Only .pod files are kept in this browser; nothing is uploaded.">Your MTM2 .pod files</label>
+        <button type="button" class="ghost" id="forgettrucks" hidden
+          title="Takes the trucks out of this browser again.">Remove them</button>
+      </div>
+      <input id="mtmfiles" type="file" multiple accept=".pod" hidden>
+    </fieldset>
+  </details>
   <details class="more" id="setbox">
     <summary>Settings</summary>
     <fieldset>
@@ -1722,7 +1741,7 @@ async function start(list) {
   engine.catch(() => {});
   try {
     loader.step("files");
-    await readAll(keptMM1 ? list.concat(keptMM1) : list);
+    await readAll(list.concat(keptMM1 || [], s.monster_trucks && keptTrucks ? keptTrucks : []));
     at.step = "saves";
     loader.step("saves");
     await fs.loadUser().catch((e) => console.warn("saves not read", e));
@@ -3071,6 +3090,123 @@ async function useMM1Demo(file) {
   showMM1();
 }
 $("getmm1demo").addEventListener("click", () => useMM1Demo());
+
+// ---- Monster Truck Madness 2 trucks (Extras), kept in this browser at
+// /mtm2: the game reads them there (crates/mm2-viewer/src/mtm_trucks.rs). ----
+const FREE_TRUCKS = { url: "https://openmtm2.github.io/freepack/OTRUCKS2.POD", path: "/mtm2/OTRUCKS2.POD" };
+const MTM2TRIAL = {
+  url: "https://cors.archive.org/cors/MonsterTruckMadness2_1020/MtM2trial.zip",
+  path: "/mtm2/MtM2trial.zip",
+  size: 18433184,
+  sha256: "70416cde4e4285d91f440b2477c4351eee8f56175663e2c4b28be1dbbbb475a0",
+};
+let keptTrucks = await fs.keptTrucks().catch(() => null);
+// How many trucks a .pod holds: its .TRK files (POD1: count, comment,
+// 40-byte entries of name, size, offset).
+async function podTrucks(blob) {
+  const head = new DataView(await blob.slice(0, 84).arrayBuffer());
+  if (head.byteLength < 84) return 0;
+  const n = head.getUint32(0, true);
+  if (n === 0 || n > 100000) return 0;
+  const dir = new Uint8Array(await blob.slice(84, 84 + n * 40).arrayBuffer());
+  let trucks = 0;
+  for (let i = 0; i + 40 <= dir.length; i += 40) {
+    let name = "";
+    for (let j = 0; j < 32 && dir[i + j]; j++) name += String.fromCharCode(dir[i + j]);
+    if (/\.trk$/i.test(name)) trucks++;
+  }
+  return trucks;
+}
+function mtmSay(text) {
+  $("mtmstatus").textContent = text;
+}
+async function showTrucks() {
+  const list = keptTrucks || [];
+  let n = 0;
+  for (const [p, b] of list) n += p === MTM2TRIAL.path ? 4 : /\.pod$/i.test(p) ? await podTrucks(b).catch(() => 0) : 0;
+  const mb = MB(list.reduce((t, [, b]) => t + b.size, 0));
+  mtmSay(list.length ? `${n} trucks kept in this browser (${mb} MB).${s.monster_trucks ? "" : " Turn Monster trucks on under Extras."}` : "No trucks kept in this browser.");
+  $("forgettrucks").hidden = !list.length;
+  $("getfreetrucks").hidden = list.some(([p]) => p === FREE_TRUCKS.path);
+  $("gettrialtrucks").hidden = list.some(([p]) => p === MTM2TRIAL.path);
+}
+async function download(url, size, say) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`the site answered ${r.status} ${r.statusText}`);
+  const total = size || Number(r.headers.get("content-length")) || 0;
+  const parts = [];
+  let got = 0;
+  const reader = r.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.length;
+    if (size && got > size) throw new Error("the download is bigger than it should be");
+    say(total ? `${MB(got)} of ${MB(total)} MB` : `${MB(got)} MB`);
+  }
+  if (size && got !== size) throw new Error(`the download stopped at ${MB(got)} MB`);
+  return new Blob(parts);
+}
+async function keepTrucks(list) {
+  navigator.storage?.persist?.().catch(() => {});
+  for (const [path, blob] of list) await fs.keepTruck(path, blob);
+  const paths = new Set(list.map(([p]) => p));
+  keptTrucks = (keptTrucks || []).filter(([p]) => !paths.has(p)).concat(list);
+  // Trucks added are for driving: the extra goes on.
+  if (!s.monster_trucks) {
+    s.monster_trucks = true;
+    settings.save(s);
+    renderSettings();
+  }
+}
+async function getTrucks(button, what) {
+  button.disabled = true;
+  try {
+    if (what === "free") {
+      const blob = await download(FREE_TRUCKS.url, 0, (t) => mtmSay(`Downloading the free trucks: ${t}`));
+      if (!(await podTrucks(blob))) throw new Error("the file that came down holds no trucks");
+      await keepTrucks([[FREE_TRUCKS.path, blob]]);
+    } else {
+      const blob = await download(MTM2TRIAL.url, MTM2TRIAL.size, (t) => mtmSay(`Downloading the MTM2 trial from the Internet Archive: ${t}`));
+      if ((await sha256(await blob.arrayBuffer())) !== MTM2TRIAL.sha256) throw new Error("it came down damaged (wrong checksum)");
+      await keepTrucks([[MTM2TRIAL.path, blob]]);
+    }
+  } catch (err) {
+    console.warn(err);
+    mtmSay(`Couldn't get the trucks: ${err.message || err}. Check your internet connection and try again.`);
+    button.disabled = false;
+    return;
+  }
+  button.disabled = false;
+  await showTrucks();
+}
+$("getfreetrucks").addEventListener("click", (e) => getTrucks(e.currentTarget, "free"));
+$("gettrialtrucks").addEventListener("click", (e) => getTrucks(e.currentTarget, "trial"));
+$("mtmfiles").addEventListener("change", async (e) => {
+  const files = [...e.target.files].filter((f) => /\.pod$/i.test(f.name));
+  e.target.value = "";
+  const list = [];
+  for (const f of files) if ((await podTrucks(f).catch(() => 0)) > 0) list.push([`/mtm2/${f.name}`, f]);
+  if (!list.length) {
+    mtmSay("None of those .pod files hold a truck.");
+    return;
+  }
+  try {
+    await keepTrucks(list);
+  } catch (err) {
+    console.warn(err);
+    mtmSay("This browser couldn't keep the trucks (it may be out of space).");
+    return;
+  }
+  await showTrucks();
+});
+$("forgettrucks").addEventListener("click", async () => {
+  await fs.forgetTrucks().catch(() => {});
+  keptTrucks = null;
+  await showTrucks();
+});
+showTrucks();
 async function useMM1(all, name) {
   let list = mm1Files(all);
   // The add-on tracks kept before stay with a new copy of the game.

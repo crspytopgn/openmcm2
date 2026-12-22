@@ -92,6 +92,16 @@ back on your bike. The Enduro tracks have the most, and the free tracks have
 a car park by the start plus planes, a helicopter, a blimp and a UFO. Works
 in the download and the browser.
 
+## Hidden extra: monster trucks
+
+Turn on **Monster trucks** in Extras and Monster Truck Madness 2 trucks park
+by the start of every outdoor track. In Practice or free roam, ride up to one
+and press **V** to drive it with MTM2's own truck physics: springs, tyres,
+gears and engine. The trucks come from your own MTM2 folder (fan trucks too),
+Microsoft's free MTM2 trial from the Internet Archive, or eight free trucks
+from [openmtm2.github.io](https://openmtm2.github.io/freepack/). All are
+fetched on your own computer; none come with OpenMCM2.
+
 ## No copy of MM2? Play with the free graphics
 
 | | |
@@ -387,6 +397,13 @@ MM2_DATA="/path/to/Motocross Madness 2" cargo test
 * Mike McCue's Harmonic Cycle tracks (2000 to 2003) are listed in the
   launcher's Classic tracks card with his name on them. Thank you, Mike.
 
+* The Monster trucks extra uses Juan Pablo Utreras's
+  [OpenPhotex](https://github.com/juanputrerasm/OpenPhotex) (Apache-2.0,
+  in `vendor/openphotex` with its licence) to read MTM2's trucks and drive
+  them with MTM2's truck physics. The eight free trucks are Cale's HD Truck
+  Pack 2.1, downloaded from the OpenMTM2 project's site with his leave.
+  Thank you both.
+
 * The Indeo 5 decoder in `crates/mm2-indeo` is a port of
   [FFmpeg](https://ffmpeg.org)'s, by Maxim Poliakovski, and keeps FFmpeg's
   licence (below).
@@ -430,5 +447,6 @@ the [MIT licence](LICENSE-MIT), at your option, except `crates/mm2-indeo`,
 which is under the GNU LGPL 2.1 or later
 ([COPYING.LGPLv2.1](crates/mm2-indeo/COPYING.LGPLv2.1)). The full source of
 every release is here, so release builds can always be rebuilt with a changed
-copy of that crate. Unless you state otherwise, any contribution you submit is
+copy of that crate. `vendor/openphotex` is OpenPhotex's own code under the
+Apache License 2.0 only ([vendor/openphotex/LICENSE](vendor/openphotex/LICENSE)). Unless you state otherwise, any contribution you submit is
 dual licensed as above.

@@ -1,0 +1,178 @@
+//! Monster trucks (an extra): where the game finds Monster Truck Madness 2
+//! trucks, and getting some for a player who has none. Two downloads, each
+//! from where its makers keep it, never from us: Microsoft's free 1998
+//! trial (its four trucks, from the Internet Archive) and the eight free
+//! trucks of the MTM2 remake's standalone pack (Cale's HD trucks, from
+//! openmtm2.github.io). Both go in [`dir`], which the game reads beside the
+//! player's own MTM2 folder.
+
+use crate::freepack::{self, Part, Progress};
+use mm2_formats::mtm2_trial;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+/// The folder beside the saves the downloads go in (the game's
+/// `mtm_trucks::FOLDER`).
+pub const DIR: &str = "MTM2TRUCKS";
+/// The free trucks' archive and the list of the pack it is in, which
+/// gives its size.
+pub const FREE_URL: &str = "https://openmtm2.github.io/freepack/OTRUCKS2.POD";
+pub const FREE_LIST: &str = "https://openmtm2.github.io/freepack/pack.json";
+pub const FREE_FILE: &str = "OTRUCKS2.POD";
+
+pub fn dir() -> PathBuf {
+    mm2_settings::user_dir().join(DIR)
+}
+
+/// The truck files (`TRUCK\*.TRK`) a POD archive lists, by its directory
+/// alone; none for one that isn't a plain POD.
+fn trucks_in(path: &Path) -> usize {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else { return 0 };
+    let mut head = [0u8; 84];
+    if f.read_exact(&mut head).is_err() {
+        return 0;
+    }
+    let count = u32::from_le_bytes(head[..4].try_into().unwrap()) as usize;
+    if count == 0 || count > 100_000 {
+        return 0;
+    }
+    let mut dir = vec![0u8; count * 40];
+    if f.read_exact(&mut dir).is_err() {
+        return 0;
+    }
+    dir.chunks_exact(40)
+        .filter(|e| {
+            let name = String::from_utf8_lossy(e[..32].split(|&b| b == 0).next().unwrap_or(&[])).to_ascii_uppercase();
+            name.starts_with("TRUCK\\") && name.ends_with(".TRK")
+        })
+        .count()
+}
+
+/// The trucks in the archives of `folder`.
+pub fn count(folder: &Path) -> usize {
+    std::fs::read_dir(folder)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pod")))
+                .map(|p| trucks_in(&p))
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
+/// What there is: the trial's trucks, the free trucks, and how many in
+/// the player's own folder (if they picked one).
+pub fn found(own: &str) -> (bool, bool, Option<usize>) {
+    let d = dir();
+    let own = (!own.is_empty()).then(|| count(Path::new(own)));
+    (d.join(mtm2_trial::TRUCKS).is_file(), d.join(FREE_FILE).is_file(), own)
+}
+
+fn spawn(run: impl FnOnce(&Progress) -> Result<(), String> + Send + 'static) -> Arc<Progress> {
+    let progress = Arc::new(Progress::default());
+    let p = progress.clone();
+    std::thread::spawn(move || {
+        let r = run(&p);
+        *p.result.lock().unwrap() = Some(r.map(|_| dir()));
+    });
+    progress
+}
+
+/// Downloads the MTM2 trial, checks it and keeps its trucks archive.
+pub fn install_trial() -> Arc<Progress> {
+    spawn(|p| {
+        let d = dir();
+        std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+        let zip = d.join("MtM2trial.zip");
+        let part = Part { name: "mtm2trial".into(), file: "MtM2trial.zip".into(), size: mtm2_trial::SIZE, sha256: mtm2_trial::SHA256.into() };
+        p.total.store(mtm2_trial::SIZE, Ordering::Relaxed);
+        let stage = "Downloading the Monster Truck Madness 2 trial from the Internet Archive";
+        *p.stage.lock().unwrap() = format!("{stage}…");
+        freepack::download(mtm2_trial::URL, &part, &zip, p, stage)?;
+        *p.stage.lock().unwrap() = "Taking out its trucks…".into();
+        let bytes = std::fs::read(&zip).map_err(|e| format!("{}: {e}", zip.display()))?;
+        let pod = mtm2_trial::unpack(&bytes).map_err(|e| e.to_string())?;
+        let out = d.join(mtm2_trial::TRUCKS);
+        std::fs::write(&out, pod).map_err(|e| format!("{}: {e}", out.display()))?;
+        let _ = std::fs::remove_file(&zip);
+        *p.stage.lock().unwrap() = "The MTM2 trial's four trucks are ready.".into();
+        Ok(())
+    })
+}
+
+/// Downloads the free trucks, checked against the size their pack's list
+/// gives.
+pub fn install_free() -> Arc<Progress> {
+    spawn(|p| {
+        let d = dir();
+        std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+        *p.stage.lock().unwrap() = "Downloading the free trucks…".into();
+        let list = freepack::agent()
+            .get(FREE_LIST)
+            .call()
+            .and_then(|mut r| r.body_mut().read_to_string())
+            .map_err(|e| format!("couldn't reach the free trucks' site: {e}"))?;
+        let json: serde_json::Value = serde_json::from_str(&list).map_err(|e| format!("the free trucks' list didn't read: {e}"))?;
+        let size = json["files"]
+            .as_array()
+            .and_then(|files| files.iter().find(|f| f["name"].as_str() == Some(FREE_FILE)))
+            .and_then(|f| f["size"].as_u64())
+            .ok_or("the free trucks aren't in their pack's list any more")?;
+        if size > 64 << 20 {
+            return Err("the free trucks are far bigger than they should be".into());
+        }
+        p.total.store(size, Ordering::Relaxed);
+        let mut response = freepack::agent().get(FREE_URL).call().map_err(|e| format!("couldn't download the free trucks: {e}"))?;
+        let mut body = response.body_mut().with_config().limit(size + 1).reader();
+        let mut bytes = Vec::with_capacity(size as usize);
+        let mut buf = vec![0u8; 1 << 16];
+        loop {
+            if p.cancel.load(Ordering::Relaxed) {
+                return Err("download cancelled".into());
+            }
+            let n = std::io::Read::read(&mut body, &mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&buf[..n]);
+            p.done.store(bytes.len() as u64, Ordering::Relaxed);
+        }
+        if bytes.len() as u64 != size {
+            return Err("the free trucks came down cut short; try again".into());
+        }
+        let tmp = d.join(format!("{FREE_FILE}.part"));
+        std::fs::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        if trucks_in(&tmp) == 0 {
+            let _ = std::fs::remove_file(&tmp);
+            return Err("the free trucks' file isn't a truck archive".into());
+        }
+        let out = d.join(FREE_FILE);
+        std::fs::rename(&tmp, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+        *p.stage.lock().unwrap() = "The eight free trucks are ready.".into();
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_trucks_in_a_pod() {
+        let dir = std::env::temp_dir().join("openmcm2-trucks-count");
+        let _ = std::fs::create_dir_all(&dir);
+        let mut pod = vec![0u8; 84];
+        pod[..4].copy_from_slice(&2u32.to_le_bytes());
+        for name in ["TRUCK\\A.TRK", "MODELS\\A.BIN"] {
+            let mut e = [0u8; 40];
+            e[..name.len()].copy_from_slice(name.as_bytes());
+            pod.extend_from_slice(&e);
+        }
+        std::fs::write(dir.join("T.POD"), &pod).unwrap();
+        assert_eq!(count(&dir), 1);
+        std::fs::write(dir.join("T.POD"), b"nonsense").unwrap();
+        assert_eq!(count(&dir), 0);
+    }
+}

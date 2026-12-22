@@ -65,6 +65,8 @@ pub fn voice(model: &str, kind: Kind) -> (&'static str, f32) {
         Kind::Hover if is("blimp") || is("zeppelin") => ("prop", 0.6),
         Kind::Hover => ("heli", 1.0),
         Kind::Rail => ("truck", 0.75),
+        // A monster truck: a big-block V8.
+        Kind::Car if is(crate::mtm_trucks::PREFIX) => ("v8", 0.8),
         Kind::Car if is("300zx") || is("chevelle") || is("cop") => ("v8", 1.0),
         Kind::Car if is("mx3") || is("sts") => ("car", 1.05),
         Kind::Car if is("jeep") || is("4runner") || is("famtrk") => ("diesel", 1.0),
@@ -122,6 +124,8 @@ impl DriveSound {
         // A car or truck runs up through four gears; a craft's engine
         // follows the gas.
         let want = match d.kind {
+            // A monster truck's own engine speed, idle to its limit.
+            Kind::Car if d.truck.is_some() => d.truck.as_ref().map_or(0.2, |t| 0.1 + 0.95 * ((t.rpm() - 800.0) / 7700.0).clamp(0.0, 1.0)),
             Kind::Car => {
                 let x = (pace * 4.0).min(3.999);
                 let gear = x.floor();

@@ -67,6 +67,7 @@ mod mm1_tracks;
 mod mm1_rides;
 mod ride_fit;
 mod drive;
+mod mtm_trucks;
 mod drive_sound;
 mod help;
 mod addons;
@@ -2439,6 +2440,15 @@ fn drive_show(d: &drive::Drive, race: &Race, track: &Track, renderer: &mut Terra
     if let Some(o) = object {
         renderer.set_shadow([o, o], d.position + Vec3::Y * 2.0, track.sun);
     }
+    // A monster truck's wheels: each hub rides up and down on its spring
+    // and the front (and rear) ones steer; the tyres roll.
+    if let (Some(t), Some(o)) = (&d.truck, object) {
+        for (i, (slide, steer, roll)) in t.wheels().into_iter().enumerate() {
+            renderer.set_slide(o, mtm_trucks::HUBS[i], slide);
+            renderer.set_turn(o, mtm_trucks::HUBS[i], Vec3::Y, steer);
+            renderer.set_turn(o, mtm_trucks::TYRES[i], Vec3::X, roll);
+        }
+    }
     // A parked craft's propellers and rotors turn while it is flown (one
     // in its own flight turns them in its motion).
     if let (drive::Seat::Car(_), Some(o)) = (d.seat, object) {
@@ -3081,6 +3091,24 @@ async fn load_track_steps(
                 let gates: Vec<Vec3> = gate_list.iter().map(|g| g.position).collect();
                 let parked = scenery::parking(&terrain, course.as_ref(), &gates, (start.position, start.direction), &statics, &drive::FLEET);
                 eprintln!("{} parked vehicles to drive", parked.len());
+                for place in parked {
+                    let (at, look) = (Vec3::from(place.position), Vec3::from(place.look));
+                    let path = mm2_physics::procedural::Path { keys: vec![(0.0, at), (15.0, at + look)], fps: 15.0 };
+                    let mut vehicle = mm2_physics::procedural::Vehicle::new(path, 0.0, Vec3::ZERO);
+                    vehicle.position = at;
+                    vehicle.heading = look;
+                    vehicle.up = Vec3::Y;
+                    vehicles.push((traffic::PARKED, vehicle, place));
+                }
+            }
+            // Monster trucks (an extra): a row of them parked by the start
+            // of any outdoor track, to drive.
+            if mtm_trucks::on() && scene.stadium.is_none() {
+                let trucks = mtm_trucks::trucks();
+                let fleet: Vec<(&str, f32, f32, scenery::Park)> = trucks.iter().take(16).map(|t| (t.model.as_str(), 13.0, t.lift, scenery::Park::Lot)).collect();
+                let gates: Vec<Vec3> = gate_list.iter().map(|g| g.position).collect();
+                let parked = scenery::parking(&terrain, course.as_ref(), &gates, (start.position, start.direction), &statics, &fleet);
+                eprintln!("{} of {} monster trucks parked{}", parked.len(), trucks.len(), parked.first().map_or(String::new(), |p| format!(", the first at {:.0?}", p.position)));
                 for place in parked {
                     let (at, look) = (Vec3::from(place.position), Vec3::from(place.look));
                     let path = mm2_physics::procedural::Path { keys: vec![(0.0, at), (15.0, at + look)], fps: 15.0 };
@@ -7293,7 +7321,7 @@ impl App {
             self.leave_vehicle(true);
             return;
         }
-        if !self.follow || self.replay.is_some() || !tweaks::more().drive_vehicles {
+        if !self.follow || self.replay.is_some() || !(tweaks::more().drive_vehicles || mtm_trucks::on()) {
             return;
         }
         let practice = self.front.is_none() || self.race.as_ref().is_some_and(|r| r.practice);
