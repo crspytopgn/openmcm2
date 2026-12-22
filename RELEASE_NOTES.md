@@ -1,3 +1,16 @@
+# OpenMCM2 0.9.14
+
+**Your laps reach the leaderboards.**
+
+* **Laps after a restart.** If you restarted a race with R, its later
+  laps could be turned down by the leaderboard server, or never show up.
+  They now go up as they should.
+* **Lost laps no longer block you.** The game only sends a lap that
+  beats your best saved on your computer. If that best never made it to
+  the board, none of your slower laps went up after it. The game now
+  checks the board at the start of each race and only saves laps that
+  can go up, so riders who were stuck get their laps on the boards again.
+
 # OpenMCM2 0.9.13
 
 **Dakar mode, and monster trucks.**
