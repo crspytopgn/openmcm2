@@ -2,8 +2,9 @@
 //! Truck Madness 2's own 2D cockpit, read from `COCKPIT.POD` (the trial's
 //! or the player's own copy) and laid out by its `DATA\POWERBIG.480`: the
 //! cab with the track through its window, the speedometer and tachometer,
-//! the steering wheel, the shifter and the shift light. The camera button
-//! or the Helmet Cam's, at the wheel, goes in and out of it.
+//! the steering wheel, the shifter and the shift light. The change view
+//! button, at the wheel, goes through it and MTM2's views from outside;
+//! the Helmet Cam's goes straight in and out of it.
 //!
 //! Without that archive (the free trucks alone) the view is the same with
 //! two plain dials of our own over it.
@@ -14,21 +15,89 @@ use crate::ui::{Gfx, Ui};
 use glam::Vec3;
 use mm2_formats::tga;
 use openphotex::mtm::cockpit::{parse_cockpit_layout, CockpitGauge, MtmCockpitLayout};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Whether trucks are seen from the cab: kept from one truck to the next.
-static IN_CAB: AtomicBool = AtomicBool::new(false);
-
-pub fn on() -> bool {
-    IN_CAB.load(Ordering::Relaxed)
+/// One of MTM2's views from outside a truck, its numbers the game's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Chase {
+    name: &'static str,
+    /// How far from the truck, ft, and how high over it, rad.
+    pub back: f32,
+    pub pitch: f32,
+    /// Which side of the truck it is on, rad round from behind it.
+    pub round: f32,
+    /// How wide it sees, against 90 degrees across a 4:3 screen.
+    zoom: f32,
 }
 
-/// Into the cab or back out behind the truck; the view's name, to flash.
+const fn chase(name: &'static str, back: u32, pitch: u32, round: u32, zoom: u32) -> Chase {
+    const TURN: f32 = std::f32::consts::TAU / 65536.0;
+    Chase { name, back: back as f32 / 256.0, pitch: pitch as f32 * TURN, round: round as f32 * TURN, zoom: zoom as f32 / 65536.0 }
+}
+
+/// The views from outside, in MTM2's order (its blimp and its trackside
+/// camera left out).
+const CHASES: [Chase; 8] = [
+    chase("Chase Near", 0x1555, 0x800, 0, 0xc000),
+    chase("Chase Far", 0x2aaa, 0x800, 0, 0x10000),
+    chase("Chase Front", 0x1555, 0x800, 0x8000, 0xc000),
+    chase("Chase Left", 0x1555, 0x800, 0x4000, 0xc000),
+    chase("Chase Right", 0x1555, 0x800, 0xc000, 0xc000),
+    chase("Chase Big Rear", 0x1555, 0xa00, 0, 0x6000),
+    chase("Chase Big Front", 0x1555, 0x800, 0x8000, 0x6000),
+    // The cockpit's own turn in [`next_view`]'s round.
+    chase("Cockpit", 0, 0, 0, 0x10000),
+];
+const COCKPIT: usize = CHASES.len() - 1;
+/// The change view button's round: the cockpit is one press from the view
+/// a race starts in.
+const ROUND: [usize; 8] = [0, COCKPIT, 1, 2, 3, 4, 5, 6];
+
+/// The view trucks are seen in, and the last one from outside: kept from
+/// one truck to the next.
+static VIEW: AtomicUsize = AtomicUsize::new(0);
+static OUTSIDE: AtomicUsize = AtomicUsize::new(0);
+
+pub fn on() -> bool {
+    VIEW.load(Ordering::Relaxed) == COCKPIT
+}
+
+fn set(view: usize) -> &'static str {
+    VIEW.store(view, Ordering::Relaxed);
+    if view != COCKPIT {
+        OUTSIDE.store(view, Ordering::Relaxed);
+    }
+    CHASES[view].name
+}
+
+/// Into the cockpit, or back out to the view before it; the view's name,
+/// to flash.
 pub fn toggle() -> &'static str {
-    let on = !IN_CAB.load(Ordering::Relaxed);
-    IN_CAB.store(on, Ordering::Relaxed);
-    if on { "Cab" } else { "Chase" }
+    set(if on() { OUTSIDE.load(Ordering::Relaxed) } else { COCKPIT })
+}
+
+/// The next of MTM2's views; its name, to flash.
+pub fn next_view() -> &'static str {
+    let now = VIEW.load(Ordering::Relaxed);
+    let at = ROUND.iter().position(|&v| v == now).unwrap_or(0);
+    set(ROUND[(at + 1) % ROUND.len()])
+}
+
+/// The view from outside a truck.
+pub fn outside() -> Chase {
+    CHASES[OUTSIDE.load(Ordering::Relaxed)]
+}
+
+/// The camera's field of view, degrees across a 4:3 screen: a truck's
+/// view's own, as much wider or narrower as `fov` is than the game's usual.
+pub fn lens(drive: Option<&Drive>, fov: f32) -> f32 {
+    if drive.is_none_or(|d| d.truck.is_none()) {
+        return fov;
+    }
+    let half = |degrees: f32| (degrees.to_radians() / 2.0).tan();
+    let wider = half(fov) / half(crate::camera::FOV);
+    2.0 * (outside().zoom * wider).atan().to_degrees()
 }
 
 /// The driver's eye, body feet from the truck's middle: 4 up, 1 forward
@@ -303,6 +372,19 @@ fn dial_face() -> tga::Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_view_button_goes_round_every_view() {
+        let mut round = ROUND;
+        round.sort_unstable();
+        assert_eq!(round, [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!((next_view(), on()), ("Cockpit", true));
+        assert_eq!(next_view(), "Chase Far");
+        // The Helmet Cam's button: in, and back to the same view.
+        assert_eq!((toggle(), toggle()), ("Cockpit", "Chase Far"));
+        while next_view() != "Chase Near" {}
+        assert!(!on());
+    }
 
     #[test]
     fn picks_the_wheels_and_shifters_pictures() {

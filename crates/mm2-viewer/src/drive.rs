@@ -406,6 +406,11 @@ pub struct Drive {
     pub truck: Option<Box<crate::mtm_trucks::Ride>>,
     /// The player looks back (the Reverse Cam's button held).
     pub look_back: bool,
+    /// At a monster truck's wheel: the turn keys, the stick and the
+    /// triggers as they stand, set each frame before its update.
+    pub hands: crate::mtm_trucks::Hands,
+    /// The way a monster truck's camera looks, rad, easing after it.
+    behind: Option<f32>,
 }
 
 fn right_of(up: Vec3, forward: Vec3) -> Vec3 {
@@ -478,6 +483,8 @@ impl Drive {
             upset: 0.0,
             truck,
             look_back: false,
+            hands: Default::default(),
+            behind: None,
         })
     }
 
@@ -524,6 +531,8 @@ impl Drive {
             upset: 0.0,
             truck: None,
             look_back: false,
+            hands: Default::default(),
+            behind: None,
         }
     }
 
@@ -573,7 +582,7 @@ impl Drive {
             Kind::Plane => format!("Flying the {}: gas for power, lean back to climb, steer to bank. V or D-pad down to get out.", self.name),
             Kind::Hover => format!("Flying the {}: gas to climb, brake to sink, lean to go, steer to turn. V or D-pad down to get out.", self.name),
             Kind::Rail => format!("Driving the {}: gas and brake set the train's speed. V or D-pad down to get out.", self.name),
-            Kind::Car if self.truck.is_some() => format!("Driving the {}. C for the cab view. V or D-pad down to get out.", self.name),
+            Kind::Car if self.truck.is_some() => format!("Driving the {}. C changes the view. V or D-pad down to get out.", self.name),
             Kind::Car => format!("Driving the {}. V or D-pad down to get out.", self.name),
         }
     }
@@ -636,7 +645,13 @@ impl Drive {
         let Some(t) = self.truck.as_mut() else { return };
         let statics = traffic.first.min(world.solids.len());
         let (before, _, _) = t.pose();
-        t.update(c.throttle, c.brake, c.steer, (c.lean > 0.6, c.lean < -0.6), terrain, world, statics, dt);
+        let hands = crate::mtm_trucks::Hands {
+            gas: c.throttle > 0.5,
+            brake: c.brake > 0.5,
+            shift: (c.lean > 0.6, c.lean < -0.6),
+            ..self.hands
+        };
+        t.update(&hands, terrain, world, statics, dt);
         let (mut at, forward, up) = t.pose();
         // Into a wall or a building: back out of it, the way into it lost.
         let right = right_of(up, forward);
@@ -1016,6 +1031,9 @@ impl Drive {
 
     /// The chase camera's eye and target, game coordinates.
     pub fn camera(&mut self, terrain: &Terrain, dt: f32) -> (Vec3, Vec3) {
+        if self.truck.is_some() {
+            return self.truck_camera(terrain, dt);
+        }
         let size = match self.kind {
             Kind::Car | Kind::Rail => self.car.half_base * 2.0 + 6.0,
             Kind::Plane => if self.big { 70.0 } else { 26.0 },
@@ -1032,25 +1050,45 @@ impl Drive {
             Kind::Plane => (self.forward * 0.6 + flat * 0.4).normalize(),
             _ => flat,
         };
-        // A monster truck: MTM2's own Chase Near view, 21.3 ft back from
-        // the truck along 11.25 degrees up, looking at it.
-        let (back, high, target) = if self.truck.is_some() {
-            let d = 0x1555 as f32 / 256.0;
-            let pitch = (0x800 as f32 / 65536.0) * std::f32::consts::TAU;
-            (d * pitch.cos(), d * pitch.sin(), self.position)
-        } else {
-            (back, high, self.position + self.forward * 12.0 + Vec3::Y * high * 0.35)
-        };
+        let (back, high, target) = (back, high, self.position + self.forward * 12.0 + Vec3::Y * high * 0.35);
         let want = self.position - behind * back + Vec3::Y * high;
         let eye = match self.eye {
-            // (A monster truck's view keeps closer: MTM2 eases only its heading.)
-            Some(e) => e.lerp(want, 1.0 - (-(if self.truck.is_some() { 12.0 } else { 5.0 }) * dt).exp()),
+            Some(e) => e.lerp(want, 1.0 - (-5.0 * dt).exp()),
             None => want,
         };
         let floor = crate::ride::ground(terrain, eye.x, eye.z) + 3.0;
         let eye = Vec3::new(eye.x, eye.y.max(floor), eye.z);
         self.eye = Some(eye);
         (eye, target)
+    }
+
+    /// A monster truck from outside, in the view picked (crate::mtm_cab),
+    /// as MTM2 has it: always its distance away and looking at the truck,
+    /// only the way it looks easing after the truck's own by four times the
+    /// difference a second. So the truck turns on the screen at once and
+    /// the camera comes round after it.
+    fn truck_camera(&mut self, terrain: &Terrain, dt: f32) -> (Vec3, Vec3) {
+        use std::f32::consts::{PI, TAU};
+        let view = crate::mtm_cab::outside();
+        let truck = self.forward.x.atan2(self.forward.z);
+        // Pointing straight up or down it has no way to face.
+        let level = self.forward.x.hypot(self.forward.z) > 0.05;
+        let looks = match self.behind {
+            Some(now) if level => {
+                let gap = (truck - now + PI).rem_euclid(TAU) - PI;
+                now + gap * (1.0 - (-4.0 * dt).exp())
+            }
+            Some(now) => now,
+            None => truck,
+        };
+        self.behind = Some(looks);
+        let round = looks + view.round + if self.look_back { PI } else { 0.0 };
+        let ahead = Vec3::new(round.sin(), 0.0, round.cos());
+        let eye = self.position - ahead * (view.back * view.pitch.cos()) + Vec3::Y * (view.back * view.pitch.sin());
+        let floor = crate::ride::ground(terrain, eye.x, eye.z) + 3.0;
+        let eye = Vec3::new(eye.x, eye.y.max(floor), eye.z);
+        self.eye = Some(eye);
+        (eye, self.position)
     }
 
     /// Where the bike goes when the player gets out: on the ground beside
