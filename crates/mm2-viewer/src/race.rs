@@ -1376,6 +1376,9 @@ pub struct Racer {
     passed: usize,
     pub laps: u32,
     pub finished: Option<f32>,
+    /// A computer rider's speed limit just now, ft/s (a Dakar stage's
+    /// speed zone).
+    speed_cap: Option<f32>,
     pub lap_times: Vec<f32>,
     /// How long each lap was spent off the course (the lap races' tracker
     /// only), and the time off it so far this lap: the lap leaderboards
@@ -1524,6 +1527,7 @@ impl Racer {
             passed: 0,
             laps: 0,
             finished: None,
+            speed_cap: None,
             lap_times: Vec::new(),
             lap_off: Vec::new(),
             lap_off_now: 0.0,
@@ -2116,7 +2120,7 @@ impl Racer {
             vec![target]
         };
         let mut path = mm2_physics::ai::Path::new(points, lookahead);
-        path.limit = limit;
+        path.limit = self.speed_cap.map_or(limit, |cap| limit.min(cap));
         path.power = power;
         path.widen = widen;
         self.line = Some(path);
@@ -2428,6 +2432,8 @@ pub struct Race {
     /// Who the podium shows, best first, when not the race's standings:
     /// a series' last race shows the series' top three (`0x45f610`).
     pub podium_order: Option<Vec<usize>>,
+    /// The Dakar stage's rules, on one (an extra).
+    pub dakar: Option<crate::dakar::Stage>,
     /// Moto-Tag's rules, in a tag game.
     pub tag: Option<crate::tag::Tag>,
     /// The computer riders' smoothed air lean, one for all of them
@@ -2628,6 +2634,7 @@ impl Race {
             flag_girl: Default::default(),
             podium: None,
             podium_order: None,
+            dakar: None,
             tag: None,
             air_lean: 0.0,
             seats: Vec::new(),
@@ -2656,6 +2663,9 @@ impl Race {
                 r.upright_target = None;
                 r.probe = Vec3::ZERO;
             }
+        }
+        if let Some(d) = &mut self.dakar {
+            d.restart();
         }
         self.spread_lanes();
         self.lap_order.clear();
@@ -2886,7 +2896,14 @@ impl Race {
             let mut shells: Vec<Option<mm2_physics::collision::Solid>> =
                 (0..self.racers.len()).map(|i| if self.away(i) { None } else { shell(&self.racers[i]) }).collect();
             let humans = self.humans();
+            if let Some(d) = &self.dakar {
+                for (i, r) in self.racers.iter_mut().enumerate() {
+                    r.speed_cap = d.slowed(i).map(|kmh| kmh / 1.097_28 - 3.0);
+                }
+            }
             for (i, r) in self.racers.iter_mut().enumerate() {
+                // In a Dakar stage each rider has a start of their own.
+                let racing = racing && !self.dakar.as_ref().is_some_and(|d| d.held(i, clock));
                 // Another player at this computer (split screen), and
                 // which seat.
                 let seat = self.seats.iter().position(|s| s.player == i);
@@ -3169,7 +3186,11 @@ impl Race {
                     if let Bike::Player(b) = &mut r.bike {
                         b.reset_face = self.gates.get(r.timing.gate).map(|g| g.centre);
                     }
-                    r.pass_gates(&self.gates, clock, self.laps, computer);
+                    if self.dakar.as_ref().is_none_or(|d| d.open(i)) {
+                        r.pass_gates(&self.gates, clock, self.laps, computer);
+                    } else {
+                        r.last = r.bike.position();
+                    }
                 }
             }
             if racing {
@@ -3180,6 +3201,8 @@ impl Race {
                 self.tag_step(ground, step);
                 if self.stunt_event || self.tag.is_some() {
                     self.end_session();
+                } else if self.dakar.is_some() {
+                    self.dakar_step(clock, step);
                 } else {
                     self.rank();
                 }
@@ -3440,6 +3463,65 @@ impl Race {
         }
     }
 
+    /// A Dakar stage's step: each rider's waypoints and penalties, and
+    /// their whole time as they finish. Once the player is home the riders
+    /// still out are timed in from where they are.
+    fn dakar_step(&mut self, clock: f32, step: f32) {
+        let Some(d) = &mut self.dakar else { return };
+        let humans: Vec<usize> = std::iter::once(self.player).chain(self.seats.iter().map(|s| s.player)).collect();
+        let mut home = |r: &mut Racer, total: f32, laps: u32| {
+            r.finished = Some(total);
+            r.laps = laps;
+            r.lap_times = vec![total];
+            r.timing.finished = true;
+            r.timing.crossings = laps;
+            r.timing.race_time = total;
+            r.timing.lap_time = total;
+            r.timing.best_lap = total;
+        };
+        for (i, r) in self.racers.iter_mut().enumerate() {
+            if d.riders[i].total.is_some() || Some(i) == self.ghost {
+                continue;
+            }
+            d.step(i, r.bike.position(), r.bike.linear_speed(), step, i == self.player);
+            if r.finished.is_some() {
+                let total = d.finish(i, clock);
+                home(r, total, self.laps);
+            }
+        }
+        if humans.iter().all(|&h| d.riders[h].total.is_some()) {
+            for (i, r) in self.racers.iter_mut().enumerate() {
+                if d.riders[i].total.is_none() && Some(i) != self.ghost {
+                    let total = d.time_in(i, clock);
+                    home(r, total, self.laps);
+                }
+            }
+        }
+    }
+
+    /// Sends the riders of a Dakar stage off one after another: half of
+    /// the computer riders already on the way as the player starts, the
+    /// rest after.
+    pub fn send_off(&mut self, ground: &TrackGround) {
+        let humans = self.humans();
+        let Some(d) = &mut self.dakar else { return };
+        let others: Vec<usize> = (0..self.racers.len()).filter(|i| !humans.contains(i)).collect();
+        let ahead = others.len().div_ceil(2);
+        for (k, &i) in others.iter().enumerate() {
+            if k >= ahead {
+                d.leaves(i, (k - ahead) as i32 + 1);
+                continue;
+            }
+            let ([x, z], [dx, dz]) = d.ahead(k + 1);
+            d.leaves(i, -(k as i32 + 1));
+            let r = &mut self.racers[i];
+            let was = r.start.0;
+            let over = was.y - crate::ride::ground(ground.terrain, was.x, was.z);
+            r.start = (Vec3::new(x, crate::ride::ground(ground.terrain, x, z) + over, z), Vec3::new(dx, 0.0, dz));
+        }
+        self.restart(ground);
+    }
+
     /// Keeps each rider's time behind the leader, and once the player
     /// finishes, finishes the computer riders still out as the game does
     /// (`mm2_physics::race::finish_the_rest`).
@@ -3629,6 +3711,12 @@ impl Race {
                     .stunt_points
                     .total_cmp(&self.racers[a].stunt_points)
             });
+            return order;
+        }
+        if let Some(d) = &self.dakar {
+            // By time from their own starts, penalties and all.
+            let clock = self.clock();
+            order.sort_by(|&a, &b| d.likely(a, clock).total_cmp(&d.likely(b, clock)));
             return order;
         }
         order.sort_by(|&a, &b| {

@@ -641,6 +641,9 @@ pub struct More {
     /// pad plugged in (and the keyboard), up to four, each with a part of
     /// the screen (`--split-screen`).
     pub split_screen: bool,
+    /// Dakar mode: the desert rally stages, with their roadbook and
+    /// waypoints, listed with the Baja's tracks (`--dakar`).
+    pub dakar: bool,
     /// More control bindings: a second binding for each action, any pad
     /// input (a stick's side, a trigger) for any action, and the race keys
     /// on the Controls page (`binds.ini`; `--more-binds`). Off, the
@@ -696,6 +699,7 @@ impl Default for More {
             own_ai_riders: false,
             spawn_markers: false,
             split_screen: false,
+            dakar: false,
             more_binds: false,
         }
     }
@@ -755,6 +759,7 @@ impl More {
             "own_ai_riders" => self.own_ai_riders = yes,
             "spawn_markers" => self.spawn_markers = yes,
             "split_screen" => self.split_screen = yes,
+            "dakar" => self.dakar = yes,
             "more_binds" => self.more_binds = yes,
             _ => return false,
         }
@@ -764,7 +769,7 @@ impl More {
     fn text(&self) -> String {
         let b = |v: bool| if v { "1" } else { "0" };
         format!(
-            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nphysics_studio={}\nphysics={}\nintro_video={}\nmm1_folder={}\nown_ai_riders={}\nspawn_markers={}\nsplit_screen={}\nmore_binds={}\n",
+            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nphysics_studio={}\nphysics={}\nintro_video={}\nmm1_folder={}\nown_ai_riders={}\nspawn_markers={}\nsplit_screen={}\ndakar={}\nmore_binds={}\n",
             b(self.own_skins),
             b(self.all_gear),
             b(self.track_filter),
@@ -801,6 +806,7 @@ impl More {
             b(self.own_ai_riders),
             b(self.spawn_markers),
             b(self.split_screen),
+            b(self.dakar),
             b(self.more_binds),
         )
     }
@@ -834,6 +840,7 @@ impl More {
             (self.own_ai_riders, "--own-ai-riders"),
             (self.spawn_markers, "--spawn-markers"),
             (self.split_screen, "--split-screen"),
+            (self.dakar, "--dakar"),
             (self.more_binds, "--more-binds"),
         ] {
             if on {
@@ -911,6 +918,7 @@ impl More {
             own_ai_riders: has("--own-ai-riders"),
             spawn_markers: has("--spawn-markers"),
             split_screen: has("--split-screen"),
+            dakar: has("--dakar"),
             more_binds: has("--more-binds"),
             physics_studio: value("--physics").is_some_and(|v| !physics::Setup::from_text(v).is_original()),
             physics: value("--physics").map_or(physics::Setup::ORIGINAL, physics::Setup::from_text),
@@ -1684,6 +1692,7 @@ mod tests {
             own_ai_riders: true,
             spawn_markers: true,
             split_screen: true,
+            dakar: true,
             more_binds: true,
         };
         s.free_graphics = true;

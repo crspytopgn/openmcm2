@@ -14,14 +14,14 @@ pub const KIND: &str = "SETS";
 /// the end, so older codes keep reading. The rest (the game's folder,
 /// window and screen, VSync, frame cap, OpenGL, updates, the internet
 /// choices, the packs and intro video) stay the player's own.
-const KEYS: [&str; 90] = [
+const KEYS: [&str; 91] = [
     "enhanced", "auto_quality", "quality", "antialiasing", "resolution", "time", "weather", "detail",
     "centred_display", "show_fps", "difficulty", "vibration", "vibration_strength", "sharp_display",
     "air_steer", "air_brake", "quick_get_up", "lap_gap", "steady_camera", "fov", "clean_starts", "one_lap",
     "kmh", "mute_in_background", "screenshot_key", "forgiving_landings", "all_gear", "track_filter",
     "pad_dead_zone", "pad_sensitivity", "pad_smoothing", "pad_curve", "gyro_steer", "fxaa", "sharpen",
     "riders", "builder_menu", "freshen_sounds", "drive_vehicles", "online_ghosts", "whistle", "photo_mode",
-    "big_head", "replay_editor", "cut_content", "demo_tracks", "free_tracks", "own_ai_riders",
+    "big_head", "replay_editor", "cut_content", "demo_tracks", "free_tracks", "dakar", "own_ai_riders",
     "spawn_markers", "look", "upgrade.lighting", "upgrade.shadows", "upgrade.distance", "upgrade.bloom",
     "upgrade.ao", "upgrade.ground", "upgrade.grass", "upgrade.smooth", "upgrade.dust", "upgrade.mud",
     "upgrade.bikes", "upgrade.shafts", "upgrade.cinematic", "upgrade.ruts", "upgrade.scenery",

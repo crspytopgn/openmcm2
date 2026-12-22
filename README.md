@@ -287,6 +287,9 @@ the pad is found, and the game says so when one connects mid-ride.
   occlusion, detailed ground, dust, widescreen race display). F3 switches
   between it and the original look while racing; the riding is the same
   either way. See [docs/enhanced-graphics.md](docs/enhanced-graphics.md).
+* `--dakar` adds a desert rally stage at the end of the Baja track list: an
+  11 km loop over fast tracks, a dry riverbed, rocks and dunes, with a
+  roadbook, waypoints and time penalties. The riding is the same.
 * `--hires <pack>` uses a high-resolution texture pack that you make
   yourself from your own copy of the game. See
   [docs/hires-textures.md](docs/hires-textures.md). Packs are never shared

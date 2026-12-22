@@ -30,6 +30,7 @@
 //! mm2-viewer ... --screenshot-key          // Ctrl+P saves a screenshot
 //! mm2-viewer ... --photo-mode              // F in a race: hold it still, fly the camera, Enter saves a picture
 //! mm2-viewer ... --big-head                // every rider's head grown, an old-school cheat (only the look)
+//! mm2-viewer ... --dakar                   // Dakar mode: the desert rally stages in the Baja list
 //! mm2-viewer ... --lap-gap                 // live gap to the best lap under the race panel
 //! mm2-viewer ... --steady-camera           // the chase camera turns and rises more gently
 //! mm2-viewer ... --fov=N                   // the Chase Cam's field of view (the game's 85)
@@ -61,6 +62,7 @@ mod trailer_run;
 mod gpu_free;
 mod dev;
 mod free_text;
+mod dakar;
 mod demo;
 mod demo_tracks;
 mod mm1_tracks;
@@ -615,6 +617,7 @@ fn prepare() -> Result<Option<App>, BoxError> {
             // practice uses the second).
             let slot = flag("--slot").and_then(|t| t.parse().ok()).unwrap_or(PLAYER);
             let mut r = make_race_as(&track, laps, slot).ok_or("this track has no bike to ride")?;
+            r.send_off(&track.ground());
             // `--view N`: presses the camera button N times first.
             for _ in 0..flag("--view").and_then(|t| t.parse::<usize>().ok()).unwrap_or(0) {
                 r.next_view();
@@ -1481,6 +1484,8 @@ pub struct Track {
     desert: bool,
     /// The checkpoint gates of a Baja or Enduro course, in order.
     gates: Vec<mm2_physics::race::Line>,
+    /// A Dakar stage's waypoints, roadbook and speed zones.
+    dakar: Option<std::sync::Arc<dakar::Book>>,
     /// Their arches, as animated objects, and where they stand.
     arches: Vec<(usize, Mat4)>,
     /// The player's trick motions.
@@ -1575,7 +1580,9 @@ impl Track {
 
 /// A race on `track` with the bikes on its start line.
 fn make_race(track: &Track, laps: u32) -> Option<Race> {
-    make_race_as(track, laps, PLAYER)
+    let mut race = make_race_as(track, laps, PLAYER)?;
+    race.send_off(&track.ground());
+    Some(race)
 }
 
 /// A race with the player on bike `player`.
@@ -1801,6 +1808,14 @@ fn make_race_on(track: &Track, laps: u32, player: usize) -> Option<Race> {
     )
     .map(|mut race| {
         race.supercross = track.supercross;
+        // A Dakar stage is ridden once round, with rules of its own.
+        if let (Some(book), Some(def)) = (&track.dakar, &track.course) {
+            let mut route: Vec<[f32; 2]> = def.nodes.iter().flat_map(|n| &n.sections).map(|s| [s.center[0], s.center[2]]).collect();
+            // The loop's last section is its first again.
+            route.pop();
+            race.dakar = dakar::Stage::new(book.clone(), route, race.racers.len());
+            race.laps = 1;
+        }
         // With the 30-second man out, the countdown is his 8.2 s walk.
         if track.people.man.is_some() {
             race.lead = finish::MAN_LEAD;
@@ -2515,6 +2530,9 @@ fn place_cues(race: &Race, track: &Track, cues: &cues::Cues, renderer: &mut Terr
             (None, Some(it)) if it != race.player => Some(race.racers[it].bike.position()),
             _ => None,
         }
+    } else if let Some(d) = &race.dakar {
+        let [x, z] = d.aim(race.player, me.bike.position());
+        Some(Vec3::new(x, ground(x, z).0 + gates::RAISE, z))
     } else if let Some(gate) = race.gates.get(me.timing.gate) {
         // The gate's own place, which stands 2 ft above the ground
         // (0x48c0a0 aims at the waypoint the course read, 0x405330).
@@ -2704,6 +2722,13 @@ async fn load_track_steps(
     let zones = scene.as_ref().map_or_else(Default::default, |s| s.zones);
     load_step().await;
     let (mut start, course, stem) = race_start(path, &archive, scene.as_ref(), &terrain, course);
+    // A Dakar stage's rules; its one gate is the finish.
+    let dakar_book = stem
+        .as_ref()
+        .and_then(|stem| archive.get(&format!("{stem}.dkr")))
+        .and_then(|b| dakar::Book::parse(&String::from_utf8_lossy(b)))
+        .map(std::sync::Arc::new);
+    let random_gates = random_gates.filter(|_| dakar_book.is_none());
     // A Baja or Enduro course's gates, from the `.wpt` beside its `.tdf`.
     let waypoints = stem
         .and_then(|stem| archive.get(&format!("{stem}.wpt")))
@@ -3362,6 +3387,7 @@ async fn load_track_steps(
         night_lights: night::read_lights(path),
         desert: path.parent().and_then(|d| d.file_name()).is_some_and(|d| d.eq_ignore_ascii_case("BAJA")),
         gates: gate_list.iter().map(gates::Gate::line).collect(),
+        dakar: dakar_book,
         arches: arch_objects,
         tricks,
         popup: popup_models,
@@ -6263,6 +6289,7 @@ impl App {
                 let on_board = self.tape.is_none()
                     && self.trailer.is_none()
                     && setup.random_gates.is_none()
+                    && track.dakar.is_none()
                     && setup.net.is_none_or(|n| !n.tag_ball && !n.tag_stunts);
                 let t = tweaks::get();
                 let fair = t.air_steer == 0 && t.air_brake == 0 && !t.quick_get_up && !t.forgiving_landings && !physics_modified;
@@ -6276,6 +6303,13 @@ impl App {
                     (mm2_settings::laps::Board::new(&setup.track, setup.event as u32, setup.course as u32, cc), setup.name.clone())
                 });
                 self.race = make_race_as(&track, laps, setup.net.map_or(PLAYER, |n| n.me));
+                // The others leave before and after the player; not in a
+                // tape, a ghost race or split screen (all off together).
+                if let Some(r) = self.race.as_mut().filter(|_| {
+                    self.tape.is_none() && setup.net.is_none() && setup.mode != frontend::GHOST && !tweaks::more().split_screen
+                }) {
+                    r.send_off(&track.ground());
+                }
                 // The online ghosts: the player's laps on tape, so the
                 // best can go up with its lap. Every leaderboard lap goes
                 // up with its ghost (or nobody would have one to race);

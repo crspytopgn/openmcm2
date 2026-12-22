@@ -19,6 +19,8 @@ use std::f32::consts::{PI, TAU};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+pub mod dakar;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     National,
@@ -92,6 +94,8 @@ pub enum Style {
     Classic,
     /// A national laid over a big hillside: long climbs and drops.
     Hillside,
+    /// A Dakar stage: one long loop over a big desert (see [`dakar`]).
+    Dakar,
 }
 
 /// The ground materials, by index; each one's file name in the ground
@@ -3324,6 +3328,9 @@ fn open_country(def: &Def) -> Made {
 }
 
 pub fn race_names(def: &Def) -> Vec<String> {
+    if def.style == Style::Dakar {
+        return vec![def.name.to_string()];
+    }
     let parts: [&str; 3] = match def.kind {
         Kind::Baja => ["Short Run", "Long Haul", "Outer Loop"],
         _ => ["Trail One", "Trail Two", "The Big Loop"],
@@ -3490,6 +3497,9 @@ fn tag(def: &Def) -> Made {
 /// (`(file name, bytes)`). `ground` reads one of the pack's ground
 /// pictures (`grass.png`) by name; without them the ground is painted flat.
 pub fn make(def: &Def, ground: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Vec<(String, Vec<u8>)>, Box<dyn std::error::Error>> {
+    if def.style == Style::Dakar {
+        return dakar::make(def, ground);
+    }
     begin_tune(def.file);
     let mut made = match def.kind {
         Kind::National => national(def),
@@ -3588,9 +3598,9 @@ pub fn make(def: &Def, ground: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Vec<(
 /// jumps fixed where the computer riders crashed (crate::free_tune).
 pub const MADE: &str = "14";
 
-/// The free track whose file is `stem` (`FPNAT01`), any case.
+/// The free track or Dakar stage whose file is `stem` (`FPNAT01`), any case.
 pub fn find(stem: &str) -> Option<&'static Def> {
-    SET.iter().find(|d| d.file.eq_ignore_ascii_case(stem))
+    SET.iter().chain(dakar::STAGES).find(|d| d.file.eq_ignore_ascii_case(stem))
 }
 
 /// Makes the free track `def` into `<game>/TERAFORM/<event>/`.
@@ -3612,7 +3622,9 @@ pub fn build_one(def: &Def, game: &Path, ground_dir: Option<&Path>) -> Result<Pa
 }
 
 pub fn build(game: &Path, ground: Option<&Path>, only: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
-    for def in SET {
+    // The Dakar stages only by name.
+    let stages = dakar::STAGES.iter().filter(|d| only.is_some_and(|o| d.file.eq_ignore_ascii_case(o)));
+    for def in SET.iter().chain(stages) {
         if only.is_some_and(|o| !def.file.eq_ignore_ascii_case(o) && !def.kind.folder().eq_ignore_ascii_case(o)) {
             continue;
         }
