@@ -1728,6 +1728,24 @@ impl Frontend {
             self.paint = paint;
             self.paint_on = true;
         }
+        self.climb_in();
+    }
+
+    /// `--in-truck` (the launcher's and the play page's "Race a truck"):
+    /// the first time the page opens, the player is in the first monster
+    /// truck there is, unless one is picked already.
+    fn climb_in(&mut self) {
+        static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !crate::args().any(|a| a == "--in-truck") || DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        if self.roster.bikes.get(self.bike).is_some_and(|b| b.truck.is_some()) {
+            return;
+        }
+        if let Some(i) = self.roster.bikes.iter().position(|b| b.truck.is_some()) {
+            self.bike = i;
+            self.bike_picked = true;
+        }
     }
 
     /// The Kit & Paint page's colours to start from: the picked kit's and

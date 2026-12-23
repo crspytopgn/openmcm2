@@ -495,6 +495,8 @@ impl Tracks {
 /// A file in the OpenMCM2 folder that says the starter set was turned
 /// down ("No thanks"), so the Play page stops suggesting it.
 const STARTER_NO: &str = "starter-set-no-thanks.txt";
+/// There once the player has hidden the Play page's monster trucks card.
+const TRUCKS_NO: &str = "monster-trucks-seen.txt";
 
 fn starter_declined() -> bool {
     settings::user_dir().join(STARTER_NO).is_file()
@@ -1244,6 +1246,7 @@ impl Launcher {
                 ui.add_space(8.0);
             }
         }
+        self.new_trucks_card(ui, busy);
         self.starter_card(ui, busy);
         self.make_card(ui, busy);
         // The first game: where it was found, or how to add it.
@@ -4154,13 +4157,87 @@ impl Launcher {
     }
 }
 
-const ABOUT_TRUCKS: &str = "An add-on, off unless you turn it on. Monster Truck Madness 2 trucks go at the end of the bike list, as Monster Truck: NAME. Pick one and drive it in Practice or any race, on every track and stadium, with MTM2's own truck physics (its springs, tyres, gears and engine) and engine sounds. C (or the pad's D-pad up) changes the view, the cockpit first. The trucks come from your own MTM2 folder (with any fan trucks you added to it), the free MTM2 trial or the free trucks below. They stay on your computer and are never shared. Laps in a truck don't go on the leaderboards.";
+const ABOUT_TRUCKS: &str = "An add-on, off unless you turn it on. Monster Truck Madness 2 trucks go at the end of the bike list, as Monster Truck: NAME. Pick one and drive it in Practice or any race, on every track and stadium, with MTM2's own truck physics (its springs, tyres, gears and engine) and engine sounds. Race computer-driven trucks, or pick Truck Tag, Truck Soccer, Truck Freestyle or Summit Rumble in the race mode list. C (or the pad's D-pad up) changes the view, the cockpit first. The trucks come from your own MTM2 folder (with any fan trucks you added to it), the free MTM2 trial or the free trucks below. They stay on your computer and are never shared. Laps in a truck don't go on the leaderboards.";
 const ABOUT_BIKE_RIVALS: &str = "When you drive a truck, the computer drives trucks against you (up to nine). Turn this on to race a truck against bikes instead. Moto-Tag, Dakar, split screen and online races always have bikes.";
 const ABOUT_TRUCKS_TRIAL: &str = "Microsoft's free 1998 trial of Monster Truck Madness 2, downloaded from the Internet Archive (18 MB). Only its trucks, sounds and cockpit are kept: Executioner, Firestone, Snake Bite and Stinger, with MTM2's own engine sounds and cab view for every truck.";
 const ABOUT_TRUCKS_FREE: &str = "Eight trucks made by Cale (HD Truck Pack 2.1, repainted), from the standalone pack of the MTM2 remake at openmtm2.github.io, used with his leave, and the pack's engine sounds (free recordings), used when you have no MTM2 sounds. Downloaded from their site (16 MB).";
 const ABOUT_FREE_TRACKS: &str = "Seven Monster Truck Madness 2 tracks: Cliffside and Wake Up! by Winterkill, Gollypop by Oops, JDAK's Jaunt by JDAK, La Julia by Nrrivas, Lakebed Extreme by VJ and Zo0NeTTe EURO by ZooN. From the standalone pack of the MTM2 remake at openmtm2.github.io, used with their authors' leave. They join the Nationals list, marked MTM2, for trucks and bikes. Your computer builds them the first time that list opens. Laps on them don't go on the leaderboards. Downloaded from their site (47 MB).";
 
 impl Launcher {
+    /// The monster trucks add-on, on the first page until it's hidden:
+    /// one button gets the free trucks, the next races one.
+    fn new_trucks_card(&mut self, ui: &mut egui::Ui, busy: bool) {
+        use look::icon;
+        if settings::user_dir().join(TRUCKS_NO).is_file() {
+            return;
+        }
+        let (trial, free, own) = trucks::found(&self.settings.more.mtm2_folder);
+        let have = trial || free || own.is_some_and(|n| n > 0);
+        let ready = self.can_play() && !busy && self.running.is_none();
+        let (mut get, mut race, mut more, mut hide) = (false, false, false, false);
+        look::card(ui, icon::ICON_SPORTS_MOTORSPORTS, "Monster trucks", |ui| {
+            look::tag(ui, "New");
+            look::note(ui, "Race them on any track, or play truck soccer, tag, freestyle and Summit Rumble.", ABOUT_TRUCKS);
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                let button = |i, text| egui::Button::new(egui::RichText::new(look::with(i, text)).color(look::ON_ACCENT)).fill(look::ACCENT);
+                if have {
+                    race = ui
+                        .add_enabled(ready, button(icon::ICON_PLAY_CIRCLE, "Race a truck"))
+                        .on_hover_text("Turns the add-on on and starts the game with a truck picked for you: open Single Race or Practice and go. The other trucks are at the end of the bike list, and the truck games are in the race mode list.")
+                        .on_disabled_hover_text(if self.can_play() { "Wait for what's running to finish." } else { "Pick a way to play above first." })
+                        .clicked();
+                } else {
+                    get = ui
+                        .add_enabled(!busy, button(icon::ICON_DOWNLOAD, "Get free trucks (16 MB)"))
+                        .on_hover_text(ABOUT_TRUCKS_FREE)
+                        .on_disabled_hover_text("Wait for what's running to finish.")
+                        .clicked();
+                }
+                more = ui
+                    .button("More trucks and tracks")
+                    .on_hover_text("The Tracks page: the free trucks, the MTM2 trial's trucks, your own MTM2 folder and seven free tracks.")
+                    .clicked();
+                hide = ui.button("Hide").on_hover_text("Hides this. Monster trucks are still on the Tracks page.").clicked();
+            });
+            self.trucks_progress(ui);
+        });
+        if get {
+            self.note = None;
+            self.trucks_download = Some(trucks::install_free());
+        }
+        if race {
+            self.settings.more.monster_trucks = true;
+            let _ = self.settings.save();
+            self.saved = self.settings.clone();
+            let ctx = ui.ctx().clone();
+            self.play_with(&ctx, &["--in-truck"]);
+        }
+        if more {
+            self.page = Page::Tracks;
+        }
+        if hide {
+            let _ = std::fs::create_dir_all(settings::user_dir());
+            let _ = std::fs::write(settings::user_dir().join(TRUCKS_NO), "hidden\n");
+        }
+    }
+
+    /// How far the trucks' download is, with Cancel, while one runs.
+    fn trucks_progress(&self, ui: &mut egui::Ui) {
+        let Some(p) = &self.trucks_download else { return };
+        let total = p.total.load(Ordering::Relaxed).max(1);
+        let done = p.done.load(Ordering::Relaxed);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.add(egui::ProgressBar::new(done as f32 / total as f32).show_percentage().desired_width(ui.available_width() - 90.0));
+            if ui.button("Cancel").clicked() {
+                p.cancel.store(true, Ordering::Relaxed);
+            }
+        });
+        let stage = p.stage.lock().unwrap().clone();
+        ui.label(look::weak(if total > 1 << 20 { format!("{stage} {} of {} MB", done >> 20, total >> 20) } else { stage }));
+    }
+
     /// Monster Truck Madness 2 trucks to drive: the switch, the trucks
     /// found, and ways to get some.
     fn trucks_card(&mut self, ui: &mut egui::Ui, busy: bool) {
@@ -4242,19 +4319,7 @@ impl Launcher {
                 ui.add(egui::Label::new(look::weak(format!("{dir}: {} trucks", own.unwrap_or(0)))).truncate()).on_hover_text(dir.clone());
             }
             ui.label(look::weak("Truck physics: OpenPhotex by Juan Pablo Utreras (Apache-2.0)."));
-            if let Some(p) = &self.trucks_download {
-                let total = p.total.load(Ordering::Relaxed).max(1);
-                let done = p.done.load(Ordering::Relaxed);
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.add(egui::ProgressBar::new(done as f32 / total as f32).show_percentage().desired_width(ui.available_width() - 90.0));
-                    if ui.button("Cancel").clicked() {
-                        p.cancel.store(true, Ordering::Relaxed);
-                    }
-                });
-                let stage = p.stage.lock().unwrap().clone();
-                ui.label(look::weak(if total > 1 << 20 { format!("{stage} {} of {} MB", done >> 20, total >> 20) } else { stage }));
-            }
+            self.trucks_progress(ui);
         });
     }
 }

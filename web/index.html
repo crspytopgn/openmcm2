@@ -140,6 +140,9 @@
   #freeside { margin-top: .6rem; }
   #freeside label.button { margin: 0; }
   #backrow { margin: .4rem 0 0; }
+  .trucksnew { margin-top: 1rem; overflow: hidden; }
+  .trucksnew img { float: right; width: 15rem; height: auto; margin: 0 0 .5rem 1rem; border-radius: 8px; }
+  @media (max-width: 640px) { .trucksnew img { float: none; width: 100%; margin: 0 0 .8rem; } }
   .tools { margin-top: 1.1rem; }
   h2.label { font-size: .72rem; color: #7d786c; text-transform: uppercase; letter-spacing: .12em; margin: 0 0 .45rem; font-weight: 600; }
   .tgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .6rem; }
@@ -394,6 +397,23 @@
   <p id="status"></p>
   <p id="why"></p>
 
+  <section class="card trucksnew" id="trucksnew" hidden>
+    <img src="../img/trucks-poster.jpg" alt="" width="960" height="540" loading="lazy" onerror="this.remove()">
+    <span class="tag">New</span>
+    <h2>Monster trucks</h2>
+    <p title="An add-on, off until you get some trucks. They go at the end of the bike list, with MTM2's own truck physics, on every track and stadium. The computer drives trucks against you. The truck games are in the race mode list, for 2 to 30 minutes.">Race them on any track, or play truck soccer, tag, freestyle and Summit Rumble.</p>
+    <div class="row">
+      <button type="button" id="trucksnewget"
+        title="Eight trucks made by Cale (HD Truck Pack 2.1, repainted), from the standalone pack of the MTM2 remake at openmtm2.github.io, used with his leave, and the pack's engine sounds. Downloaded from their site (16 MB) and kept in this browser.">Get free trucks (16 MB)</button>
+      <button type="button" id="trucksnewplay" hidden
+        title="Starts the game with a truck picked for you: open Single Race or Practice and go. The other trucks are at the end of the bike list.">Race a truck</button>
+      <button type="button" class="plain" id="trucksnewmore"
+        title="More trucks, your own MTM2 .pod files and seven free tracks.">More trucks and tracks</button>
+      <button type="button" class="plain" id="trucksnewno" title="Hides this. Monster trucks are still under Tools.">Hide</button>
+    </div>
+    <p class="hint" id="trucksnewstatus" aria-live="polite"></p>
+  </section>
+
   <div id="startertip" class="tip" style="margin-top:1rem" hidden>
     <p title="Players have made thousands more. The starter set is ten of the most raced: a National, five Supercross tracks, three Baja maps and an Enduro map."><b>Want more tracks?</b> <span id="starterwhy" hidden></span>Ten top player-made tracks.</p>
     <div class="row">
@@ -419,6 +439,9 @@
       <button type="button" class="tool" id="openmm1"
         title="Got the first Motocross Madness (1998)? Pick its folder and its tracks, bike and riders join this game's lists. No copy? Get Microsoft's free MM1 demo: two tracks, the bike and the riders. Either way the files stay in this browser.">
         <b>Motocross Madness 1</b><span id="mm1tile">Add your MM1 tracks and bikes</span></button>
+      <button type="button" class="tool" id="opentrucks"
+        title="Monster Truck Madness 2 trucks to race on any track, against computer trucks, and four truck games. Get free trucks and seven free tracks, or add your own MTM2 .pod files.">
+        <b>Monster trucks</b><span>Race trucks, play truck soccer</span></button>
       <button type="button" class="tool" id="opencontrols"
         title="Game pads, the keyboard and touch: what's found and how it works.">
         <b>Controls</b><span>Game pad and keys</span></button>
@@ -553,7 +576,7 @@
     <summary>Monster trucks</summary>
     <fieldset>
       <legend>Trucks and tracks</legend>
-      <p class="hint" title="Monster Truck Madness 2 trucks go at the end of the bike list, as Monster Truck: NAME. Drive one in Practice or any race, on every track and stadium, with MTM2's own truck physics. C (or the pad's D-pad up) changes the view, the cockpit first. The computer drives trucks against you, or bikes if you turn that on under Extras. Getting trucks here turns the Monster trucks extra on. Laps in a truck don't go on the leaderboards. Truck physics: OpenPhotex by Juan Pablo Utreras (Apache-2.0). None of the trucks come with OpenMCM2 itself: they're kept only in this browser.">Get some trucks, then pick one in the game's bike list.</p>
+      <p class="hint" title="Monster Truck Madness 2 trucks go at the end of the bike list, as Monster Truck: NAME. Drive one in Practice or any race, on every track and stadium, with MTM2's own truck physics. C (or the pad's D-pad up) changes the view, the cockpit first. The computer drives trucks against you, or bikes if you turn that on under Extras. Truck Tag, Truck Soccer, Truck Freestyle and Summit Rumble are in the race mode list. Getting trucks here turns the Monster trucks extra on. Laps in a truck don't go on the leaderboards. Truck physics: OpenPhotex by Juan Pablo Utreras (Apache-2.0). None of the trucks come with OpenMCM2 itself: they're kept only in this browser.">Get some trucks, then pick one in the game's bike list.</p>
       <p id="mtmstatus" class="hint" aria-live="polite">No trucks kept in this browser.</p>
       <div class="row">
         <button type="button" id="getfreetrucks"
@@ -1776,11 +1799,14 @@ async function start(list) {
     // Course Builder is in the address only while the game reads it.
     setParam("course-builder", builderOnce || $("builder").checked ? "" : null);
     setParam("ride-course", builderOnce && rideAsked ? "" : null);
+    // "Race a truck": the first race page opens with a truck picked.
+    setParam("in-truck", inTruck ? "" : null);
     try {
       await game.default({ module_or_path: module });
     } finally {
       setParam("course-builder", null);
       setParam("ride-course", null);
+      setParam("in-truck", null);
     }
     // The vehicle sounds and the free riders' motions, behind the game
     // while the menus are up: the game looks for them again when they
@@ -3137,6 +3163,7 @@ async function podExtras(blob) {
 }
 function mtmSay(text) {
   $("mtmstatus").textContent = text;
+  $("trucksnewstatus").textContent = $("trucksnewget").disabled ? text : "";
 }
 async function showTrucks() {
   const list = keptTrucks || [];
@@ -3149,7 +3176,18 @@ async function showTrucks() {
   $("getfreetrucks").hidden = list.some(([p]) => p === FREE_TRUCKS.path);
   $("getfreetracks").hidden = FREE_TRACKS.every((t) => list.some(([p]) => p === t.path));
   $("gettrialtrucks").hidden = list.some(([p]) => p === MTM2TRIAL.path);
+  $("trucksnew").hidden = trucksNo && !trucksAsked;
+  $("trucksnewget").hidden = n > 0;
+  $("trucksnewplay").hidden = !n;
 }
+// The add-on's card on the first page, until it's hidden. The website's
+// link (`#trucks`) shows it again.
+let trucksNo = false;
+try {
+  trucksNo = localStorage.getItem("mm2trucksno") === "1";
+} catch {}
+const trucksAsked = location.hash === "#trucks";
+let inTruck = false;
 async function download(url, size, say) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`the site answered ${r.status} ${r.statusText}`);
@@ -3207,9 +3245,33 @@ async function getTrucks(button, what) {
     button.disabled = false;
     return;
   }
-  button.disabled = false;
   await showTrucks();
+  button.disabled = false;
+  $("trucksnewstatus").textContent = "";
 }
+$("trucksnewget").addEventListener("click", (e) => getTrucks(e.currentTarget, "free"));
+$("trucksnewno").addEventListener("click", () => {
+  trucksNo = true;
+  try {
+    localStorage.setItem("mm2trucksno", "1");
+  } catch {}
+  $("trucksnew").hidden = true;
+});
+$("trucksnewplay").addEventListener("click", () => {
+  if (!s.monster_trucks) {
+    s.monster_trucks = true;
+    settings.save(s);
+    renderSettings();
+  }
+  const play = [$("play"), $("playfree")].find((b) => !b.hidden && !$("ready").hidden);
+  if (!play) {
+    $("trucksnewstatus").textContent = "Pick a way to play above first.";
+    $("choose").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  inTruck = true;
+  play.click();
+});
 $("getfreetrucks").addEventListener("click", (e) => getTrucks(e.currentTarget, "free"));
 $("getfreetracks").addEventListener("click", (e) => getTrucks(e.currentTarget, "tracks"));
 $("gettrialtrucks").addEventListener("click", (e) => getTrucks(e.currentTarget, "trial"));
@@ -3236,7 +3298,7 @@ $("forgettrucks").addEventListener("click", async () => {
   keptTrucks = null;
   await showTrucks();
 });
-showTrucks();
+showTrucks().then(() => trucksAsked && $("trucksnew").scrollIntoView({ block: "center" }));
 async function useMM1(all, name) {
   let list = mm1Files(all);
   // The add-on tracks kept before stay with a new copy of the game.
@@ -3448,7 +3510,7 @@ $("buildercancel").addEventListener("click", () => {
   $("buildernote").hidden = true;
 });
 $("openbuilder").addEventListener("click", () => openBuilder());
-for (const [button, box] of [["opentracks", "tracksbox"], ["openskins", "skinsbox"], ["opencontrols", "controlsbox"], ["openmm1", "mm1box"]]) {
+for (const [button, box] of [["opentracks", "tracksbox"], ["openskins", "skinsbox"], ["opencontrols", "controlsbox"], ["openmm1", "mm1box"], ["opentrucks", "mtmbox"], ["trucksnewmore", "mtmbox"]]) {
   $(button).addEventListener("click", () => {
     $(box).open = true;
     $(box).scrollIntoView({ behavior: "smooth", block: "start" });

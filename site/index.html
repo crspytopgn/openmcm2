@@ -72,6 +72,17 @@
 
 <main class="m-main">
 
+<section id="trucks" class="m-news" aria-label="New: monster trucks">
+  <video poster="img/trucks-poster.jpg" muted loop playsinline preload="none" data-src="img/trucks.mp4" aria-label="Monster trucks racing, playing soccer and doing freestyle in OpenMCM2"></video>
+  <div>
+    <p class="m-kicker">New add-on</p>
+    <h2>Monster trucks</h2>
+    <p>Race them on every track, against computer trucks. Or play Truck Soccer, Truck Tag, Truck Freestyle and Summit Rumble.</p>
+    <p class="m-fine tip" tabindex="0" data-tip="Trucks by Cale and seven tracks by Winterkill, Oops, JDAK, Nrrivas, VJ and ZooN, from openmtm2.github.io, used with their leave. Your own Monster Truck Madness 2 trucks work too.">Free trucks in one click. No extra game needed.</p>
+    <div class="cta"><a class="btn primary" href="play/#trucks">Get a truck</a> <a class="btn" href="https://github.com/crspytopgn/openmcm2/releases/latest">Download the game</a></div>
+  </div>
+</section>
+
 <section id="trailer" aria-label="Trailer">
   <div class="video-frame wide-video">
     <iframe src="https://www.youtube-nocookie.com/embed/tT9UaieuCbY" title="OpenMCM2 trailer" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>
@@ -236,6 +247,19 @@ fetch('https://api.github.com/repos/crspytopgn/openmcm2/releases/latest')
     var m = /^count\t(\d+)$/m.exec(t);
     if (m) { el('s-races').textContent = num(m[1]); el('t-races').textContent = num(m[1]); }
   }).catch(function () {});
+})();
+</script>
+<script>
+(function () {
+  // The monster trucks clip: fetched and played only while it's in view.
+  var v = document.querySelector('.m-news video');
+  if (!v || !('IntersectionObserver' in window)) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { v.controls = true; v.src = v.dataset.src; return; }
+  new IntersectionObserver(function (es) {
+    if (!es[0].isIntersecting) return v.pause();
+    if (!v.src) v.src = v.dataset.src;
+    var p = v.play(); if (p) p.catch(function () { v.controls = true; });
+  }, { threshold: .25 }).observe(v);
 })();
 </script>
 <script>
