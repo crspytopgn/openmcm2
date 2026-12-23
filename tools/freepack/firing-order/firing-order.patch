@@ -1,5 +1,5 @@
 --- a/firing-order.cpp	2026-12-23 21:51:15.676887649 +0000
-+++ b/firing-order.cpp	2026-12-23 22:26:33.593421284 +0000
++++ b/firing-order.cpp	2026-12-23 22:44:25.368046329 +0000
 @@ -250,6 +250,7 @@
      Valve  bov = Valve::None;
  
@@ -28,7 +28,7 @@
  
          // Overrun: most injected engines stop fuelling when you lift off, and ease it back in near idle.
          overrun = want < 0.02 && thrLP < 0.08 && !spec.diesel && r > spec.idle * (overrun ? 1.5 : 2.0);
-@@ -1333,6 +1336,72 @@
+@@ -1333,6 +1336,167 @@
          s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.12;
      });
  
@@ -40,11 +40,12 @@
 +        s.headerDia = 0.034;
 +        s.exhaust = {{0.16, 0.044, 13000, 0.99}, {0.13, 0.066, 13000, 0.99}, {0.18, 0.094, 13000, 0.99},
 +                     {0.09, 0.050, 13000, 0.99}, {0.18, 0.022, 13000, 0.98}, {0.18, 0.034, 10000, 0.97}};
-+        s.steep = 1.45; s.crackle = 0.70; s.runnerLen = 0.10; s.plenum = 0.45; s.ductLen = 0.22;
++        s.steep = 1.45; s.crackle = 0.90; s.runnerLen = 0.10; s.plenum = 0.45; s.ductLen = 0.22;
 +        s.airHz = 16000; s.exNoise = 1.5; s.inLevel = 0.55; s.mechLevel = 0.30; s.mass = 165; s.vmax = 120; s.gears = 6; s.spread = 2.6; s.shiftTime = 0.08;
 +        s.block = {{1500, 3100, 5600}};
 +        s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.10;
 +        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
++        s.steep *= 0.85; s.exhaust.back().lossHz = 4500;  // dirt bike: packed silencer, onboard
 +    });
 +    add("MX 250 Two-stroke", "250 cc race two-stroke, big fat pipe", [](EngineSpec& s) {
 +        s.kind = Kind::TwoStroke;
@@ -54,11 +55,12 @@
 +        s.headerDia = 0.044;
 +        s.exhaust = {{0.22, 0.056, 12000, 0.99}, {0.18, 0.084, 12000, 0.99}, {0.24, 0.120, 12000, 0.99},
 +                     {0.11, 0.064, 12000, 0.99}, {0.24, 0.028, 12000, 0.98}, {0.20, 0.042, 9000, 0.97}};
-+        s.steep = 1.35; s.crackle = 0.75; s.runnerLen = 0.13; s.plenum = 0.7; s.ductLen = 0.26;
++        s.steep = 1.35; s.crackle = 0.95; s.runnerLen = 0.13; s.plenum = 0.7; s.ductLen = 0.26;
 +        s.airHz = 16000; s.exNoise = 1.5; s.inLevel = 0.55; s.mechLevel = 0.30; s.mass = 190; s.vmax = 130; s.gears = 5; s.spread = 2.7; s.shiftTime = 0.09;
 +        s.block = {{1200, 2600, 4800}};
 +        s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.12;
 +        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
++        s.steep *= 0.85; s.exhaust.back().lossHz = 4200;  // dirt bike: packed silencer, onboard
 +    });
 +    add("MX 450 Four-stroke", "450 cc single, big thump, short race can", [](EngineSpec& s) {
 +        s.cyl = layout({0}, {0}, {0.55});
@@ -66,13 +68,106 @@
 +        s.breath = 1.35; s.evo = 122; s.evc = 384; s.ivo = 336; s.ivc = 612; s.burnVar = 0.14; s.friction = 1.3;
 +        s.headerDia = 0.042;
 +        s.exhaust = {{0.45, 0.050, 12000, 0.98}, {0.26, 0.070, 10000, 0.97}, {0.06, 0.036, 12000, 0.99}};
-+        s.steep = 1.5; s.crackle = 1.0; s.exNoise = 1.6; s.airHz = 16000; s.runnerLen = 0.18; s.plenum = 1.4; s.ductLen = 0.35;
++        s.steep = 1.5; s.crackle = 1.2; s.exNoise = 1.6; s.airHz = 16000; s.runnerLen = 0.18; s.plenum = 1.4; s.ductLen = 0.35;
 +        s.inLevel = 0.60; s.mechLevel = 0.28; s.mass = 210; s.vmax = 140; s.gears = 5; s.spread = 2.5; s.shiftTime = 0.08;
 +        s.block = {{900, 2100, 4200}};
 +        s.grip = 0.65; s.squeal = 0; s.pedalTime = 0.10;
 +        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
++        s.burnVar = std::max(s.burnVar, 0.22); s.exhaust.back().lossHz = 6000;  // dirt bike: packed silencer, onboard
 +    });
 +
++    add("MX 125 Two-stroke B", "125 cc, longer pipe, mellower", [](EngineSpec& s) {
++        s.kind = Kind::TwoStroke;
++        s.cyl = layout({0}, {0}, {0.15});
++        s.litres = 0.125; s.friction = 1.4; s.boreStroke = 0.99; s.compression = 9.0; s.idle = 1900; s.redline = 12800; s.inertia = 0.0065;
++        s.breath = 1.7; s.evo = 82; s.ivo = 114; s.burnVar = 0.18; s.burnDur = 44;
++        s.headerDia = 0.034;
++        s.exhaust = {{0.16, 0.044, 13000, 0.99}, {0.13, 0.066, 13000, 0.99}, {0.18, 0.094, 13000, 0.99},
++                     {0.09, 0.050, 13000, 0.99}, {0.18, 0.022, 13000, 0.98}, {0.18, 0.034, 10000, 0.97}};
++        s.steep = 1.45; s.crackle = 0.90; s.runnerLen = 0.10; s.plenum = 0.45; s.ductLen = 0.22;
++        s.airHz = 16000; s.exNoise = 1.5; s.inLevel = 0.55; s.mechLevel = 0.30; s.mass = 165; s.vmax = 120; s.gears = 6; s.spread = 2.6; s.shiftTime = 0.08;
++        s.block = {{1500, 3100, 5600}};
++        s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.10;
++        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
++        for (auto& p : s.exhaust) p.len *= 1.08; s.redline = 12300; s.idle = 1800; s.steep = 1.35; s.burnVar = 0.15; s.crackle = 1.1; s.boreStroke = 0.95; s.inertia = 0.0072; s.mechLevel = 0.36;
++        s.steep *= 0.85; s.exhaust.back().lossHz = 4500;  // dirt bike: packed silencer, onboard
++    });
++    add("MX 125 Two-stroke C", "125 cc, short pipe, screamer", [](EngineSpec& s) {
++        s.kind = Kind::TwoStroke;
++        s.cyl = layout({0}, {0}, {0.15});
++        s.litres = 0.125; s.friction = 1.4; s.boreStroke = 0.99; s.compression = 9.0; s.idle = 1900; s.redline = 12800; s.inertia = 0.0065;
++        s.breath = 1.7; s.evo = 82; s.ivo = 114; s.burnVar = 0.18; s.burnDur = 44;
++        s.headerDia = 0.034;
++        s.exhaust = {{0.16, 0.044, 13000, 0.99}, {0.13, 0.066, 13000, 0.99}, {0.18, 0.094, 13000, 0.99},
++                     {0.09, 0.050, 13000, 0.99}, {0.18, 0.022, 13000, 0.98}, {0.18, 0.034, 10000, 0.97}};
++        s.steep = 1.45; s.crackle = 0.90; s.runnerLen = 0.10; s.plenum = 0.45; s.ductLen = 0.22;
++        s.airHz = 16000; s.exNoise = 1.5; s.inLevel = 0.55; s.mechLevel = 0.30; s.mass = 165; s.vmax = 120; s.gears = 6; s.spread = 2.6; s.shiftTime = 0.08;
++        s.block = {{1500, 3100, 5600}};
++        s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.10;
++        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
++        for (auto& p : s.exhaust) { p.len *= 0.93; p.dia *= 0.95; } s.redline = 13300; s.idle = 2050; s.steep = 1.65; s.burnVar = 0.23; s.crackle = 0.8; s.boreStroke = 1.03; s.inertia = 0.0060; s.inLevel = 0.7;
++        s.steep *= 0.85; s.exhaust.back().lossHz = 4500;  // dirt bike: packed silencer, onboard
++    });
++    add("MX 250 Two-stroke B", "250 cc, long pipe, torquey", [](EngineSpec& s) {
++        s.kind = Kind::TwoStroke;
++        s.cyl = layout({0}, {0}, {0.20});
++        s.litres = 0.249; s.friction = 1.5; s.boreStroke = 0.92; s.compression = 8.5; s.idle = 1500; s.redline = 9200; s.inertia = 0.013;
++        s.breath = 1.6; s.evo = 86; s.ivo = 116; s.burnVar = 0.20; s.burnDur = 48;
++        s.headerDia = 0.044;
++        s.exhaust = {{0.22, 0.056, 12000, 0.99}, {0.18, 0.084, 12000, 0.99}, {0.24, 0.120, 12000, 0.99},
++                     {0.11, 0.064, 12000, 0.99}, {0.24, 0.028, 12000, 0.98}, {0.20, 0.042, 9000, 0.97}};
++        s.steep = 1.35; s.crackle = 0.95; s.runnerLen = 0.13; s.plenum = 0.7; s.ductLen = 0.26;
++        s.airHz = 16000; s.exNoise = 1.5; s.inLevel = 0.55; s.mechLevel = 0.30; s.mass = 190; s.vmax = 130; s.gears = 5; s.spread = 2.7; s.shiftTime = 0.09;
++        s.block = {{1200, 2600, 4800}};
++        s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.12;
++        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
++        for (auto& p : s.exhaust) p.len *= 1.10; s.exhaust.back().lossHz = 7000; s.redline = 8800; s.idle = 1400; s.steep = 1.25; s.burnVar = 0.17; s.crackle = 1.1; s.boreStroke = 0.88; s.inertia = 0.015; s.mechLevel = 0.36;
++        s.steep *= 0.85; s.exhaust.back().lossHz = 4200;  // dirt bike: packed silencer, onboard
++    });
++    add("MX 250 Two-stroke C", "250 cc, short pipe, revvy, raspy", [](EngineSpec& s) {
++        s.kind = Kind::TwoStroke;
++        s.cyl = layout({0}, {0}, {0.20});
++        s.litres = 0.249; s.friction = 1.5; s.boreStroke = 0.92; s.compression = 8.5; s.idle = 1500; s.redline = 9200; s.inertia = 0.013;
++        s.breath = 1.6; s.evo = 86; s.ivo = 116; s.burnVar = 0.20; s.burnDur = 48;
++        s.headerDia = 0.044;
++        s.exhaust = {{0.22, 0.056, 12000, 0.99}, {0.18, 0.084, 12000, 0.99}, {0.24, 0.120, 12000, 0.99},
++                     {0.11, 0.064, 12000, 0.99}, {0.24, 0.028, 12000, 0.98}, {0.20, 0.042, 9000, 0.97}};
++        s.steep = 1.35; s.crackle = 0.95; s.runnerLen = 0.13; s.plenum = 0.7; s.ductLen = 0.26;
++        s.airHz = 16000; s.exNoise = 1.5; s.inLevel = 0.55; s.mechLevel = 0.30; s.mass = 190; s.vmax = 130; s.gears = 5; s.spread = 2.7; s.shiftTime = 0.09;
++        s.block = {{1200, 2600, 4800}};
++        s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.12;
++        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
++        for (auto& p : s.exhaust) { p.len *= 0.92; p.dia *= 0.95; } s.redline = 9600; s.idle = 1650; s.steep = 1.55; s.burnVar = 0.24; s.crackle = 0.8; s.boreStroke = 0.98; s.inertia = 0.012; s.inLevel = 0.7;
++        s.steep *= 0.85; s.exhaust.back().lossHz = 4200;  // dirt bike: packed silencer, onboard
++    });
++    add("MX 450 Four-stroke B", "450 cc, longer header, deep", [](EngineSpec& s) {
++        s.cyl = layout({0}, {0}, {0.55});
++        s.litres = 0.45; s.boreStroke = 1.6; s.compression = 12.8; s.rodRatio = 1.9; s.idle = 1750; s.redline = 11300; s.inertia = 0.020;
++        s.breath = 1.35; s.evo = 122; s.evc = 384; s.ivo = 336; s.ivc = 612; s.burnVar = 0.14; s.friction = 1.3;
++        s.headerDia = 0.042;
++        s.exhaust = {{0.45, 0.050, 12000, 0.98}, {0.26, 0.070, 10000, 0.97}, {0.06, 0.036, 12000, 0.99}};
++        s.steep = 1.5; s.crackle = 1.2; s.exNoise = 1.6; s.airHz = 16000; s.runnerLen = 0.18; s.plenum = 1.4; s.ductLen = 0.35;
++        s.inLevel = 0.60; s.mechLevel = 0.28; s.mass = 210; s.vmax = 140; s.gears = 5; s.spread = 2.5; s.shiftTime = 0.08;
++        s.block = {{900, 2100, 4200}};
++        s.grip = 0.65; s.squeal = 0; s.pedalTime = 0.10;
++        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
++        s.exhaust[0].len *= 1.15; s.exhaust[1].lossHz = 8000; s.boreStroke = 1.5; s.redline = 10800; s.idle = 1650; s.crackle = 1.4; s.steep = 1.4; s.evo = 118; s.ivc = 616; s.inertia = 0.022;
++        s.burnVar = std::max(s.burnVar, 0.22); s.exhaust.back().lossHz = 6000;  // dirt bike: packed silencer, onboard
++    });
++    add("MX 450 Four-stroke C", "450 cc, short header, snappy", [](EngineSpec& s) {
++        s.cyl = layout({0}, {0}, {0.55});
++        s.litres = 0.45; s.boreStroke = 1.6; s.compression = 12.8; s.rodRatio = 1.9; s.idle = 1750; s.redline = 11300; s.inertia = 0.020;
++        s.breath = 1.35; s.evo = 122; s.evc = 384; s.ivo = 336; s.ivc = 612; s.burnVar = 0.14; s.friction = 1.3;
++        s.headerDia = 0.042;
++        s.exhaust = {{0.45, 0.050, 12000, 0.98}, {0.26, 0.070, 10000, 0.97}, {0.06, 0.036, 12000, 0.99}};
++        s.steep = 1.5; s.crackle = 1.2; s.exNoise = 1.6; s.airHz = 16000; s.runnerLen = 0.18; s.plenum = 1.4; s.ductLen = 0.35;
++        s.inLevel = 0.60; s.mechLevel = 0.28; s.mass = 210; s.vmax = 140; s.gears = 5; s.spread = 2.5; s.shiftTime = 0.08;
++        s.block = {{900, 2100, 4200}};
++        s.grip = 0.65; s.squeal = 0; s.pedalTime = 0.10;
++        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
++        s.exhaust[0].len *= 0.88; s.exhaust[0].dia *= 0.95; s.boreStroke = 1.7; s.redline = 11800; s.idle = 1850; s.steep = 1.65; s.crackle = 1.0; s.mechLevel = 0.36; s.inLevel = 0.75; s.evo = 126; s.inertia = 0.018;
++        s.burnVar = std::max(s.burnVar, 0.22); s.exhaust.back().lossHz = 6000;  // dirt bike: packed silencer, onboard
++    });
 +    add("MX 500 Two-stroke", "500 cc open-class two-stroke, long fat pipe", [](EngineSpec& s) {
 +        s.kind = Kind::TwoStroke;
 +        s.cyl = layout({0}, {0}, {0.24});
@@ -101,7 +196,7 @@
      add("Semi-truck Diesel", "13 L turbo six, clatter and whistle", [](EngineSpec& s) {
          s.diesel = true;
          s.cyl = layout(even(6), {0}, {0.40, 0.45, 0.50, 0.42, 0.48, 0.52});
-@@ -1399,6 +1468,7 @@
+@@ -1399,6 +1563,7 @@
  public:
      std::atomic<int> mic{0};
      std::atomic<double> volume{0.8};
@@ -109,7 +204,7 @@
  
      Studio() {
          const double len[4] = {0.0297, 0.0371, 0.0411, 0.0437};
-@@ -1447,6 +1517,7 @@
+@@ -1447,6 +1612,7 @@
              double f[4], sum = 0;
              for (int i = 0; i < 4; ++i) { f[i] = fdLp[i].lp(fdn[i].read(fl[i])) * 0.80; sum += f[i]; }
              for (int i = 0; i < 4; ++i) fdn[i].write((i & 1 ? R : L) * 0.5 + f[i] - 0.5 * sum);
@@ -117,7 +212,7 @@
              L += wet * (f[0] + f[2] - f[3]) * 1.4; R += wet * (f[1] + f[3] - f[2]) * 1.4;
              L = dcOut[0].hp(L); R = dcOut[1].hp(R);
  
-@@ -1456,6 +1527,7 @@
+@@ -1456,6 +1622,7 @@
              const double lvl = std::sqrt(env) + 1e-4;
              const double g = std::pow(lvl / 0.9, -0.55) * 0.24;
              gain += 0.002 * (std::min(g, 1.6) - gain);
@@ -125,7 +220,7 @@
              const double fade = fade0 + (fade1 - fade0) * n / frames;
              L *= gain * vol * fade * 1.15; R *= gain * vol * fade * 1.15;
              out[2 * n]     = static_cast<float>(limit(L));
-@@ -2134,6 +2206,57 @@
+@@ -2134,6 +2301,57 @@
          const int mic = argc > 5 ? static_cast<int>(clampd(std::atoi(argv[5]), 0, 2)) : 0;
          return renderFile(specs[n - 1], argv[3], sec, mic, cmd == "--trace") ? 0 : 1;
      }

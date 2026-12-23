@@ -7,7 +7,9 @@ burn, and the pressure waves in the header, expansion chamber and silencer.
 
 `firing-order.patch` (against upstream commit `1db35e4`) adds:
 
-- three engines: MX 125 Two-stroke, MX 250 Two-stroke, MX 450 Four-stroke
+- three engines per class (A, B, C: MX 125 Two-stroke, MX 250 Two-stroke, MX 450
+  Four-stroke and their B and C versions with other pipes, bore and stroke,
+  revs and cams), with packed silencers
   (and a 500 two-stroke and 650 four-stroke, not used: the game plays the 250
   and 400 folders for those bikes, as MM2 does);
 - `Engine::hold(rpm)`, a dyno that holds the crank at set revs;
@@ -21,7 +23,11 @@ burn, and the pressure waves in the header, expansion chamber and silencer.
 held at set revs, plus a free-running idle. Each loop is a whole number of
 engine cycles with its end crossfaded into its start. Levels: one gain per
 class, each loop pulled half way to the top loop's level, off-gas 8 dB under
-on-gas, a plain peak cap. It writes 44.1 kHz 16-bit wavs, `engine.scl` (the
+on-gas, a plain peak cap. Then each class gets one EQ to the third-octave shape of real dirt bikes
+(`dirt_ref.json`, numbers measured from crspytopgn's own CC BY recordings),
+the same for its three engines. Engine A goes in the class folder, B and C
+in `b/` and `c/` (`Variants=b,c` in the class's `engine.ini`; each rider gets
+one, the player always A). It writes 44.1 kHz 16-bit wavs, `engine.scl` (the
 MX Bikes layout the game plays) and `loops.json`.
 
     curl -LO https://raw.githubusercontent.com/Meenic/firing-order/1db35e4042ba5aed59677f62bd1a94319163c26f/firing-order.cpp
@@ -30,6 +36,6 @@ MX Bikes layout the game plays) and `loops.json`.
     pip install numpy scipy
     python3 make_sets.py ./firing-order out        # out/125, out/250, out/400
 
-The output is the same on every run. Copy each `out/<class>` into
-`sound/engine/<class>` and set `IdleRpm` and `MaxRpm` in its `engine.ini` from
-`loops.json`.
+The output is the same on every run. Copy each `out/<class>` (with `b/` and `c/`) into
+`sound/engine/<class>` and set `IdleRpm` and `MaxRpm` in each `engine.ini` from
+its `loops.json`.

@@ -1,0 +1,202 @@
+MaxValue = 12261.020000
+AutoPitch = 1
+Layer0
+	NumSamples = 7
+	Sample0
+		Wav = fo400c_on2820.wav
+		NumPoints = 3
+		Point0
+			Value = 0.000000  ;; 0
+			Volume = 1.000000
+		Point1
+			Value = 0.263273  ;; 3228
+			Volume = 1.000000
+		Point2
+			Value = 0.307642  ;; 3772
+			Volume = 0.000000
+		RefPitch = 0.229997  ;; 2820
+	Sample1
+		Wav = fo400c_on4180.wav
+		NumPoints = 4
+		Point0
+			Value = 0.263273  ;; 3228
+			Volume = 0.000000
+		Point1
+			Value = 0.307642  ;; 3772
+			Volume = 1.000000
+		Point2
+			Value = 0.379088  ;; 4648
+			Volume = 1.000000
+		Point3
+			Value = 0.429981  ;; 5272
+			Volume = 0.000000
+		RefPitch = 0.340918  ;; 4180
+	Sample2
+		Wav = fo400c_on5740.wav
+		NumPoints = 4
+		Point0
+			Value = 0.379088  ;; 4648
+			Volume = 0.000000
+		Point1
+			Value = 0.429981  ;; 5272
+			Volume = 1.000000
+		Point2
+			Value = 0.506565  ;; 6211
+			Volume = 1.000000
+		Point3
+			Value = 0.557784  ;; 6839
+			Volume = 0.000000
+		RefPitch = 0.468150  ;; 5740
+	Sample3
+		Wav = fo400c_on7310.wav
+		NumPoints = 4
+		Point0
+			Value = 0.506565  ;; 6211
+			Volume = 0.000000
+		Point1
+			Value = 0.557784  ;; 6839
+			Volume = 1.000000
+		Point2
+			Value = 0.634613  ;; 7781
+			Volume = 1.000000
+		Point3
+			Value = 0.685832  ;; 8409
+			Volume = 0.000000
+		RefPitch = 0.596198  ;; 7310
+	Sample4
+		Wav = fo400c_on8880.wav
+		NumPoints = 4
+		Point0
+			Value = 0.634613  ;; 7781
+			Volume = 0.000000
+		Point1
+			Value = 0.685832  ;; 8409
+			Volume = 1.000000
+		Point2
+			Value = 0.759969  ;; 9318
+			Volume = 1.000000
+		Point3
+			Value = 0.807600  ;; 9902
+			Volume = 0.000000
+		RefPitch = 0.724246  ;; 8880
+	Sample5
+		Wav = fo400c_on10340.wav
+		NumPoints = 4
+		Point0
+			Value = 0.759969  ;; 9318
+			Volume = 0.000000
+		Point1
+			Value = 0.807600  ;; 9902
+			Volume = 1.000000
+		Point2
+			Value = 0.900943  ;; 11046
+			Volume = 1.000000
+		Point3
+			Value = 0.929245  ;; 11393
+			Volume = 0.000000
+		RefPitch = 0.843323  ;; 10340
+	Sample6
+		Wav = fo400c_limiter.wav
+		NumPoints = 3
+		Point0
+			Value = 0.900943  ;; 11046
+			Volume = 0.000000
+		Point1
+			Value = 0.929245  ;; 11393
+			Volume = 1.000000
+		Point2
+			Value = 1.000000  ;; 12261
+			Volume = 1.000000
+		RefPitch = 0.943396  ;; 11567
+Layer1
+	NumSamples = 6
+	Sample0
+		Wav = fo400c_idle.wav
+		NumPoints = 3
+		Point0
+			Value = 0.000000  ;; 0
+			Volume = 1.000000
+		Point1
+			Value = 0.198067  ;; 2428
+			Volume = 1.000000
+		Point2
+			Value = 0.254995  ;; 3126
+			Volume = 0.000000
+		RefPitch = 0.155370  ;; 1905
+	Sample1
+		Wav = fo400c_off3650.wav
+		NumPoints = 4
+		Point0
+			Value = 0.198067  ;; 2428
+			Volume = 0.000000
+		Point1
+			Value = 0.254995  ;; 3126
+			Volume = 1.000000
+		Point2
+			Value = 0.343691  ;; 4214
+			Volume = 1.000000
+		Point3
+			Value = 0.405023  ;; 4966
+			Volume = 0.000000
+		RefPitch = 0.297691  ;; 3650
+	Sample2
+		Wav = fo400c_off5530.wav
+		NumPoints = 4
+		Point0
+			Value = 0.343691  ;; 4214
+			Volume = 0.000000
+		Point1
+			Value = 0.405023  ;; 4966
+			Volume = 1.000000
+		Point2
+			Value = 0.499714  ;; 6127
+			Volume = 1.000000
+		Point3
+			Value = 0.564635  ;; 6923
+			Volume = 0.000000
+		RefPitch = 0.451023  ;; 5530
+	Sample3
+		Wav = fo400c_off7520.wav
+		NumPoints = 4
+		Point0
+			Value = 0.499714  ;; 6127
+			Volume = 0.000000
+		Point1
+			Value = 0.564635  ;; 6923
+			Volume = 1.000000
+		Point2
+			Value = 0.661772  ;; 8114
+			Volume = 1.000000
+		Point3
+			Value = 0.726367  ;; 8906
+			Volume = 0.000000
+		RefPitch = 0.613326  ;; 7520
+	Sample4
+		Wav = fo400c_off9500.wav
+		NumPoints = 4
+		Point0
+			Value = 0.661772  ;; 8114
+			Volume = 0.000000
+		Point1
+			Value = 0.726367  ;; 8906
+			Volume = 1.000000
+		Point2
+			Value = 0.818366  ;; 10034
+			Volume = 1.000000
+		Point3
+			Value = 0.876436  ;; 10746
+			Volume = 0.000000
+		RefPitch = 0.774813  ;; 9500
+	Sample5
+		Wav = fo400c_off11280.wav
+		NumPoints = 3
+		Point0
+			Value = 0.818366  ;; 10034
+			Volume = 0.000000
+		Point1
+			Value = 0.876436  ;; 10746
+			Volume = 1.000000
+		Point2
+			Value = 1.000000  ;; 12261
+			Volume = 1.000000
+		RefPitch = 0.919989  ;; 11280

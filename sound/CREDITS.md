@@ -4,7 +4,7 @@ Every Freesound recording used in `engine/` and `fx/`. CC0 clips need no credit 
 
 ## Engines 125, 250 and 400: simulated with firing-order
 
-The rev-step loops the game plays (`engine.scl` beside `engine.ini`, files `fo125_*`, `fo250_*`, `fo400_*`) are OpenMCM2's own, rendered from simulated engines (a 125 and a 250 two-stroke, a 450 four-stroke) in [firing-order](https://github.com/Meenic/firing-order) by Meenic (MIT licence). No recording is used. The audio is released under CC0. The patch and renderer are in `tools/freepack/firing-order/`.
+The rev-step loops the game plays (`engine.scl` beside `engine.ini`, files `fo125_*`, `fo250_*`, `fo400_*`) are OpenMCM2's own, rendered from simulated engines (three 125 and three 250 two-strokes, three 450 four-strokes, in the class folders and their `b/` and `c/`) in [firing-order](https://github.com/Meenic/firing-order) by Meenic (MIT licence). No recording is used; their tone is matched to measurements (numbers only) of crspytopgn's own recordings below. The audio is released under CC0. The patch and renderer are in `tools/freepack/firing-order/`.
 
 Credit line (optional): "125, 250 and 400 engine sounds made with firing-order by Meenic."
 
