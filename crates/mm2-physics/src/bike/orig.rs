@@ -607,6 +607,11 @@ impl Bike {
     pub(super) fn settle_original(&mut self, ground: &dyn Ground) {
         self.orig_start();
         let mut f = self.frame();
+        // On a bridge the bike stays as `reset` stood it: coming up from
+        // below, the wheels would stop at the ground under it. (Only the
+        // Monster Truck Madness 2 tracks stand riders off the terrain.)
+        let (x, z) = (f.origin.x, f.origin.z);
+        let bridge = (ground.stand(x, z) > ground.terrain(x, z).0 + 1.0).then_some(f);
         f.origin.y = -1000.0;
         self.set_frame(f);
         let lst = self.last_h;
@@ -633,6 +638,9 @@ impl Bike {
             if self.o.lean_angle.abs() > 0.001 && local.abs().max_element() > 0.001 {
                 f.rotate_about(pivot, local, self.o.lean_angle);
             }
+            self.set_frame(f);
+        }
+        if let Some(f) = bridge {
             self.set_frame(f);
         }
         self.airborne = false;

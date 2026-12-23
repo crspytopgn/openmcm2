@@ -1,3 +1,15 @@
+# OpenMCM2 0.9.17
+
+**Monster truck fixes.**
+
+* **Trucks no longer vanish.** Six seconds into a race, computer trucks near
+  the front could jump back to the start in plain view. They now race on.
+* A computer truck that slides wide finds its own way back, instead of being
+  put back on the course in front of you.
+* **Whitney Cliffs:** the trucks start on the bridge, not in the canyon under
+  it. Riders put back on a bridge stay on it too.
+* Fan-made trucks with missing body details no longer break when they roll.
+
 # OpenMCM2 0.9.16
 
 **New: monster trucks you can race, on every track.**
