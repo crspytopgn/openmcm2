@@ -1476,6 +1476,9 @@ pub struct Racer {
     /// How long a computer's truck has been stuck, and has left to back
     /// up, s, and how often it has backed up in the same place.
     stuck: (f32, f32, u32),
+    /// On a Monster Truck Madness 2 track: where the rider was last getting
+    /// on, and how long it hasn't, s.
+    lost: (Vec3, f32),
     /// The riding pose, and the rider's and the bike's motions it mixes.
     pub pose: crate::riding::Pose,
     pub mixes: (Vec<crate::riding::Mix>, Vec<crate::riding::Mix>),
@@ -1584,6 +1587,7 @@ impl Racer {
             truck: false,
             truck_clear: Vec::new(),
             stuck: (0.0, 0.0, 0),
+            lost: (Vec3::ZERO, 0.0),
             pose: Default::default(),
             mixes: Default::default(),
         }
@@ -1968,7 +1972,12 @@ impl Racer {
         let steer = (aim.dot(right) * 2.5).clamp(-1.0, 1.0);
         // Slow for the bend ahead.
         let bend = forward.angle_between(far.normalize_or(forward));
-        let wanted = (110.0 * self.skill * (1.0 - bend / 1.6)).clamp(25.0, 110.0);
+        let mut wanted = (110.0 * self.skill * (1.0 - bend / 1.6)).clamp(25.0, 110.0);
+        // A Monster Truck Madness 2 track says how fast each place is
+        // taken; its roads run along drops.
+        if let Some(most) = course.speeds.get(self.target).copied().flatten().filter(|_| crate::mtm_tracks::on_one()) {
+            wanted = wanted.min(most);
+        }
         // Off the gas in the air, so the gyro leaves the bike level.
         let ground = !b.airborne();
         Controls {
@@ -3051,6 +3060,49 @@ impl Race {
         (c, hands)
     }
 
+    /// Puts riders back on a Monster Truck Madness 2 track's course: any
+    /// that fell off a bridge or a cliff road and are far under it, and
+    /// the computer's that no longer get anywhere.
+    fn bring_back(&mut self, ground: &TrackGround, step: f32) {
+        const FALLEN: f32 = 25.0;
+        const GOT_ON: f32 = 15.0;
+        let Some(course) = self.course.as_ref().filter(|_| crate::mtm_tracks::on_one()) else { return };
+        let humans = self.humans();
+        for (i, r) in self.racers.iter_mut().enumerate() {
+            let at = r.bike.position();
+            let fallen = crate::mtm_tracks::course_height(at.x, at.z).is_some_and(|h| at.y < h - FALLEN);
+            let on = !fallen && (humans.contains(&i) || flat(at - r.lost.0).length() > GOT_ON);
+            if on || Some(i) == self.ghost || r.finished.is_some() || r.bike.crashed() {
+                r.lost = (at, 0.0);
+                continue;
+            }
+            r.lost.1 += step;
+            let wait = if fallen { AI_OFF_COURSE_RESET } else { 2.0 * AI_OFF_COURSE_RESET };
+            if r.lost.1 < wait {
+                continue;
+            }
+            r.lost = (at, 0.0);
+            (r.off_course, r.status.off) = (0.0, 0.0);
+            let Some(p) = r.place.map(|p| if fallen { p } else { course.walk(p, 30.0) }).or_else(|| course.nearest_place(at)) else { continue };
+            // On past a canyon the course leaps over: down there is no way out.
+            let ahead = (0..60).map(|k| course.walk(p, k as f32 * 15.0));
+            let p = ahead.into_iter().find(|&p| {
+                let at = course.point(p);
+                crate::mtm_tracks::course_height(at.x, at.z).is_none_or(|h| mm2_physics::Ground::stand(ground, at.x, at.z) > h - 8.0)
+            });
+            let Some(p) = p else { continue };
+            let (at, way) = (course.point(p), course.way(p));
+            match &mut r.bike {
+                Bike::Player(b) => b.reset(ground, at, way),
+                Bike::Computer(c) => {
+                    c.rider = mm2_physics::computer::Rider::new(ground, at, way, c.rider.lane, c.rider.class);
+                    c.was = None;
+                }
+                Bike::Taped(_) => {}
+            }
+        }
+    }
+
     pub fn gate_down(&self) -> bool {
         self.time >= self.lead
     }
@@ -3363,7 +3415,10 @@ impl Race {
                         if let (Some(p), Bike::Player(b)) = (r.place, &mut r.bike) {
                             let (at, way) = (course.point(p), course.way(p));
                             b.reset(ground, at - way * 3.5, way);
-                            r.off_course = 0.0;
+                            // The clock starts again, or a place the
+                            // tracker doesn't take at once would put the
+                            // bike back every step.
+                            (r.off_course, r.status.off) = (0.0, 0.0);
                         }
                     }
                     // A gate race (Baja, Enduro) is open country: as in the
@@ -3414,6 +3469,7 @@ impl Race {
                 self.truck_contact();
                 if self.gates.is_empty() {
                     self.lap_status(step);
+                    self.bring_back(ground, step);
                 }
                 self.tag_step(ground, step);
                 if self.stunt_event || self.tag.is_some() {

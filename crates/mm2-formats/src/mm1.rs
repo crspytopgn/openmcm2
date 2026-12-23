@@ -847,7 +847,7 @@ const PIECE_START: f32 = 7.4;
 /// start `ahead` ft on from the first point and the finish 7 ft behind it.
 /// Each cross-section carries its point's computer rider speed from
 /// `speeds` (tag 96).
-fn course(points: &[Point], speeds: &[f32], ahead: f32) -> Vec<u8> {
+pub fn course(points: &[Point], speeds: &[f32], ahead: f32) -> Vec<u8> {
     let mut out = Vec::new();
     let tag = |out: &mut Vec<u8>, t: u8| out.push(t);
     let f = |out: &mut Vec<u8>, v: f32| out.extend_from_slice(&v.to_le_bytes());

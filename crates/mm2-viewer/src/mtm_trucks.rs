@@ -68,7 +68,7 @@ pub fn is_truck(model: &str) -> bool {
 
 /// The folders trucks are read from: the player's MTM2 folder first, then
 /// the downloaded ones.
-fn folders() -> Vec<PathBuf> {
+pub fn folders() -> Vec<PathBuf> {
     let mut out = Vec::new();
     let own = &crate::tweaks::more().mtm2_folder;
     if !own.is_empty() {
@@ -151,6 +151,11 @@ pub struct Pods {
 }
 
 impl Pods {
+    /// These archives and no others (a track's).
+    pub fn only(files: &[PathBuf]) -> Pods {
+        Pods::of(files.iter().filter_map(|p| Pod::open(p)).collect())
+    }
+
     pub fn mount(folders: &[PathBuf]) -> Pods {
         let mut pods = Vec::new();
         for dir in folders {
@@ -167,8 +172,18 @@ impl Pods {
                 let stand_in = FREE_PODS.contains(&name.as_str());
                 (listed.iter().position(|l| *l == name).unwrap_or(usize::MAX), stand_in, name)
             });
+            // The free tracks' archives have no trucks (crate::mtm_tracks).
+            files.retain(|p| !crate::mtm_tracks::is_track_pod(p));
             pods.extend(files.iter().filter_map(|p| Pod::open(p)));
         }
+        let pods = Pods::of(pods);
+        if !pods.pods.is_empty() {
+            eprintln!("monster trucks: {} archives, {} files", pods.pods.len(), pods.merged.entries.len());
+        }
+        pods
+    }
+
+    fn of(pods: Vec<Pod>) -> Pods {
         let mut index = HashMap::new();
         let mut merged = PodArchive {
             format: pods.first().map_or(openphotex::pod::PodFormat::Pod1, |p| p.archive.format),
@@ -190,9 +205,6 @@ impl Pods {
                 e.index = merged.entries.len();
                 merged.entries.push(e);
             }
-        }
-        if !pods.is_empty() {
-            eprintln!("monster trucks: {} archives, {} files", pods.len(), merged.entries.len());
         }
         Pods { pods, index, merged, engine: std::sync::OnceLock::new() }
     }
@@ -483,10 +495,10 @@ fn rest_lift(p: &Mtm2TruckParams) -> f64 {
 
 /// A model's triangles, in the game's axes (feet, y up, z forward): each
 /// group's texture (or flat colour), positions and texture coordinates.
-struct Part {
-    groups: Vec<(Look, Vec<[f32; 3]>, Vec<[f32; 2]>)>,
+pub struct Part {
+    pub groups: Vec<(Look, Vec<[f32; 3]>, Vec<[f32; 2]>)>,
     /// Each corner's normal, smoothed as MTM2's remake does (below).
-    normals: Vec<Vec<[f32; 3]>>,
+    pub normals: Vec<Vec<[f32; 3]>>,
 }
 
 /// The crease past which faces meeting at a corner keep their own
@@ -538,14 +550,19 @@ fn smooth_normals(groups: &[(Look, Vec<[f32; 3]>, Vec<[f32; 2]>)]) -> Vec<Vec<[f
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Look {
+pub enum Look {
     Texture(String, bool),
     Flat([u8; 3]),
 }
 
-fn read_part(pods: &Pods, name: &str) -> Option<Part> {
+pub fn read_part(pods: &Pods, name: &str) -> Option<Part> {
     let bytes = pods.read(&model_path(name))?;
-    let bin = parse_bin(&bytes).ok()?;
+    let mut bin = parse_bin(&bytes).ok()?;
+    // A moving model only names its frames: stand it as the first one.
+    if bin.kind == BinKind::Animated {
+        let first = bin.frame_names.iter().find_map(|n| pods.read(&model_path(n)))?;
+        bin = parse_bin(&first).ok()?;
+    }
     if bin.kind != BinKind::Mrgl || !bin.vertex_list_valid {
         return None;
     }
@@ -607,7 +624,7 @@ pub fn flat_shapes(pods: &Pods, name: &str) -> Vec<([u8; 3], Vec<[f32; 2]>)> {
 }
 
 /// A texture of the archives, RGBA, with its size.
-fn texture(pods: &Pods, name: &str, cutout: bool) -> Option<(u32, u32, Vec<u8>)> {
+pub fn texture(pods: &Pods, name: &str, cutout: bool) -> Option<(u32, u32, Vec<u8>)> {
     let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
     let stem = stem.rsplit_once('.').map_or(stem, |(s, _)| s).to_ascii_uppercase();
     let raw_name = format!("{stem}.RAW");

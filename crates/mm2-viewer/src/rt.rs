@@ -1126,12 +1126,14 @@ fn layers(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, side: u32, by
     })
 }
 
-/// The ground's colour, [`GROUND_TEXELS`] a tile, over the whole terrain:
+/// The ground's colour, up to [`GROUND_TEXELS`] a tile, over the whole terrain:
 /// each tile's texture as the game paints it (renderer.rs's tile map).
 fn ground_map(device: &wgpu::Device, queue: &wgpu::Queue, terrain: &Terrain, textures: &[crate::hires::Image]) -> wgpu::TextureView {
     let tile = terrain.tiles.first().map_or(64, |t| t.size);
     let tiles = (terrain.size as u32 - 1).div_ceil(tile).max(1);
-    let side = tiles * GROUND_TEXELS;
+    // Small tiles (an MTM2 track's) take fewer, the map no wider than usual.
+    let texels = (4096 / tiles.next_power_of_two()).clamp(4, GROUND_TEXELS);
+    let side = tiles * texels;
     // Where there is no tile, the game's own grey-brown.
     let mut rgba = [115u8, 107, 92, 255].repeat((side * side) as usize);
     for t in &terrain.tiles {
@@ -1141,11 +1143,11 @@ fn ground_map(device: &wgpu::Device, queue: &wgpu::Queue, terrain: &Terrain, tex
         if tx >= tiles || tz >= tiles {
             continue;
         }
-        let small = colours_sized(top, img.size, GROUND_TEXELS);
-        for y in 0..GROUND_TEXELS {
-            let row = ((tz * GROUND_TEXELS + y) * side + tx * GROUND_TEXELS) as usize * 4;
-            let from = (y * GROUND_TEXELS) as usize * 4;
-            rgba[row..row + GROUND_TEXELS as usize * 4].copy_from_slice(&small[from..from + GROUND_TEXELS as usize * 4]);
+        let small = colours_sized(top, img.size, texels);
+        for y in 0..texels {
+            let row = ((tz * texels + y) * side + tx * texels) as usize * 4;
+            let from = (y * texels) as usize * 4;
+            rgba[row..row + texels as usize * 4].copy_from_slice(&small[from..from + texels as usize * 4]);
         }
     }
     use wgpu::util::DeviceExt as _;

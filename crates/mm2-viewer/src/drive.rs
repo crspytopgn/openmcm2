@@ -659,7 +659,8 @@ impl Drive {
         let mut hit_normal = None;
         for (bx, bz) in [(-1.0, 1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (0.0, 1.0), (0.0, -1.0)] {
             let corner = right * (bx * half.1) + forward * (bz * half.0) + Vec3::Y * 2.0;
-            if let Some(h) = world.crossing_among(before + corner, at + corner, |i| i < statics, true) {
+            // (What is flat enough to drive up is the wheels' to meet.)
+            if let Some(h) = world.crossing_among(before + corner, at + corner, |i| i < statics, true).filter(|h| h.normal.y < 0.7) {
                 hit_normal = Some(Vec3::new(h.normal.x, 0.0, h.normal.z).normalize_or(h.normal));
                 break;
             }
@@ -680,7 +681,7 @@ impl Drive {
             if self.upset > 2.0 {
                 self.upset = 0.0;
                 let flat = Vec3::new(forward.x, 0.0, forward.z).normalize_or(Vec3::Z);
-                let floor = crate::ride::ground(terrain, at.x, at.z);
+                let floor = crate::traffic::ground_at(terrain, world, statics, at.x, at.z, Some(at.y + 6.0)).0;
                 if let Some(r) = crate::mtm_trucks::Ride::new(&t.model, Vec3::new(at.x, floor, at.z), flat) {
                     **t = r;
                 }

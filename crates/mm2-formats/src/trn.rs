@@ -228,6 +228,9 @@ pub fn parse(bytes: &[u8]) -> Result<Terrain> {
     if crate::mm1::is_trn(bytes) {
         return crate::mm1::parse_trn(bytes);
     }
+    if Plain::is(bytes) {
+        return Plain::parse(bytes);
+    }
     let mut r = Reader::new(bytes, MAGIC.len());
     if r.u32("version")? != 5 {
         return Err(Error::Corrupt("unsupported TRN version"));
@@ -919,9 +922,124 @@ impl Build<'_> {
     }
 }
 
+/// A terrain put together by the port from another game's ground, whose
+/// texture squares are smaller than the game's own files can hold: any
+/// square size, each square its own small texture.
+///
+/// ```text
+/// "TRN\0", u32 version (100)
+/// u32 size, f32 scale, u32 tile size, u32 texture count, u32 texture side
+/// size × size f32 heights (terrain units), size × size u8 surfaces
+/// tiles × tiles u16 textures, then each texture's side × side RGB555
+/// ```
+pub struct Plain<'a> {
+    /// Height samples per side.
+    pub size: usize,
+    /// Heights in terrain units, row-major with rows along +z.
+    pub heights: &'a [f32],
+    pub surfaces: &'a [u8],
+    /// World units per terrain unit.
+    pub scale: f32,
+    /// Terrain units a tile is across.
+    pub tile: u32,
+    /// The texture of each tile, row-major along +z.
+    pub tiles: &'a [u16],
+    /// Pixels a side of each texture (a power of two).
+    pub side: u32,
+    pub textures: &'a [Vec<u16>],
+}
+
+const PLAIN_VERSION: u32 = 100;
+
+impl Plain<'_> {
+    fn is(bytes: &[u8]) -> bool {
+        bytes.get(4..8) == Some(&PLAIN_VERSION.to_le_bytes())
+    }
+
+    pub fn write(&self) -> Result<Vec<u8>> {
+        let across = (self.size - 1).div_ceil(self.tile.max(1) as usize);
+        let samples = self.size * self.size;
+        if self.heights.len() != samples || self.surfaces.len() != samples || self.tiles.len() != across * across {
+            return Err(Error::Corrupt("heights, surfaces or tiles do not match the size"));
+        }
+        if !self.side.is_power_of_two() || self.textures.iter().any(|t| t.len() != (self.side * self.side) as usize) {
+            return Err(Error::Corrupt("textures must be square powers of two"));
+        }
+        let mut out = MAGIC.to_vec();
+        for v in [PLAIN_VERSION, self.size as u32, self.scale.to_bits(), self.tile, self.textures.len() as u32, self.side] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        self.heights.iter().for_each(|h| out.extend_from_slice(&h.to_le_bytes()));
+        out.extend_from_slice(self.surfaces);
+        self.tiles.iter().for_each(|t| out.extend_from_slice(&t.to_le_bytes()));
+        self.textures.iter().flatten().for_each(|p| out.extend_from_slice(&p.to_le_bytes()));
+        Ok(out)
+    }
+
+    fn parse(bytes: &[u8]) -> Result<Terrain> {
+        let mut r = Reader::new(bytes, 8);
+        let size = r.u32("size")? as usize;
+        let scale = r.f32("scale")?;
+        let tile = r.u32("tile size")?;
+        let count = r.u32("texture count")? as usize;
+        let side = r.u32("texture side")?;
+        if !(2..=4097).contains(&size) || tile == 0 || tile as usize >= size || !side.is_power_of_two() || side > 1024 || count > 0xffff {
+            return Err(Error::Corrupt("plain terrain header"));
+        }
+        let samples = size * size;
+        let words = |b: &[u8]| -> Vec<u16> { b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() };
+        let heights: Vec<f32> =
+            r.take(samples * 4, "heights")?.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let surfaces = r.take(samples, "surfaces")?.to_vec();
+        let across = (size - 1).div_ceil(tile as usize);
+        let map = words(r.take(across * across * 2, "tiles")?);
+        let mut textures = Vec::with_capacity(count);
+        for _ in 0..count {
+            let mut levels = vec![words(r.take((side * side * 2) as usize, "texture")?)];
+            let mut s = side as usize / 2;
+            while s > 0 {
+                levels.push(halve(levels.last().unwrap(), s, PixelFormat::Rgb555));
+                s /= 2;
+            }
+            textures.push(Texture { size: side, format: PixelFormat::Rgb555, levels });
+        }
+        let h = |x: isize, z: isize| heights[z.clamp(0, size as isize - 1) as usize * size + x.clamp(0, size as isize - 1) as usize];
+        let normals = (0..samples)
+            .map(|i| {
+                let (x, z) = ((i % size) as isize, (i / size) as isize);
+                let n = [h(x - 1, z) - h(x + 1, z), 2.0, h(x, z - 1) - h(x, z + 1)];
+                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                n.map(|v| (v / l * 127.0).round() as i8)
+            })
+            .collect();
+        let tiles = (map.iter().enumerate())
+            .filter(|(_, t)| usize::from(**t) < count)
+            .map(|(i, &texture)| Tile { x: (i % across) as u32 * tile, z: (i / across) as u32 * tile, size: tile, texture })
+            .collect();
+        Ok(Terrain { size, heights, normals, surfaces, scale, kind: 1, textures, tiles })
+    }
+}
+
 #[cfg(test)]
 mod write_tests {
     use super::*;
+
+    #[test]
+    fn plain_terrain_reads_back() {
+        let heights: Vec<f32> = (0..81).map(|i| (i % 9) as f32).collect();
+        let textures = vec![vec![0x7c00u16; 16], vec![0x03e0; 16]];
+        let tiles: Vec<u16> = (0..16).map(|i| i % 2).collect();
+        let plain = Plain { size: 9, heights: &heights, surfaces: &[3; 81], scale: 16.0, tile: 2, tiles: &tiles, side: 4, textures: &textures };
+        let bytes = plain.write().unwrap();
+        let t = parse(&bytes).unwrap();
+        assert_eq!((t.size, t.scale, t.tiles.len(), t.textures.len()), (9, 16.0, 16, 2));
+        assert_eq!(t.heights, heights);
+        assert_eq!(t.tiles[5], Tile { x: 2, z: 2, size: 2, texture: 1 });
+        assert_eq!(t.textures[1].levels.last().unwrap(), &vec![0x03e0]);
+        // Rising a unit a unit along x: the normal leans back at 45°.
+        assert_eq!(t.normals[40], [-90, 90, 0]);
+        assert!(parse(&bytes[..bytes.len() - 1]).is_err());
+    }
 
     /// What we write reads back with the same heights, zones and tiles.
     #[test]

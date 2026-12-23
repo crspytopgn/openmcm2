@@ -933,11 +933,11 @@ impl Bike {
         self.edge_flight = 0.0;
         let flat = Vec3::new(direction.x, 0.0, direction.z).normalize_or(Vec3::Z);
         let heading = flat.x.atan2(flat.z);
-        let (front, _) = ground.terrain(
+        let front = ground.stand(
             origin.x + flat.x * FRONT_AXLE.z,
             origin.z + flat.z * FRONT_AXLE.z,
         );
-        let (rear, _) = ground.terrain(
+        let rear = ground.stand(
             origin.x + flat.x * REAR_AXLE.z,
             origin.z + flat.z * REAR_AXLE.z,
         );
@@ -2594,7 +2594,10 @@ impl Bike {
         // The query's push out (QueryCollisions, StoreHitNormal) goes
         // 0.075 further along itself, the swept walk's too; the body is
         // moved back by all of it (ResolveSubstepCollisions).
-        self.position += out + crate::fastmath::fast_normalize(out) * PUSH_MARGIN;
+        // (A bare touch has no push, and no way to go further along.)
+        if out != Vec3::ZERO {
+            self.position += out + crate::fastmath::fast_normalize(out) * PUSH_MARGIN;
+        }
     }
 
     /// Within 105 ft of the world's edge (0x48edd0), the bike is flung

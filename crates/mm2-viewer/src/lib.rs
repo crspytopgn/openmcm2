@@ -66,6 +66,7 @@ mod dakar;
 mod demo;
 mod demo_tracks;
 mod mm1_tracks;
+mod mtm_tracks;
 mod mm1_rides;
 mod ride_fit;
 mod drive;
@@ -2888,6 +2889,8 @@ async fn load_track_steps(
     demo_tracks::ensure(path)?;
     // A first-game track (an extra), put together from the player's MM1 files.
     mm1_tracks::ensure(path)?;
+    // A Monster Truck Madness 2 track (an extra), put together from its .pod.
+    mtm_tracks::ensure(path)?;
     let track_bytes = read_archive(path)?;
     let archive = rs2::Archive::parse(&track_bytes)?;
     let find = |ext: &str| {
@@ -3431,6 +3434,8 @@ async fn load_track_steps(
                         world.solids.extend(walls);
                     }
                     world.trunks = mm2_physics::collision::Trunks::new(trunks);
+                    let slopes = mtm_tracks::trace(&terrain, &world);
+                    world.solids.extend(slopes);
                     traffic.first = world.solids.len();
                     // All but the vehicles' stay put.
                     world.still = traffic.first;
@@ -3843,7 +3848,8 @@ fn race_start(
                 let (p0, p1) = ((c(1) - c(0)).normalize_or_zero(), (c(2) - c(1)).normalize_or_zero());
                 if p1.x * p0.z - p0.x * p1.z <= 0.0 { 1.0 } else { -1.0 }
             });
-        Layout::Line { side, cell: terrain.scale }
+        // A bigger ground grid (an MTM2 track's) still spaces them as the game's 3 ft one.
+        Layout::Line { side, cell: if terrain.scale > 8.0 { 3.0 } else { terrain.scale } }
     };
     (
         Start {

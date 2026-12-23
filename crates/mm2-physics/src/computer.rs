@@ -153,7 +153,7 @@ impl Rider {
     /// A bike standing at `origin` facing `direction`.
     pub fn new(ground: &dyn Ground, origin: Vec3, direction: Vec3, lane: f32, class: usize) -> Self {
         let look = Vec3::new(direction.x, 0.0, direction.z).normalize_or(Vec3::Z);
-        let (h, _) = ground.terrain(origin.x, origin.z);
+        let h = ground.stand(origin.x, origin.z);
         Rider {
             position: Vec3::new(origin.x, h, origin.z),
             look,

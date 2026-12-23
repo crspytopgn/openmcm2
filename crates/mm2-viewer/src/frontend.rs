@@ -2620,6 +2620,9 @@ pub fn list_tracks(folder: &Path, event: EventKind) -> Vec<TrackEntry> {
     // at all with the extra off.
     let mm1 = crate::mm1_tracks::listed(folder);
     files.retain(|p| !crate::mm1_tracks::is_made(p));
+    // The free MTM2 tracks (the monster trucks extra), likewise.
+    let mtm = crate::mtm_tracks::listed(folder);
+    files.retain(|p| !crate::mtm_tracks::is_made(p));
     let mut extra: Vec<TrackEntry> = rebuilt
         .iter()
         .flat_map(|t| {
@@ -2633,7 +2636,7 @@ pub fn list_tracks(folder: &Path, event: EventKind) -> Vec<TrackEntry> {
         })
         .collect();
     extra.extend(free.iter().flat_map(|(path, def)| free_entries(path, def, event)));
-    extra.extend(mm1.into_iter().map(|(path, name)| {
+    extra.extend(mm1.into_iter().chain(mtm).map(|(path, name)| {
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
         TrackEntry { path, course: 0, name, preview: format!("{stem}.tga") }
     }));

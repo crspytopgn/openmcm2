@@ -35,6 +35,12 @@ pub trait Ground {
     /// The terrain's height under `x`, `z` and its surface normal.
     fn terrain(&self, x: f32, z: f32) -> (f32, Vec3);
 
+    /// Where a bike set down at `x`, `z` stands: the terrain, or a floor or
+    /// bridge over it that the course runs on.
+    fn stand(&self, x: f32, z: f32) -> f32 {
+        self.terrain(x, z).0
+    }
+
     /// The world's width and depth, ft, when riding off its edge throws
     /// the rider back (not in Supercross, 0x48edd0).
     fn edge(&self) -> Option<(f32, f32)> {
