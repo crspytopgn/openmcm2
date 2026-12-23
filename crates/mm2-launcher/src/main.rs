@@ -4158,6 +4158,7 @@ const ABOUT_TRUCKS: &str = "An add-on, off unless you turn it on. Monster Truck 
 const ABOUT_BIKE_RIVALS: &str = "When you drive a truck, the computer drives trucks against you (up to nine). Turn this on to race a truck against bikes instead. Moto-Tag, Dakar, split screen and online races always have bikes.";
 const ABOUT_TRUCKS_TRIAL: &str = "Microsoft's free 1998 trial of Monster Truck Madness 2, downloaded from the Internet Archive (18 MB). Only its trucks, sounds and cockpit are kept: Executioner, Firestone, Snake Bite and Stinger, with MTM2's own engine sounds and cab view for every truck.";
 const ABOUT_TRUCKS_FREE: &str = "Eight trucks made by Cale (HD Truck Pack 2.1, repainted), from the standalone pack of the MTM2 remake at openmtm2.github.io, used with his leave, and the pack's engine sounds (free recordings), used when you have no MTM2 sounds. Downloaded from their site (16 MB).";
+const ABOUT_FREE_TRACKS: &str = "Seven Monster Truck Madness 2 tracks: Cliffside and Wake Up! by Winterkill, Gollypop by Oops, JDAK's Jaunt by JDAK, La Julia by Nrrivas, Lakebed Extreme by VJ and Zo0NeTTe EURO by ZooN. From the standalone pack of the MTM2 remake at openmtm2.github.io, used with their authors' leave. They join the Nationals list, marked MTM2, for trucks and bikes. Your computer builds them the first time that list opens. Laps on them don't go on the leaderboards. Downloaded from their site (47 MB).";
 
 impl Launcher {
     /// Monster Truck Madness 2 trucks to drive: the switch, the trucks
@@ -4166,6 +4167,7 @@ impl Launcher {
         use look::icon;
         let (trial, free, own) = trucks::found(&self.settings.more.mtm2_folder);
         let downloaded = trucks::count(&trucks::dir());
+        let (tracks, some_tracks) = trucks::tracks_found();
         let total = downloaded + own.unwrap_or(0);
         look::card(ui, icon::ICON_SPORTS_MOTORSPORTS, "Monster trucks", |ui| {
             ui.checkbox(&mut self.settings.more.monster_trucks, "Monster trucks").on_hover_text(ABOUT_TRUCKS);
@@ -4176,6 +4178,9 @@ impl Launcher {
                 look::status(ui, true, &format!("{total} trucks ready. Pick one in the bike list."));
             } else {
                 look::note(ui, "No trucks yet.", ABOUT_TRUCKS);
+            }
+            if tracks {
+                look::status(ui, true, "7 tracks ready. They're in the Nationals list.");
             }
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -4199,6 +4204,17 @@ impl Launcher {
                     self.note = None;
                     self.trucks_download = Some(trucks::install_trial());
                 }
+                if !tracks
+                    && ui
+                        .add_enabled(!busy, egui::Button::new(look::with(icon::ICON_DOWNLOAD, "Get free tracks (47 MB)")))
+                        .on_hover_text(ABOUT_FREE_TRACKS)
+                        .on_disabled_hover_text("Wait for the download that's running to finish.")
+                        .clicked()
+                {
+                    self.note = None;
+                    self.settings.more.monster_trucks = true;
+                    self.trucks_download = Some(trucks::install_tracks());
+                }
                 let path = &mut self.settings.more.mtm2_folder;
                 if ui
                     .button(look::with(icon::ICON_DRIVE_FOLDER_UPLOAD, if path.is_empty() { "MTM2 folder…" } else { "Other MTM2 folder…" }))
@@ -4213,10 +4229,10 @@ impl Launcher {
                 if !self.settings.more.mtm2_folder.is_empty() && ui.button("Forget folder").on_hover_text("Stops using your MTM2 folder. Its files are left where they are.").clicked() {
                     self.settings.more.mtm2_folder.clear();
                 }
-                if (trial || free)
+                if (trial || free || some_tracks)
                     && ui
-                        .add_enabled(!busy, egui::Button::new("Remove downloaded trucks"))
-                        .on_hover_text("Deletes the trucks downloaded here. Your own MTM2 folder isn't touched.")
+                        .add_enabled(!busy, egui::Button::new("Remove downloads"))
+                        .on_hover_text("Deletes the trucks and tracks downloaded here. Your own MTM2 folder isn't touched.")
                         .clicked()
                 {
                     let _ = std::fs::remove_dir_all(trucks::dir());

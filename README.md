@@ -102,8 +102,9 @@ physics and engine sounds: springs, tyres, gears and engine. **C** changes
 the view, with MTM2's own cockpit from the trial or your own folder. The
 trucks come from your own MTM2 folder (fan trucks too), Microsoft's free
 MTM2 trial from the Internet Archive, or eight free trucks from
-[openmtm2.github.io](https://openmtm2.github.io/freepack/). All are
-fetched on your own computer; none come with OpenMCM2.
+[openmtm2.github.io](https://openmtm2.github.io/freepack/). The same site
+has seven free tracks, for trucks and bikes: they join the Nationals list,
+marked MTM2. All are fetched on your own computer; none come with OpenMCM2.
 
 ## No copy of MM2? Play with the free graphics
 
@@ -410,7 +411,10 @@ MM2_DATA="/path/to/Motocross Madness 2" cargo test
   in `vendor/openphotex` with its licence) to read MTM2's trucks and drive
   them with MTM2's truck physics. The eight free trucks are Cale's HD Truck
   Pack 2.1, downloaded from the OpenMTM2 project's site with his leave, with
-  that pack's engine sounds (Freesound recordings, CC0). MTM2's own engine
+  that pack's engine sounds (Freesound recordings, CC0). So are its seven
+  tracks, with their authors' leave: Cliffside and Wake Up! by Winterkill,
+  Gollypop by Oops, JDAK's Jaunt by JDAK, La Julia by Nrrivas, Lakebed
+  Extreme by VJ and Zo0NeTTe EURO by ZooN. MTM2's own engine
   sounds and cab view come from the free MTM2 trial or the player's own copy,
   on their machine. Thank you all.
 

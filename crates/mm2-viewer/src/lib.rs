@@ -6562,6 +6562,7 @@ impl App {
                 // kept on the course) keep them fair.
                 let on_board = self.tape.is_none()
                     && truck.is_none()
+                    && !mtm_tracks::is_made(Path::new(&setup.track))
                     && self.trailer.is_none()
                     && setup.random_gates.is_none()
                     && track.dakar.is_none()

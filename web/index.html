@@ -552,7 +552,7 @@
   <details class="more" id="mtmbox">
     <summary>Monster trucks</summary>
     <fieldset>
-      <legend>Trucks to drive</legend>
+      <legend>Trucks and tracks</legend>
       <p class="hint" title="Monster Truck Madness 2 trucks go at the end of the bike list, as Monster Truck: NAME. Drive one in Practice or any race, on every track and stadium, with MTM2's own truck physics. C (or the pad's D-pad up) changes the view, the cockpit first. The computer drives trucks against you, or bikes if you turn that on under Extras. Getting trucks here turns the Monster trucks extra on. Laps in a truck don't go on the leaderboards. Truck physics: OpenPhotex by Juan Pablo Utreras (Apache-2.0). None of the trucks come with OpenMCM2 itself: they're kept only in this browser.">Get some trucks, then pick one in the game's bike list.</p>
       <p id="mtmstatus" class="hint" aria-live="polite">No trucks kept in this browser.</p>
       <div class="row">
@@ -560,10 +560,12 @@
           title="Eight trucks made by Cale (HD Truck Pack 2.1, repainted), from the standalone pack of the MTM2 remake at openmtm2.github.io, used with his leave. With the pack's engine sounds (free recordings), used when you have no MTM2 sounds. Downloaded from their site (16 MB) and kept in this browser.">Get free trucks (16 MB)</button>
         <button type="button" id="gettrialtrucks"
           title="Microsoft's free 1998 trial of Monster Truck Madness 2, from the Internet Archive (18 MB): Executioner, Firestone, Snake Bite and Stinger, with MTM2's own engine sounds and cab view. Kept in this browser.">Get MTM2 trial trucks (18 MB)</button>
+        <button type="button" id="getfreetracks"
+          title="Seven Monster Truck Madness 2 tracks: Cliffside and Wake Up! by Winterkill, Gollypop by Oops, JDAK's Jaunt by JDAK, La Julia by Nrrivas, Lakebed Extreme by VJ and Zo0NeTTe EURO by ZooN. From the standalone pack of the MTM2 remake at openmtm2.github.io, used with their authors' leave. They join the Nationals list, marked MTM2, for trucks and bikes. Laps on them don't go on the leaderboards. Downloaded from their site (47 MB) and kept in this browser.">Get free tracks (47 MB)</button>
         <label class="button plainbutton" for="mtmfiles"
           title="Your own Monster Truck Madness 2 .pod files: single .pod trucks (fan trucks work too), the game's SOUND.POD for its engine sounds and COCKPIT.POD for its cab view. Only .pod files are kept in this browser; nothing is uploaded.">Your MTM2 .pod files</label>
         <button type="button" class="ghost" id="forgettrucks" hidden
-          title="Takes the trucks out of this browser again.">Remove them</button>
+          title="Takes the trucks and tracks out of this browser again.">Remove them</button>
       </div>
       <input id="mtmfiles" type="file" multiple accept=".pod" hidden>
     </fieldset>
@@ -3096,6 +3098,12 @@ $("getmm1demo").addEventListener("click", () => useMM1Demo());
 const FREE_TRUCKS = { url: "https://openmtm2.github.io/freepack/OTRUCKS2.POD", path: "/mtm2/OTRUCKS2.POD" };
 // The same pack's engine sounds (free recordings), for when no MTM2 sounds are kept.
 const FREE_SOUNDS = { url: "https://openmtm2.github.io/freepack/OSOUND.POD", path: "/mtm2/OSOUND.POD" };
+// The same pack's seven tracks and the scenery they share
+// (crates/mm2-viewer/src/mtm_tracks.rs).
+const FREE_TRACKS = ["OSTARTUP", "WNTCLIFS", "GOLLYPOP", "JDAKSJAU", "LAJULIA", "LAKEBEDE", "WKWAKEUP", "ZO0NETTE"].map((n) => ({
+  url: `https://openmtm2.github.io/freepack/${n}.POD`,
+  path: `/mtm2/${n}.POD`,
+}));
 const MTM2TRIAL = {
   url: "https://cors.archive.org/cors/MonsterTruckMadness2_1020/MtM2trial.zip",
   path: "/mtm2/MtM2trial.zip",
@@ -3135,9 +3143,11 @@ async function showTrucks() {
   let n = 0;
   for (const [p, b] of list) n += p === MTM2TRIAL.path ? 4 : /\.pod$/i.test(p) ? await podTrucks(b).catch(() => 0) : 0;
   const mb = MB(list.reduce((t, [, b]) => t + b.size, 0));
-  mtmSay(list.length ? `${n} trucks kept in this browser (${mb} MB).${s.monster_trucks ? "" : " Turn Monster trucks on under Extras."}` : "No trucks kept in this browser.");
+  const tracks = FREE_TRACKS.slice(1).filter((t) => list.some(([p]) => p === t.path)).length;
+  mtmSay(list.length ? `${n} trucks${tracks ? ` and ${tracks} tracks` : ""} kept in this browser (${mb} MB).${s.monster_trucks ? "" : " Turn Monster trucks on under Extras."}` : "No trucks kept in this browser.");
   $("forgettrucks").hidden = !list.length;
   $("getfreetrucks").hidden = list.some(([p]) => p === FREE_TRUCKS.path);
+  $("getfreetracks").hidden = FREE_TRACKS.every((t) => list.some(([p]) => p === t.path));
   $("gettrialtrucks").hidden = list.some(([p]) => p === MTM2TRIAL.path);
 }
 async function download(url, size, say) {
@@ -3178,6 +3188,14 @@ async function getTrucks(button, what) {
       if (!(await podTrucks(blob))) throw new Error("the file that came down holds no trucks");
       const sounds = await download(FREE_SOUNDS.url, 0, (t) => mtmSay(`Downloading the free trucks' sounds: ${t}`));
       await keepTrucks([[FREE_TRUCKS.path, blob], [FREE_SOUNDS.path, sounds]]);
+    } else if (what === "tracks") {
+      // Kept one by one, so a download that breaks off goes on from there.
+      const missing = FREE_TRACKS.filter((t) => !(keptTrucks || []).some(([p]) => p === t.path));
+      for (const [i, t] of missing.entries()) {
+        const blob = await download(t.url, 0, (say) => mtmSay(`Downloading the free tracks, ${i + 1} of ${missing.length}: ${say}`));
+        if (!(await podNames(blob)).length) throw new Error("a file that came down holds no track");
+        await keepTrucks([[t.path, blob]]);
+      }
     } else {
       const blob = await download(MTM2TRIAL.url, MTM2TRIAL.size, (t) => mtmSay(`Downloading the MTM2 trial from the Internet Archive: ${t}`));
       if ((await sha256(await blob.arrayBuffer())) !== MTM2TRIAL.sha256) throw new Error("it came down damaged (wrong checksum)");
@@ -3185,7 +3203,7 @@ async function getTrucks(button, what) {
     }
   } catch (err) {
     console.warn(err);
-    mtmSay(`Couldn't get the trucks: ${err.message || err}. Check your internet connection and try again.`);
+    mtmSay(`Couldn't get the ${what === "tracks" ? "tracks" : "trucks"}: ${err.message || err}. Check your internet connection and try again.`);
     button.disabled = false;
     return;
   }
@@ -3193,6 +3211,7 @@ async function getTrucks(button, what) {
   await showTrucks();
 }
 $("getfreetrucks").addEventListener("click", (e) => getTrucks(e.currentTarget, "free"));
+$("getfreetracks").addEventListener("click", (e) => getTrucks(e.currentTarget, "tracks"));
 $("gettrialtrucks").addEventListener("click", (e) => getTrucks(e.currentTarget, "trial"));
 $("mtmfiles").addEventListener("change", async (e) => {
   const files = [...e.target.files].filter((f) => /\.pod$/i.test(f.name));
