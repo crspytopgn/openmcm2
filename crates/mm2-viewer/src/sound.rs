@@ -181,6 +181,10 @@ struct Bank {
     /// The free pack's steady loops, played by revs instead of the
     /// original's whole samples (see [`Revs`]).
     loops: Option<Loops>,
+    /// More engines of the same class (`Variants = b, c` in `engine.ini`,
+    /// each a subfolder with its own loops), handed out to the riders so a
+    /// field of one class doesn't sound like copies of one bike.
+    variants: Vec<Loops>,
     /// Seconds each sample fades into the next over: none for the game's
     /// own samples, which are cut to follow each other, and [`BLEND`] for
     /// the free pack's recordings, cut from longer takes, so the seams
@@ -215,6 +219,23 @@ struct Loops {
 }
 
 impl Loops {
+    /// The class's other engines: `Variants = b, c` in its `engine.ini`
+    /// names subfolders, each with its own `engine.ini` and loops.
+    fn variants(dir: &Path) -> Vec<Loops> {
+        let Ok(text) = crate::fs::read_to_string(dir.join("engine.ini")) else {
+            return Vec::new();
+        };
+        let ini = scn::Ini::parse(&text);
+        let Some(list) = ini.sections.iter().find_map(|s| s.get("Variants")) else {
+            return Vec::new();
+        };
+        list.split(',')
+            .map(str::trim)
+            .filter(|n| !n.is_empty() && !n.contains(['/', '\\', '.']))
+            .filter_map(|n| Loops::load(&dir.join(n)))
+            .collect()
+    }
+
     /// Whether the class's `engine.ini` asks for its loops over the
     /// whole samples (`RevBlend = 1`).
     fn wanted(dir: &Path) -> bool {
@@ -570,6 +591,7 @@ impl Bank {
                 band("HighTorqueMaxSpeed", 100),
             ],
             loops: None,
+            variants: Vec::new(),
             blend: 0.0,
         })
     }
@@ -639,9 +661,21 @@ impl Bank {
                 band("MidTorqueMaxSpeed", 55),
                 band("HighTorqueMaxSpeed", 100),
             ],
+            variants: loops.as_ref().map_or_else(Vec::new, |_| Loops::variants(dir)),
             loops,
             blend: BLEND,
         })
+    }
+
+    /// The loops rider `i` plays: the player always the class's first
+    /// engine, the others its engines in turn.
+    fn loops_for(&self, i: usize, player: usize) -> Option<&Loops> {
+        let main = self.loops.as_ref()?;
+        let n = 1 + self.variants.len();
+        match (i + n - player % n) % n {
+            0 => Some(main),
+            k => self.variants.get(k - 1),
+        }
     }
 
     fn list(&self, l: List) -> &[Arc<Sound>] {
@@ -1439,7 +1473,7 @@ impl RaceSounds {
                 }
             }
 
-            if let Some(loops) = self.banks[e.class].as_ref().and_then(|b| b.loops.as_ref()) {
+            if let Some(loops) = self.banks[e.class].as_ref().and_then(|b| b.loops_for(i, player)) {
                 let gas = if bike.crashed() { 0.0 } else { r.controls.throttle.clamp(0.0, 1.0) };
                 // Off the ground only once it's been off a while, as the
                 // original's sounds judge it: every bump lifts the bike a
@@ -1840,6 +1874,20 @@ mod tests {
         std::fs::write(dir.join("engine.ini"), ini).unwrap();
         let bank = Bank::load_dir(&dir, 1).unwrap();
         assert_eq!(bank.loops.as_ref().map(|l| l.on.len()), Some(2));
+        // `Variants = b`: a second engine in a subfolder, handed out in
+        // turn, the player always on the first.
+        std::fs::write(dir.join("engine.ini"), format!("{ini}Variants=b, ../x\n")).unwrap();
+        let sub = dir.join("b");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("engine.ini"), ini.replace("@9000", "@8000")).unwrap();
+        for name in ["OnLoop", "OffLoop", "IdleLoop", "PowerBand01"] {
+            std::fs::write(sub.join(format!("{name}.wav")), wav()).unwrap();
+        }
+        let bank = Bank::load_dir(&dir, 1).unwrap();
+        assert_eq!(bank.variants.len(), 1);
+        let top = |i: usize, player: usize| bank.loops_for(i, player).map(|l| l.on[1].1);
+        assert_eq!((top(0, 0), top(1, 0), top(2, 0)), (Some(9000.0), Some(8000.0), Some(9000.0)));
+        assert_eq!((top(3, 3), top(2, 3)), (Some(9000.0), Some(8000.0)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
