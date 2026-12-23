@@ -1,5 +1,5 @@
 --- a/firing-order.cpp	2026-12-23 21:51:15.676887649 +0000
-+++ b/firing-order.cpp	2026-12-23 21:56:47.208583316 +0000
++++ b/firing-order.cpp	2026-12-23 22:19:54.408203998 +0000
 @@ -309,6 +309,8 @@
          return Shift::Ok;
      }
@@ -17,12 +17,12 @@
 +        s.kind = Kind::TwoStroke;
 +        s.cyl = layout({0}, {0}, {0.15});
 +        s.litres = 0.125; s.friction = 1.4; s.boreStroke = 0.99; s.compression = 9.0; s.idle = 1900; s.redline = 12800; s.inertia = 0.0065;
-+        s.breath = 1.7; s.evo = 82; s.ivo = 114; s.burnVar = 0.10; s.burnDur = 44;
++        s.breath = 1.7; s.evo = 82; s.ivo = 114; s.burnVar = 0.18; s.burnDur = 44;
 +        s.headerDia = 0.034;
 +        s.exhaust = {{0.16, 0.044, 13000, 0.99}, {0.13, 0.066, 13000, 0.99}, {0.18, 0.094, 13000, 0.99},
-+                     {0.09, 0.050, 13000, 0.99}, {0.18, 0.022, 13000, 0.98}, {0.22, 0.032, 7000, 0.95}};
-+        s.steep = 1.3; s.crackle = 0.25; s.runnerLen = 0.10; s.plenum = 0.45; s.ductLen = 0.22;
-+        s.inLevel = 0.40; s.mechLevel = 0.18; s.mass = 165; s.vmax = 120; s.gears = 6; s.spread = 2.6; s.shiftTime = 0.08;
++                     {0.09, 0.050, 13000, 0.99}, {0.18, 0.022, 13000, 0.98}, {0.18, 0.034, 10000, 0.97}};
++        s.steep = 1.45; s.crackle = 0.70; s.runnerLen = 0.10; s.plenum = 0.45; s.ductLen = 0.22;
++        s.airHz = 16000; s.exNoise = 1.5; s.inLevel = 0.55; s.mechLevel = 0.30; s.mass = 165; s.vmax = 120; s.gears = 6; s.spread = 2.6; s.shiftTime = 0.08;
 +        s.block = {{1500, 3100, 5600}};
 +        s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.10;
 +    });
@@ -30,23 +30,23 @@
 +        s.kind = Kind::TwoStroke;
 +        s.cyl = layout({0}, {0}, {0.20});
 +        s.litres = 0.249; s.friction = 1.5; s.boreStroke = 0.92; s.compression = 8.5; s.idle = 1500; s.redline = 9200; s.inertia = 0.013;
-+        s.breath = 1.6; s.evo = 86; s.ivo = 116; s.burnVar = 0.11; s.burnDur = 48;
++        s.breath = 1.6; s.evo = 86; s.ivo = 116; s.burnVar = 0.20; s.burnDur = 48;
 +        s.headerDia = 0.044;
 +        s.exhaust = {{0.22, 0.056, 12000, 0.99}, {0.18, 0.084, 12000, 0.99}, {0.24, 0.120, 12000, 0.99},
-+                     {0.11, 0.064, 12000, 0.99}, {0.24, 0.028, 12000, 0.98}, {0.26, 0.040, 6000, 0.95}};
-+        s.steep = 1.2; s.crackle = 0.3; s.runnerLen = 0.13; s.plenum = 0.7; s.ductLen = 0.26;
-+        s.inLevel = 0.40; s.mechLevel = 0.20; s.mass = 190; s.vmax = 130; s.gears = 5; s.spread = 2.7; s.shiftTime = 0.09;
++                     {0.11, 0.064, 12000, 0.99}, {0.24, 0.028, 12000, 0.98}, {0.20, 0.042, 9000, 0.97}};
++        s.steep = 1.35; s.crackle = 0.75; s.runnerLen = 0.13; s.plenum = 0.7; s.ductLen = 0.26;
++        s.airHz = 16000; s.exNoise = 1.5; s.inLevel = 0.55; s.mechLevel = 0.30; s.mass = 190; s.vmax = 130; s.gears = 5; s.spread = 2.7; s.shiftTime = 0.09;
 +        s.block = {{1200, 2600, 4800}};
 +        s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.12;
 +    });
 +    add("MX 450 Four-stroke", "450 cc single, big thump, short race can", [](EngineSpec& s) {
 +        s.cyl = layout({0}, {0}, {0.55});
 +        s.litres = 0.45; s.boreStroke = 1.6; s.compression = 12.8; s.rodRatio = 1.9; s.idle = 1750; s.redline = 11300; s.inertia = 0.020;
-+        s.breath = 1.35; s.evo = 122; s.evc = 384; s.ivo = 336; s.ivc = 612; s.burnVar = 0.07; s.friction = 1.3;
++        s.breath = 1.35; s.evo = 122; s.evc = 384; s.ivo = 336; s.ivc = 612; s.burnVar = 0.14; s.friction = 1.3;
 +        s.headerDia = 0.042;
-+        s.exhaust = {{0.45, 0.050, 12000, 0.98}, {0.32, 0.075, 7000, 0.95}, {0.06, 0.036, 12000, 0.99}};
-+        s.steep = 1.35; s.crackle = 0.55; s.exNoise = 1.2; s.runnerLen = 0.18; s.plenum = 1.4; s.ductLen = 0.35;
-+        s.inLevel = 0.45; s.mechLevel = 0.16; s.mass = 210; s.vmax = 140; s.gears = 5; s.spread = 2.5; s.shiftTime = 0.08;
++        s.exhaust = {{0.45, 0.050, 12000, 0.98}, {0.26, 0.070, 10000, 0.97}, {0.06, 0.036, 12000, 0.99}};
++        s.steep = 1.5; s.crackle = 1.0; s.exNoise = 1.6; s.airHz = 16000; s.runnerLen = 0.18; s.plenum = 1.4; s.ductLen = 0.35;
++        s.inLevel = 0.60; s.mechLevel = 0.28; s.mass = 210; s.vmax = 140; s.gears = 5; s.spread = 2.5; s.shiftTime = 0.08;
 +        s.block = {{900, 2100, 4200}};
 +        s.grip = 0.65; s.squeal = 0; s.pedalTime = 0.10;
 +    });
@@ -103,7 +103,7 @@
              const double fade = fade0 + (fade1 - fade0) * n / frames;
              L *= gain * vol * fade * 1.15; R *= gain * vol * fade * 1.15;
              out[2 * n]     = static_cast<float>(limit(L));
-@@ -2134,6 +2202,32 @@
+@@ -2134,6 +2202,54 @@
          const int mic = argc > 5 ? static_cast<int>(clampd(std::atoi(argv[5]), 0, 2)) : 0;
          return renderFile(specs[n - 1], argv[3], sec, mic, cmd == "--trace") ? 0 : 1;
      }
@@ -118,13 +118,35 @@
 +        FILE* f = std::fopen(argv[3], "wb"); FILE* in = std::fopen(argv[4], "r");
 +        if (!f || !in) return 1;
 +        e.warmStart(); e.setClutch(0);
++        const char* w = std::getenv("FO_WOBBLE");
++        const double wobAmp = w ? std::atof(w) : 0;
++        const char* hr = std::getenv("FO_HAND");
++        const double handRate = hr ? std::atof(hr) : 0;
++        double hand = 0, lift = 0;
++        double wob = 0, surge = 0; unsigned long long seed = 0x9e3779b97f4a7c15ull ^ static_cast<unsigned long long>(n);
++        auto gauss = [&] {
++            double u = 0;
++            for (int k = 0; k < 4; ++k) { seed = seed * 6364136223846793005ull + 1442695040888963407ull; u += static_cast<double>(seed >> 11) / 9007199254740992.0; }
++            return (u - 2) * 1.732;
++        };
 +        double sec, thr, r0, r1; const int block = 64; std::vector<float> buf(block * 2), mono(block);
 +        while (std::fscanf(in, "%lf %lf %lf %lf", &sec, &thr, &r0, &r1) == 4) {
 +            const long total = static_cast<long>(sec * RATE);
 +            for (long i = 0; i < total; i += block) {
 +                const double t = static_cast<double>(i) / std::max(1L, total);
-+                e.setThrottle(thr); e.setBrake(0);
-+                e.hold(r0 > 0 ? r0 + (r1 - r0) * t : 0);
++                // A rider's hand is never still on the gas: it wanders, and now and then
++                // snaps shut for a moment and opens again (FO_HAND: how often, per second).
++                const double bdt = block / static_cast<double>(RATE);
++                hand += (-hand * 3 + 0.5 * gauss()) * bdt * 4;
++                if (lift <= 0 && thr > 0.5 && (seed >> 20) % 1000000 < handRate * bdt * 1e6) lift = 0.05 + 0.10 * ((seed >> 8) % 1000) / 1000.0;
++                lift -= bdt;
++                const double gas = thr > 0.5 ? (lift > 0 ? 0 : clampd(thr - 0.12 * std::fabs(hand), 0, 1)) : thr;
++                e.setThrottle(gas); e.setBrake(0);
++                // Riding is never a steady dyno: the revs wander with the ground and the
++                // rear wheel's grip (FO_WOBBLE: spread as a share of the revs).
++                wob += (-wob * 2.5 + wobAmp * 2.2 * gauss()) * block / static_cast<double>(RATE) * 6;
++                surge += (-surge * 9 + wobAmp * 6 * gauss()) * block / static_cast<double>(RATE) * 6;
++                e.hold(r0 > 0 ? (r0 + (r1 - r0) * t) * (1 + wob + surge) : 0);
 +                st.render(e, buf.data(), block);
 +                for (int k = 0; k < block; ++k) mono[k] = 0.5f * (buf[2 * k] + buf[2 * k + 1]);
 +                std::fwrite(mono.data(), sizeof(float), block, f);

@@ -10,13 +10,16 @@ repeats without a seam. Writes 44.1 kHz 16-bit mono wavs, engine.scl
     make_sets.py <firing-order binary> <out dir> [class ...]
 """
 import json, math, os, subprocess, sys, tempfile
+
+WOBBLE = "0.025"     # revs wander this much while riding (FO_WOBBLE)
+HAND = "0.7"         # on the gas, the throttle snaps shut this often a second (FO_HAND)
 import numpy as np
 from scipy.signal import resample_poly
 
 RATE = 48000
 OUT_RATE = 44100
-WET = 0.25          # a little of the simulator's small room; 1 = its own
-LOOP_S = 3.0        # loop length before rounding to whole engine cycles
+WET = 0.08          # a little of the simulator's small room; 1 = its own
+LOOP_S = 7.0        # loop length before rounding to whole engine cycles
 OFF_DB = -8.0       # off the gas sits this far under on the gas (the sim has them close)
 FADE_S = 0.25       # seam crossfade
 WARM_S = 2.0        # settle time before a take
@@ -38,7 +41,7 @@ def take(fo, n, lines, seconds_kept):
         raw = os.path.join(d, "o.f32")
         with open(sched, "w") as f:
             f.write("\n".join(lines) + "\n")
-        subprocess.run([fo, "--sched", str(n), raw, sched, str(WET), "0.24"], check=True)
+        subprocess.run([fo, "--sched", str(n), raw, sched, str(WET), "0.24"], check=True, env=dict(os.environ, FO_WOBBLE=WOBBLE, FO_HAND=HAND))
         x = np.fromfile(raw, dtype=np.float32).astype(np.float64)
     return x[-int(seconds_kept * RATE):]
 
