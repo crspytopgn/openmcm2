@@ -1486,6 +1486,11 @@ pub struct Racer {
     /// The riding pose, and the rider's and the bike's motions it mixes.
     pub pose: crate::riding::Pose,
     pub mixes: (Vec<crate::riding::Mix>, Vec<crate::riding::Mix>),
+    /// With the Enhanced `ease` on, the riding pose as drawn: the same
+    /// motions eased in and out of the turns, and their mixes (only the
+    /// picture; `mixes` stay what the riding feels).
+    pub eased: crate::riding::Eased,
+    pub shown: Option<(Vec<crate::riding::Mix>, Vec<crate::riding::Mix>)>,
     /// How far each drawn wheel has turned, front and rear, rad, and how
     /// fast it turns, rad/s (tyre +0x278 over the step).
     pub wheels: [(f32, f32); 2],
@@ -1594,6 +1599,8 @@ impl Racer {
             lost: (Vec3::ZERO, 0.0),
             pose: Default::default(),
             mixes: Default::default(),
+            eased: Default::default(),
+            shown: None,
         }
     }
 
@@ -3636,6 +3643,7 @@ impl Race {
     /// Picks each rider's riding motions for a frame of `dt` seconds, and
     /// turns the wheels.
     fn pose_riders(&mut self, dt: f32) {
+        let ease = crate::graphics::enhanced().is_some_and(|e| e.ease);
         for r in &mut self.racers {
             for ((angle, rate), now) in r.wheels.iter_mut().zip(r.bike.wheel_rates()) {
                 // A wheel off the ground keeps turning as it was (0x519ab0
@@ -3645,8 +3653,18 @@ impl Race {
             }
             let inputs = r.bike.rider_inputs();
             r.mixes = r.pose.update(&inputs, dt);
+            // Drawn eased (Enhanced `ease`): the body and bars swing into
+            // and out of a turn as a real rider's do, not in the keys'
+            // steps. Thrown off, it starts again from the game's pose.
+            r.shown = None;
+            if ease && r.bike.wreck().is_none() {
+                r.shown = Some(r.eased.update(&inputs, dt));
+            } else {
+                r.eased.reset(&r.pose);
+            }
             if let Some((_, phase)) = r.taunt {
                 r.mixes = crate::riding::taunting(phase);
+                r.shown = None;
             }
         }
     }

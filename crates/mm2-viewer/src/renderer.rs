@@ -996,6 +996,16 @@ impl TerrainRenderer {
         }
     }
 
+    /// As `object_frames`, posed with the mix `mix` (when given) in place
+    /// of the one drawn: a rider drawn eased, whose probes follow the
+    /// game's own pose.
+    pub fn object_frames_mixed(&self, index: usize, frames: &[usize], time: f32, mix: Option<&[(&str, f32, f32, u8)]>) -> Vec<Option<glam::Mat4>> {
+        match (&self.objects, mix) {
+            (Some(o), Some(mix)) => o.frames_mixed(index, frames, time, mix),
+            _ => self.object_frames(index, frames, time),
+        }
+    }
+
     /// Leaves animated object `index` out of the camera's picture, its
     /// shadow kept, or draws it again.
     pub fn set_object_unseen(&mut self, index: usize, unseen: bool) {

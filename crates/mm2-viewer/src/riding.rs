@@ -418,6 +418,90 @@ pub fn angle_to(from: glam::Vec3, forward: glam::Vec3, to: glam::Vec3) -> f32 {
     a
 }
 
+/// How long the drawn bars and weight take to follow the real ones with
+/// the Enhanced look's `ease` on, s: about the time a rider's arms and
+/// body take to swing into a turn and back.
+const STEER_EASE: f32 = 0.12;
+const LEAN_EASE: f32 = 0.1;
+/// The drawn bars' fastest swing, full lock per second: a keyboard's
+/// let-go (the bars jump to the centre in one step) or a stick's flick
+/// takes at least a quarter of a second from full lock.
+const STEER_SWING: f32 = 4.0;
+
+/// A value eased toward a target as a critically damped spring: no
+/// overshoot, smooth both into and out of a move, and the same at any
+/// frame rate.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Ease {
+    value: f32,
+    rate: f32,
+    primed: bool,
+}
+
+impl Ease {
+    /// Moves on by `dt` toward `target`, settling in about `time` s and
+    /// moving at most `fastest` a second; returns where it is.
+    pub fn follow(&mut self, target: f32, dt: f32, time: f32, fastest: f32) -> f32 {
+        if !self.primed || !target.is_finite() || !self.value.is_finite() {
+            *self = Ease { value: target, rate: 0.0, primed: true };
+            return target;
+        }
+        if dt <= 0.0 {
+            return self.value;
+        }
+        let omega = 2.0 / time;
+        let x = omega * dt;
+        let decay = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x);
+        let most = fastest * time;
+        let change = (self.value - target).clamp(-most, most);
+        let goal = self.value - change;
+        let temp = (self.rate + omega * change) * dt;
+        self.rate = (self.rate - omega * temp) * decay;
+        let mut out = goal + (change + temp) * decay;
+        // Never past the target.
+        if (target - self.value > 0.0) == (out > target) {
+            out = target;
+            self.rate = (out - target) / dt;
+        }
+        self.value = out;
+        out
+    }
+
+    /// Jumps straight to `value`, as after a crash or a restart.
+    pub fn reset(&mut self) {
+        self.primed = false;
+    }
+}
+
+/// The riding pose as drawn with the Enhanced look's `ease` on: the same
+/// motions as the game's (`Pose`), fed bars and weight that swing in and
+/// out smoothly rather than in the keyboard's steps, so the rider's body
+/// and the bars move as a real rider's do. Only the picture: the riding,
+/// the rider's probes and the tapes use the game's own pose.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Eased {
+    pose: Pose,
+    steer: Ease,
+    lean: Ease,
+}
+
+impl Eased {
+    /// The rider's and the bike's mixes as drawn, for the frame's `i`.
+    pub fn update(&mut self, i: &Inputs, dt: f32) -> (Vec<Mix>, Vec<Mix>) {
+        let mut eased = *i;
+        eased.steer = self.steer.follow(i.steer, dt, STEER_EASE, STEER_SWING).clamp(-1.0, 1.0);
+        eased.lean = self.lean.follow(i.lean, dt, LEAN_EASE, f32::INFINITY).clamp(-1.0, 1.0);
+        self.pose.update(&eased, dt)
+    }
+
+    /// Starts again from the game's pose, as when it isn't drawn eased.
+    pub fn reset(&mut self, pose: &Pose) {
+        self.pose = *pose;
+        self.steer.reset();
+        self.lean.reset();
+    }
+}
+
 /// The rider's and the bike's motions while taunting.
 pub fn taunting(phase: f32) -> (Vec<Mix>, Vec<Mix>) {
     (vec![(RIDER[14], phase, 1.0, 0)], vec![(BIKE[14], phase, 1.0, 0)])
@@ -546,6 +630,56 @@ mod tests {
         let mut t = Taunt::start(0, -2.0).unwrap();
         let low = (0..30).filter_map(|_| t.update(0.02, -2.0)).fold(1.0, f32::min);
         assert!(low < 0.5 - 0.3, "{low}");
+    }
+
+    #[test]
+    fn eased_bars_swing_back_smoothly_at_any_frame_rate() {
+        // A keyboard's let-go: full lock, then the centre at once.
+        let run = |dt: f32| {
+            let mut e = Ease::default();
+            e.follow(1.0, dt, STEER_EASE, STEER_SWING);
+            let mut at = Vec::new();
+            let mut t = 0.0;
+            let mut last = 1.0f32;
+            while t < 0.6 - 1e-4 {
+                let v = e.follow(0.0, dt, STEER_EASE, STEER_SWING);
+                // Never past the centre, never back out, never faster than
+                // the fastest swing.
+                assert!(v >= 0.0 && v <= last + 1e-6, "{v} after {last}");
+                assert!((last - v) / dt <= STEER_SWING + 1e-3, "{}", (last - v) / dt);
+                last = v;
+                t += dt;
+                at.push((t, v));
+            }
+            let when = |time: f32| at.iter().find(|p| p.0 >= time - 1e-4).unwrap().1;
+            (when(0.1), when(0.2), when(0.6))
+        };
+        let (a30, b30, c30) = run(1.0 / 30.0);
+        let (a240, b240, c240) = run(1.0 / 240.0);
+        assert!(a240 > 0.4 && b240 > 0.05 && c240 < 0.01, "{a240} {b240} {c240}");
+        assert!((a30 - a240).abs() < 0.12 && (b30 - b240).abs() < 0.08 && c30 < 0.01, "{a30} {b30} {c30}");
+    }
+
+    #[test]
+    fn eased_pose_follows_the_game_pose() {
+        let mut game = Pose::default();
+        let mut drawn = Eased::default();
+        let mut i = riding(50.0);
+        // Held steady, the drawn pose comes to the game's.
+        i.steer = 0.6;
+        let mut shown = (vec![], vec![]);
+        let mut real = (vec![], vec![]);
+        for _ in 0..100 {
+            real = game.update(&i, 0.01);
+            shown = drawn.update(&i, 0.01);
+        }
+        assert!((main(&real.0).1 - main(&shown.0).1).abs() < 1e-3);
+        // Let go: the game's snaps to the centre, the drawn swings back.
+        i.steer = 0.0;
+        let real = game.update(&i, 0.01);
+        let shown = drawn.update(&i, 0.01);
+        assert!((main(&real.0).1 - 0.5).abs() < 1e-6);
+        assert!(main(&shown.0).1 > 0.6, "{}", main(&shown.0).1);
     }
 
     #[test]

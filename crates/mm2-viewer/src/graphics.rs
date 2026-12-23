@@ -202,6 +202,10 @@ pub struct Enhanced {
     /// the head steadied, looking into the turns, goggles round the view
     /// (crate::ride `real_helmet_view`, post.wgsl `goggles`).
     pub helmet: bool,
+    /// The riders' bodies and bars swing smoothly into and out of turns
+    /// rather than in the keys' steps (crate::riding::Eased); only the
+    /// picture.
+    pub ease: bool,
     /// The original game's menu art scaled up with an edge-aware
     /// pixel-art filter as it loads (mm2_formats::xbr): smooth edges on a
     /// big screen, no new art. Cheap, so on unless turned off.
@@ -348,6 +352,7 @@ impl Default for Enhanced {
             heat: true,
             flap: true,
             helmet: true,
+            ease: true,
             smaa: false,
             settle: true,
             menus: true,
@@ -694,6 +699,7 @@ impl Enhanced {
                 "heat" | "shimmer" => e.heat = on,
                 "flap" | "flutter" | "cloth" => e.flap = on,
                 "helmet" | "helmetcam" | "helmet-cam" => e.helmet = on,
+                "ease" | "smooth-riders" | "natural" => e.ease = on,
                 "fsr" | "upscaling" => e.fsr = on,
                 "closeup" | "close-up" => e.close_up = on,
                 "wind" => e.wind = on,
@@ -701,7 +707,7 @@ impl Enhanced {
                 "menus" | "sharp-menus" => e.menus = on,
                 _ => {
                     return Err(format!(
-                        "unknown upgrade {item:?}: try no-msaa, no-lighting, no-shadows, no-distance, no-bloom, no-ao, no-sky, no-grade, no-ground, no-grass, no-clouds, no-ruts, no-dust, no-roost, no-bikes, no-shafts, no-cinematic, no-mud, no-grime, no-smooth, no-scenery, no-surfaces, no-trees, no-soft, no-wear, no-round, no-curves, no-floodlights, no-nightlights, no-gtao, no-contact, no-ssr, no-skylight, no-pbr, no-filmic, no-air, no-closeup, no-wind, no-litair, no-menus, no-dynamic, raytracing, taa, smaa, supersample, far, bounce, fsr, no-cloudshade, no-deband, no-reuse, no-tiling, no-hillshade, sgsr, no-gouges, no-relief, no-impostors, no-lightning, no-heat, no-flap, no-helmet, mud=0.5, detail=0.5, msaa=8, quality=low/medium/high/raytraced/ultra/max/nextgen, look=warm, resolution=1080p or 85%, weather=rain or time=dusk"
+                        "unknown upgrade {item:?}: try no-msaa, no-lighting, no-shadows, no-distance, no-bloom, no-ao, no-sky, no-grade, no-ground, no-grass, no-clouds, no-ruts, no-dust, no-roost, no-bikes, no-shafts, no-cinematic, no-mud, no-grime, no-smooth, no-scenery, no-surfaces, no-trees, no-soft, no-wear, no-round, no-curves, no-floodlights, no-nightlights, no-gtao, no-contact, no-ssr, no-skylight, no-pbr, no-filmic, no-air, no-closeup, no-wind, no-litair, no-menus, no-dynamic, raytracing, taa, smaa, supersample, far, bounce, fsr, no-cloudshade, no-deband, no-reuse, no-tiling, no-hillshade, sgsr, no-gouges, no-relief, no-impostors, no-lightning, no-heat, no-flap, no-helmet, no-ease, mud=0.5, detail=0.5, msaa=8, quality=low/medium/high/raytraced/ultra/max/nextgen, look=warm, resolution=1080p or 85%, weather=rain or time=dusk"
                     ))
                 }
             }
