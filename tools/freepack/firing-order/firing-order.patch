@@ -1,6 +1,14 @@
 --- a/firing-order.cpp	2026-12-23 21:51:15.676887649 +0000
-+++ b/firing-order.cpp	2026-12-23 22:19:54.408203998 +0000
-@@ -309,6 +309,8 @@
++++ b/firing-order.cpp	2026-12-23 22:26:33.593421284 +0000
+@@ -250,6 +250,7 @@
+     Valve  bov = Valve::None;
+ 
+     double crackle = 0.0;                        // pops on the overrun, 0..1
++    double limHold = 0.012, limDrop = 0.978;     // OpenMCM2: rev limiter's spark cut (s) and how far the revs fall before it lets go
+     double exLevel = 1, inLevel = 0.35, mechLevel = 0.18, gearWhine = 0;
+     std::array<double, 3> block{{850, 1900, 3600}};      // structure resonances, Hz
+ 
+@@ -309,6 +310,8 @@
          return Shift::Ok;
      }
      Shift userShift(int dir) { userHold = 2.5; return shift(dir); }     // the automatic leaves the driver's choice alone for a bit
@@ -9,7 +17,18 @@
      void neutral() { if (gear || shifting) { queued = 0; beginShift(0); } }
      double gearRpm(int g) const { return wheel * ratio(g) * 60 / (2 * PI); }              // rpm the wheels would ask for
  
-@@ -1333,6 +1335,69 @@
+@@ -641,8 +644,8 @@
+         // Rev limiter: cuts the spark until the revs have dropped a little. Holding the brake
+         // and the gas in first gear uses it as launch control, at a lower speed.
+         const double lim = launchHold ? spec.idle + 0.42 * (red - spec.idle) : red;
+-        if (limiting) { limitHold -= DT; if (limitHold <= 0 && r < lim * 0.978) limiting = false; }
+-        else if (r > lim && !holdRpm) { limiting = true; limitHold = 0.012; }
++        if (limiting) { limitHold -= DT; if (limitHold <= 0 && r < lim * spec.limDrop) limiting = false; }
++        else if (r > lim && !holdRpm) { limiting = true; limitHold = spec.limHold; }
+ 
+         // Overrun: most injected engines stop fuelling when you lift off, and ease it back in near idle.
+         overrun = want < 0.02 && thrLP < 0.08 && !spec.diesel && r > spec.idle * (overrun ? 1.5 : 2.0);
+@@ -1333,6 +1336,72 @@
          s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.12;
      });
  
@@ -25,6 +44,7 @@
 +        s.airHz = 16000; s.exNoise = 1.5; s.inLevel = 0.55; s.mechLevel = 0.30; s.mass = 165; s.vmax = 120; s.gears = 6; s.spread = 2.6; s.shiftTime = 0.08;
 +        s.block = {{1500, 3100, 5600}};
 +        s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.10;
++        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
 +    });
 +    add("MX 250 Two-stroke", "250 cc race two-stroke, big fat pipe", [](EngineSpec& s) {
 +        s.kind = Kind::TwoStroke;
@@ -38,6 +58,7 @@
 +        s.airHz = 16000; s.exNoise = 1.5; s.inLevel = 0.55; s.mechLevel = 0.30; s.mass = 190; s.vmax = 130; s.gears = 5; s.spread = 2.7; s.shiftTime = 0.09;
 +        s.block = {{1200, 2600, 4800}};
 +        s.grip = 0.60; s.squeal = 0; s.pedalTime = 0.12;
++        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
 +    });
 +    add("MX 450 Four-stroke", "450 cc single, big thump, short race can", [](EngineSpec& s) {
 +        s.cyl = layout({0}, {0}, {0.55});
@@ -49,6 +70,7 @@
 +        s.inLevel = 0.60; s.mechLevel = 0.28; s.mass = 210; s.vmax = 140; s.gears = 5; s.spread = 2.5; s.shiftTime = 0.08;
 +        s.block = {{900, 2100, 4200}};
 +        s.grip = 0.65; s.squeal = 0; s.pedalTime = 0.10;
++        s.limHold = 0.025; s.limDrop = 0.96;    // hard, angry spark cut
 +    });
 +
 +    add("MX 500 Two-stroke", "500 cc open-class two-stroke, long fat pipe", [](EngineSpec& s) {
@@ -79,7 +101,7 @@
      add("Semi-truck Diesel", "13 L turbo six, clatter and whistle", [](EngineSpec& s) {
          s.diesel = true;
          s.cyl = layout(even(6), {0}, {0.40, 0.45, 0.50, 0.42, 0.48, 0.52});
-@@ -1399,6 +1464,7 @@
+@@ -1399,6 +1468,7 @@
  public:
      std::atomic<int> mic{0};
      std::atomic<double> volume{0.8};
@@ -87,7 +109,7 @@
  
      Studio() {
          const double len[4] = {0.0297, 0.0371, 0.0411, 0.0437};
-@@ -1447,6 +1513,7 @@
+@@ -1447,6 +1517,7 @@
              double f[4], sum = 0;
              for (int i = 0; i < 4; ++i) { f[i] = fdLp[i].lp(fdn[i].read(fl[i])) * 0.80; sum += f[i]; }
              for (int i = 0; i < 4; ++i) fdn[i].write((i & 1 ? R : L) * 0.5 + f[i] - 0.5 * sum);
@@ -95,7 +117,7 @@
              L += wet * (f[0] + f[2] - f[3]) * 1.4; R += wet * (f[1] + f[3] - f[2]) * 1.4;
              L = dcOut[0].hp(L); R = dcOut[1].hp(R);
  
-@@ -1456,6 +1523,7 @@
+@@ -1456,6 +1527,7 @@
              const double lvl = std::sqrt(env) + 1e-4;
              const double g = std::pow(lvl / 0.9, -0.55) * 0.24;
              gain += 0.002 * (std::min(g, 1.6) - gain);
@@ -103,7 +125,7 @@
              const double fade = fade0 + (fade1 - fade0) * n / frames;
              L *= gain * vol * fade * 1.15; R *= gain * vol * fade * 1.15;
              out[2 * n]     = static_cast<float>(limit(L));
-@@ -2134,6 +2202,54 @@
+@@ -2134,6 +2206,57 @@
          const int mic = argc > 5 ? static_cast<int>(clampd(std::atoi(argv[5]), 0, 2)) : 0;
          return renderFile(specs[n - 1], argv[3], sec, mic, cmd == "--trace") ? 0 : 1;
      }
@@ -122,7 +144,7 @@
 +        const double wobAmp = w ? std::atof(w) : 0;
 +        const char* hr = std::getenv("FO_HAND");
 +        const double handRate = hr ? std::atof(hr) : 0;
-+        double hand = 0, lift = 0;
++        double hand = 0, lift = 0, rpmSum = 0; long rpmN = 0;
 +        double wob = 0, surge = 0; unsigned long long seed = 0x9e3779b97f4a7c15ull ^ static_cast<unsigned long long>(n);
 +        auto gauss = [&] {
 +            double u = 0;
@@ -132,6 +154,7 @@
 +        double sec, thr, r0, r1; const int block = 64; std::vector<float> buf(block * 2), mono(block);
 +        while (std::fscanf(in, "%lf %lf %lf %lf", &sec, &thr, &r0, &r1) == 4) {
 +            const long total = static_cast<long>(sec * RATE);
++            rpmSum = 0; rpmN = 0;
 +            for (long i = 0; i < total; i += block) {
 +                const double t = static_cast<double>(i) / std::max(1L, total);
 +                // A rider's hand is never still on the gas: it wanders, and now and then
@@ -150,8 +173,10 @@
 +                st.render(e, buf.data(), block);
 +                for (int k = 0; k < block; ++k) mono[k] = 0.5f * (buf[2 * k] + buf[2 * k + 1]);
 +                std::fwrite(mono.data(), sizeof(float), block, f);
++                rpmSum += e.telemetry().rpm; ++rpmN;
 +            }
 +        }
++        std::printf("mean_rpm %.0f\n", rpmSum / std::max(1L, rpmN));
 +        std::fclose(f); std::fclose(in);
 +        return 0;
 +    }

@@ -41,8 +41,10 @@ def take(fo, n, lines, seconds_kept):
         raw = os.path.join(d, "o.f32")
         with open(sched, "w") as f:
             f.write("\n".join(lines) + "\n")
-        subprocess.run([fo, "--sched", str(n), raw, sched, str(WET), "0.24"], check=True, env=dict(os.environ, FO_WOBBLE=WOBBLE, FO_HAND=HAND))
+        out = subprocess.run([fo, "--sched", str(n), raw, sched, str(WET), "0.24"], check=True, capture_output=True, text=True,
+                             env=dict(os.environ, FO_WOBBLE=WOBBLE, FO_HAND=HAND)).stdout
         x = np.fromfile(raw, dtype=np.float32).astype(np.float64)
+    take.mean_rpm = float(out.split()[-1])
     return x[-int(seconds_kept * RATE):]
 
 
@@ -71,9 +73,19 @@ def rms_db(x):
     return 20 * math.log10(math.sqrt(np.mean(x * x)) + 1e-12)
 
 
-def points(revs, i, top):
+def points(revs, i, top, limiter=False):
     """Trapezoid volume points: each loop alone near its revs, crossfaded over
-    the middle 40% of the way to each neighbour."""
+    the middle 40% of the way to each neighbour. The limiter loop comes in
+    only right at the top (95.5% to 98.5% of its revs), so it is heard when
+    the bike is pinned, and just touched before a shift."""
+    if limiter and len(revs) > 1:
+        lo, hi = revs[-1] * 0.955, revs[-1] * 0.985
+        if i == len(revs) - 1:
+            return [(lo, 0.0), (hi, 1.0), (top, 1.0)]
+        if i == len(revs) - 2:
+            a, b = revs[i - 1], revs[i]
+            head = [(0.0, 1.0)] if i == 0 else [(a + 0.3 * (b - a), 0.0), (a + 0.7 * (b - a), 1.0)]
+            return head + [(lo, 1.0), (hi, 0.0)]
     pts = []
     if i == 0:
         pts.append((0.0, 1.0))
@@ -95,7 +107,7 @@ def scl_text(layers, top):
         out.append(f"\tNumSamples = {len(layer)}")
         revs = [r for _, r in layer]
         for si, (wav, r) in enumerate(layer):
-            pts = points(revs, si, top)
+            pts = points(revs, si, top, limiter=layer[-1][0].endswith("_limiter.wav"))
             out += [f"\tSample{si}", f"\t\tWav = {wav}", f"\t\tNumPoints = {len(pts)}"]
             for pi, (v, vol) in enumerate(pts):
                 out += [f"\t\tPoint{pi}", f"\t\t\tValue = {v / top:.6f}  ;; {v:.0f}", f"\t\t\tVolume = {vol:.6f}"]
@@ -109,9 +121,14 @@ def build(fo, out, cls):
     per_rev = 1 if c["two"] else 2
     takes = []  # (name, layer, revs, audio)
     keep = LOOP_S * 1.4 + FADE_S + 0.5
-    for r in c["on"]:
+    for r in c["on"][:-1]:
         x = take(fo, c["n"], [f"{WARM_S} 1 {r} {r}", f"{keep} 1 {r} {r}"], keep)
         takes.append((f"fo{cls}_on{r}.wav", 0, r, loopify(x, per_rev * 60 / r)))
+    # The top loop: pinned, bouncing off the rev limiter's hard spark cut, the
+    # revs left free. Its revs are the average it bounces at.
+    x = take(fo, c["n"], [f"{WARM_S + 1} 1 0 0", f"{keep} 1 0 0"], keep)
+    lim = round(take.mean_rpm)
+    takes.append((f"fo{cls}_limiter.wav", 0, lim, loopify(x, 1.0)))
     for r in c["off"]:
         # From full gas down to shut, then held: the overrun as it is when riding.
         x = take(fo, c["n"], [f"{WARM_S} 1 {r} {r}", f"1.0 0 {r} {r}", f"{keep} 0 {r} {r}"], keep)
@@ -140,14 +157,15 @@ def build(fo, out, cls):
         info[name] = dict(rpm=r, layer="on" if layer == 0 else "off", rms_db=round(rms_db(y), 1), sim_rms_db=round(lvl, 1))
         to_wav(os.path.join(out, name), y)
 
-    top_rev = max(c["on"]) * 1.06
+    top = lim
+    top_rev = top * 1.06
     on = [(n, r) for n, l, r, _ in takes if l == 0]
     off = sorted([(n, r) for n, l, r, _ in takes if l == 1], key=lambda t: t[1])
     with open(os.path.join(out, "engine.scl"), "w", newline="") as f:
         f.write(scl_text([on, off], top_rev))
     with open(os.path.join(out, "loops.json"), "w") as f:
-        json.dump(dict(idle_rpm=idle, max_rpm=max(c["on"]), takes=info), f, indent=1)
-    return idle, max(c["on"])
+        json.dump(dict(idle_rpm=idle, max_rpm=top, takes=info), f, indent=1)
+    return idle, top
 
 
 if __name__ == "__main__":

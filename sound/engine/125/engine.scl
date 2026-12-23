@@ -1,4 +1,4 @@
-MaxValue = 13250.000000
+MaxValue = 13263.780000
 AutoPitch = 1
 Layer0
 	NumSamples = 7
@@ -9,105 +9,105 @@ Layer0
 			Value = 0.000000  ;; 0
 			Volume = 1.000000
 		Point1
-			Value = 0.250566  ;; 3320
+			Value = 0.250306  ;; 3320
 			Volume = 1.000000
 		Point2
-			Value = 0.292830  ;; 3880
+			Value = 0.292526  ;; 3880
 			Volume = 0.000000
-		RefPitch = 0.218868  ;; 2900
+		RefPitch = 0.218641  ;; 2900
 	Sample1
 		Wav = fo125_on4300.wav
 		NumPoints = 4
 		Point0
-			Value = 0.250566  ;; 3320
+			Value = 0.250306  ;; 3320
 			Volume = 0.000000
 		Point1
-			Value = 0.292830  ;; 3880
+			Value = 0.292526  ;; 3880
 			Volume = 1.000000
 		Point2
-			Value = 0.363019  ;; 4810
+			Value = 0.362642  ;; 4810
 			Volume = 1.000000
 		Point3
-			Value = 0.414340  ;; 5490
+			Value = 0.413909  ;; 5490
 			Volume = 0.000000
-		RefPitch = 0.324528  ;; 4300
+		RefPitch = 0.324191  ;; 4300
 	Sample2
 		Wav = fo125_on6000.wav
 		NumPoints = 4
 		Point0
-			Value = 0.363019  ;; 4810
+			Value = 0.362642  ;; 4810
 			Volume = 0.000000
 		Point1
-			Value = 0.414340  ;; 5490
+			Value = 0.413909  ;; 5490
 			Volume = 1.000000
 		Point2
-			Value = 0.493585  ;; 6540
+			Value = 0.493072  ;; 6540
 			Volume = 1.000000
 		Point3
-			Value = 0.547925  ;; 7260
+			Value = 0.547355  ;; 7260
 			Volume = 0.000000
-		RefPitch = 0.452830  ;; 6000
+		RefPitch = 0.452360  ;; 6000
 	Sample3
 		Wav = fo125_on7800.wav
 		NumPoints = 4
 		Point0
-			Value = 0.493585  ;; 6540
+			Value = 0.493072  ;; 6540
 			Volume = 0.000000
 		Point1
-			Value = 0.547925  ;; 7260
+			Value = 0.547355  ;; 7260
 			Volume = 1.000000
 		Point2
-			Value = 0.627170  ;; 8310
+			Value = 0.626518  ;; 8310
 			Volume = 1.000000
 		Point3
-			Value = 0.678491  ;; 8990
+			Value = 0.677786  ;; 8990
 			Volume = 0.000000
-		RefPitch = 0.588679  ;; 7800
+		RefPitch = 0.588068  ;; 7800
 	Sample4
 		Wav = fo125_on9500.wav
 		NumPoints = 4
 		Point0
-			Value = 0.627170  ;; 8310
+			Value = 0.626518  ;; 8310
 			Volume = 0.000000
 		Point1
-			Value = 0.678491  ;; 8990
+			Value = 0.677786  ;; 8990
 			Volume = 1.000000
 		Point2
-			Value = 0.753208  ;; 9980
+			Value = 0.752425  ;; 9980
 			Volume = 1.000000
 		Point3
-			Value = 0.801509  ;; 10620
+			Value = 0.800677  ;; 10620
 			Volume = 0.000000
-		RefPitch = 0.716981  ;; 9500
+		RefPitch = 0.716236  ;; 9500
 	Sample5
 		Wav = fo125_on11100.wav
 		NumPoints = 4
 		Point0
-			Value = 0.753208  ;; 9980
+			Value = 0.752425  ;; 9980
 			Volume = 0.000000
 		Point1
-			Value = 0.801509  ;; 10620
+			Value = 0.800677  ;; 10620
 			Volume = 1.000000
 		Point2
-			Value = 0.869434  ;; 11520
+			Value = 0.900943  ;; 11950
 			Volume = 1.000000
 		Point3
-			Value = 0.911698  ;; 12080
+			Value = 0.929245  ;; 12325
 			Volume = 0.000000
-		RefPitch = 0.837736  ;; 11100
+		RefPitch = 0.836866  ;; 11100
 	Sample6
-		Wav = fo125_on12500.wav
+		Wav = fo125_limiter.wav
 		NumPoints = 3
 		Point0
-			Value = 0.869434  ;; 11520
+			Value = 0.900943  ;; 11950
 			Volume = 0.000000
 		Point1
-			Value = 0.911698  ;; 12080
+			Value = 0.929245  ;; 12325
 			Volume = 1.000000
 		Point2
-			Value = 1.000000  ;; 13250
+			Value = 1.000000  ;; 13264
 			Volume = 1.000000
-		RefPitch = 0.943396  ;; 12500
+		RefPitch = 0.943396  ;; 12513
 Layer1
 	NumSamples = 6
 	Sample0
@@ -117,86 +117,86 @@ Layer1
 			Value = 0.000000  ;; 0
 			Volume = 1.000000
 		Point1
-			Value = 0.190106  ;; 2519
+			Value = 0.189908  ;; 2519
 			Volume = 1.000000
 		Point2
-			Value = 0.249668  ;; 3308
+			Value = 0.249409  ;; 3308
 			Volume = 0.000000
-		RefPitch = 0.145434  ;; 1927
+		RefPitch = 0.145283  ;; 1927
 	Sample1
 		Wav = fo125_off3900.wav
 		NumPoints = 4
 		Point0
-			Value = 0.190106  ;; 2519
+			Value = 0.189908  ;; 2519
 			Volume = 0.000000
 		Point1
-			Value = 0.249668  ;; 3308
+			Value = 0.249409  ;; 3308
 			Volume = 1.000000
 		Point2
-			Value = 0.341887  ;; 4530
+			Value = 0.341532  ;; 4530
 			Volume = 1.000000
 		Point3
-			Value = 0.405283  ;; 5370
+			Value = 0.404862  ;; 5370
 			Volume = 0.000000
-		RefPitch = 0.294340  ;; 3900
+		RefPitch = 0.294034  ;; 3900
 	Sample2
 		Wav = fo125_off6000.wav
 		NumPoints = 4
 		Point0
-			Value = 0.341887  ;; 4530
+			Value = 0.341532  ;; 4530
 			Volume = 0.000000
 		Point1
-			Value = 0.405283  ;; 5370
+			Value = 0.404862  ;; 5370
 			Volume = 1.000000
 		Point2
-			Value = 0.502642  ;; 6660
+			Value = 0.502119  ;; 6660
 			Volume = 1.000000
 		Point3
-			Value = 0.569057  ;; 7540
+			Value = 0.568465  ;; 7540
 			Volume = 0.000000
-		RefPitch = 0.452830  ;; 6000
+		RefPitch = 0.452360  ;; 6000
 	Sample3
 		Wav = fo125_off8200.wav
 		NumPoints = 4
 		Point0
-			Value = 0.502642  ;; 6660
+			Value = 0.502119  ;; 6660
 			Volume = 0.000000
 		Point1
-			Value = 0.569057  ;; 7540
+			Value = 0.568465  ;; 7540
 			Volume = 1.000000
 		Point2
-			Value = 0.670943  ;; 8890
+			Value = 0.670246  ;; 8890
 			Volume = 1.000000
 		Point3
-			Value = 0.740377  ;; 9810
+			Value = 0.739608  ;; 9810
 			Volume = 0.000000
-		RefPitch = 0.618868  ;; 8200
+		RefPitch = 0.618225  ;; 8200
 	Sample4
 		Wav = fo125_off10500.wav
 		NumPoints = 4
 		Point0
-			Value = 0.670943  ;; 8890
+			Value = 0.670246  ;; 8890
 			Volume = 0.000000
 		Point1
-			Value = 0.740377  ;; 9810
+			Value = 0.739608  ;; 9810
 			Volume = 1.000000
 		Point2
-			Value = 0.833208  ;; 11040
+			Value = 0.832342  ;; 11040
 			Volume = 1.000000
 		Point3
-			Value = 0.887547  ;; 11760
+			Value = 0.886625  ;; 11760
 			Volume = 0.000000
-		RefPitch = 0.792453  ;; 10500
+		RefPitch = 0.791630  ;; 10500
 	Sample5
 		Wav = fo125_off12300.wav
 		NumPoints = 3
 		Point0
-			Value = 0.833208  ;; 11040
+			Value = 0.832342  ;; 11040
 			Volume = 0.000000
 		Point1
-			Value = 0.887547  ;; 11760
+			Value = 0.886625  ;; 11760
 			Volume = 1.000000
 		Point2
-			Value = 1.000000  ;; 13250
+			Value = 1.000000  ;; 13264
 			Volume = 1.000000
-		RefPitch = 0.928302  ;; 12300
+		RefPitch = 0.927337  ;; 12300
