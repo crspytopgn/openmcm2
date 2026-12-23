@@ -402,6 +402,14 @@ pub fn trucks() -> Vec<Truck> {
         .collect()
 }
 
+/// A truck for each of `n` rivals of the player's `mine`, all different
+/// while they last.
+pub fn rivals(mine: &str, n: usize) -> Vec<String> {
+    let all = trucks();
+    let from = all.iter().position(|t| t.model.eq_ignore_ascii_case(mine)).unwrap_or(0);
+    (1..=n).filter_map(|k| Some(all.get((from + k) % all.len().max(1))?.model.clone())).collect()
+}
+
 /// The truck file a model name is (`mtm_execute.slt` is `EXECUTE.TRK`).
 fn file_of(model: &str) -> Option<String> {
     let low = model.trim().to_ascii_lowercase();

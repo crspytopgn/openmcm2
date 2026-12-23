@@ -664,25 +664,6 @@ impl Drive {
                 break;
             }
         }
-        // Another monster truck, parked: as round as it is wide, near enough.
-        if hit_normal.is_none() {
-            let mine = match self.seat {
-                Seat::Car(i) => i,
-                Seat::Air(_) => usize::MAX,
-            };
-            let reach = self.car.half_track * 2.0 + 2.0;
-            for (i, other) in traffic.cars.iter().enumerate() {
-                if i == mine || !crate::mtm_trucks::is_truck(&other.model) {
-                    continue;
-                }
-                let away = at - other.vehicle.position;
-                let level = Vec3::new(away.x, 0.0, away.z);
-                if away.y.abs() < 7.0 && level.length() < reach && t.velocity().dot(level) < 0.0 {
-                    hit_normal = Some(level.normalize_or(-forward));
-                    break;
-                }
-            }
-        }
         if let Some(n) = hit_normal {
             let v = t.velocity();
             let into = v.dot(n);
@@ -738,6 +719,34 @@ impl Drive {
         let (at, up) = (t.pose().0, t.velocity().y);
         t.push(Vec3::new(was.x, at.y, was.z), Vec3::Y * up);
         self.show_truck();
+    }
+
+    /// Two monster trucks into each other, each as two rounds, front and
+    /// back: pushed apart, and what they closed at shared between them.
+    pub fn bump(&mut self, other: &mut Drive) {
+        const ROUND: f32 = 6.2;
+        const MIDDLE: f32 = 5.5;
+        if self.position.distance(other.position) > 30.0 {
+            return;
+        }
+        let ends = |d: &Drive| [d.position + d.forward * MIDDLE, d.position - d.forward * MIDDLE];
+        let mut deepest: Option<(f32, Vec3)> = None;
+        for a in ends(self) {
+            for b in ends(other) {
+                let away = a - b;
+                let level = Vec3::new(away.x, 0.0, away.z);
+                let deep = ROUND * 2.0 - level.length();
+                if away.y.abs() < 6.0 && deep > 0.0 && deepest.is_none_or(|d| deep > d.0) {
+                    deepest = Some((deep, level.normalize_or(Vec3::X)));
+                }
+            }
+        }
+        let (Some((deep, n)), Some(a), Some(b)) = (deepest, self.truck.as_mut(), other.truck.as_mut()) else { return };
+        let (va, vb) = (a.velocity(), b.velocity());
+        let closing = (vb - va).dot(n).max(0.0) * 0.65;
+        let apart = n * (deep * 0.25).min(0.8);
+        a.push(a.pose().0 + apart, va + n * closing);
+        b.push(b.pose().0 - apart, vb - n * closing);
     }
 
     /// Where a monster truck is, for the race it is in.

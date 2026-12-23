@@ -886,7 +886,7 @@ pub struct RaceSounds {
     pub engines_only: bool,
     /// A racer whose engine is not heard: the player's, while they drive
     /// something else (crate::drive).
-    pub hush: Option<usize>,
+    pub hush: Vec<usize>,
     /// The out-of-bounds whistle (Extras, on unless turned off): a free
     /// track's own, none of the game's. Set by the race once loaded.
     pub whistle: bool,
@@ -1032,7 +1032,7 @@ impl RaceSounds {
             splash_wait: 0.0,
             music: None,
             engines_only: false,
-            hush: None,
+            hush: Vec::new(),
             whistle: false,
             whistling: None,
             mm1: None,
@@ -1306,7 +1306,7 @@ impl RaceSounds {
             let mut e = std::mem::take(&mut self.engines[i]);
             let was_airborne = e.airborne;
             e.airborne = bike.airborne();
-            let heard = near.iter().any(|n| n.0 == i) && self.hush != Some(i);
+            let heard = near.iter().any(|n| n.0 == i) && !self.hush.contains(&i);
 
             // The engine's state machine (0x4e8720), for every bike.
             let gas = !bike.crashed() && r.controls.throttle > 0.1;

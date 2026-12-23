@@ -574,6 +574,10 @@ fn prepare() -> Result<Option<App>, BoxError> {
         rides.resize(rides.len().max(PLAYER + 1), None);
         let ride = rides[PLAYER].get_or_insert_with(|| roster::Ride { bike: Default::default(), outfit: GRID[PLAYER].1.into(), plate: 107 });
         ride.bike.truck = Some(t.clone());
+        // `--rivals`: the computer's riders in trucks too.
+        if args.iter().any(|a| a == "--rivals") {
+            truck_grid(t, riders, &mut rides);
+        }
     }
     let mut track = load_track(path, course, riders, rides, PLAYER, ghost, random)?;
     if let Some(out) = flag("--screenshot") {
@@ -810,7 +814,8 @@ fn prepare() -> Result<Option<App>, BoxError> {
             let mut next = 0;
             let mut elapsed = 0.0;
             let mut k = 0usize;
-            let mut driving = truck.as_ref().and_then(|t| truck_picked(&mut track, t));
+            let mut driving = truck.as_ref().and_then(|_| truck_picked(&mut track, r.player));
+            let mut rivals = rival_trucks(&mut r, &mut track);
             let mut truck_hands = mtm_trucks::Hands::default();
             // `--cab`: a monster truck is seen from its cab.
             if args.iter().any(|a| a == "--cab") {
@@ -933,8 +938,15 @@ fn prepare() -> Result<Option<App>, BoxError> {
                         d.hands = truck_hands;
                         if d.truck.is_some() {
                             // On its own round the course (`--ride` alone).
-                            let c = if r.autopilot { r.truck_line(&mut d.hands) } else { c };
-                            drive_truck(d, &mut r, &mut track, c, frame);
+                            let c = if r.autopilot {
+                                let (c, hands) = r.drive_rival(r.player, &track.ground(), frame);
+                                d.hands = hands;
+                                c
+                            } else {
+                                c
+                            };
+                            let me = r.player;
+                            drive_truck(d, &mut r, me, &mut track, c, frame);
                         } else {
                             d.update(c, &track.terrain, &track.world, &mut track.traffic, frame);
                         }
@@ -945,6 +957,7 @@ fn prepare() -> Result<Option<App>, BoxError> {
                     }
                     None => c,
                 };
+                drive_rivals(&mut rivals, driving.as_mut(), &mut r, &mut track, frame);
                 let stepped = web_time::Instant::now();
                 let gear_was = match &r.racers[r.player].bike {
                     race::Bike::Player(p) => Some(p.drivetrain.gear),
@@ -970,6 +983,7 @@ fn prepare() -> Result<Option<App>, BoxError> {
                 }
                 if let Some(f) = &mut film {
                     f.drive = driving.clone();
+                    f.rivals = rivals.clone();
                     let clock = r.time - script_at;
                     f.frame(&mut r, &track, chase, clock)?;
                 }
@@ -984,7 +998,7 @@ fn prepare() -> Result<Option<App>, BoxError> {
                             velocity: bike.velocity(),
                         },
                     };
-                    sounds.hush = driving.is_some().then_some(r.player);
+                    sounds.hush = driving.iter().map(|_| r.player).collect();
                     sounds.update(audio, &r, &listener, frame);
                     drive_sound.update(audio, 1.0, driving.as_ref(), gas, &listener, frame);
                     *owed += 22050.0 / 60.0;
@@ -1560,6 +1574,8 @@ pub struct Track {
     sounds: Vec<(scn::SoundSpec, sound::Site)>,
     /// The craft in its sky that can be flown (crate::drive).
     aircraft: Vec<drive::Craft>,
+    /// Its monster trucks: whose each is, and which of the traffic's cars.
+    trucks: Vec<(usize, usize)>,
     /// Free mode: a Free Pack track, or any track with the free graphics
     /// (where the out-of-bounds whistle plays).
     free: bool,
@@ -2480,26 +2496,86 @@ fn pick_vehicle(r: &Race, track: &mut Track, craft_only: bool) -> Option<drive::
 }
 
 /// The player in monster truck `model`, if the track was loaded with it.
-fn truck_picked(track: &mut Track, model: &str) -> Option<drive::Drive> {
-    let i = track.traffic.cars.iter().position(|c| c.source == traffic::PARKED && c.model.eq_ignore_ascii_case(model))?;
-    drive::Drive::car(&mut track.traffic, i, model)
+fn truck_picked(track: &mut Track, me: usize) -> Option<drive::Drive> {
+    let &(_, car) = track.trucks.iter().find(|t| t.0 == me)?;
+    let model = track.traffic.cars.get(car)?.model.clone();
+    drive::Drive::car(&mut track.traffic, car, &model)
 }
 
-/// Drives a monster truck on by `dt` in the player's race: held at the
+/// The computer's monster trucks, by rider, lined up in the race.
+fn rival_trucks(r: &mut Race, track: &mut Track) -> Vec<(usize, drive::Drive)> {
+    let riders: Vec<usize> = track.trucks.iter().map(|t| t.0).filter(|&i| i != r.player && i < r.racers.len()).collect();
+    let rivals: Vec<_> = riders.into_iter().filter_map(|i| Some((i, truck_picked(track, i)?))).collect();
+    let riders: Vec<usize> = rivals.iter().map(|t| t.0).collect();
+    if !riders.is_empty() {
+        r.line_up_trucks(&track.ground(), &riders);
+    }
+    rivals
+}
+
+/// The most monster trucks the computer drives; more riders than that
+/// come on bikes.
+const MOST_RIVAL_TRUCKS: usize = 9;
+
+/// Puts the computer's riders in monster trucks too, against the player's
+/// `mine`.
+fn truck_grid(mine: &str, riders: usize, rides: &mut Vec<Option<roster::Ride>>) {
+    rides.resize(rides.len().max(riders), None);
+    let trucks = mtm_trucks::rivals(mine, MOST_RIVAL_TRUCKS.min(riders.saturating_sub(1)));
+    for ((i, ride), truck) in rides.iter_mut().enumerate().skip(1).zip(trucks) {
+        // (No bike named: the grid's own stands in.)
+        ride.get_or_insert_with(|| roster::Ride { bike: Default::default(), outfit: String::new(), plate: plate_number(i) }).bike.truck = Some(truck);
+    }
+}
+
+/// The engines of the nearest trucks the computer drives.
+fn hear_rivals(voices: &mut Vec<drive_sound::DriveSound>, rivals: &[(usize, drive::Drive)], audio: &audio::Audio, gain: f32, l: &sound::Listener, dt: f32) {
+    const HEARD: usize = 3;
+    let mut near: Vec<&drive::Drive> = rivals.iter().map(|t| &t.1).collect();
+    near.sort_by(|a, b| a.position.distance(l.eye).total_cmp(&b.position.distance(l.eye)));
+    near.truncate(HEARD);
+    if voices.len() < near.len() {
+        voices.resize_with(near.len(), drive_sound::DriveSound::new);
+    }
+    for (k, v) in voices.iter_mut().enumerate() {
+        let d = near.get(k).copied();
+        v.update(audio, gain, d, d.and_then(|d| d.truck.as_ref()).map_or(0.0, |t| t.throttle()), l, dt);
+    }
+}
+
+/// The computer's trucks on by `dt`, and every truck off the others.
+fn drive_rivals(rivals: &mut [(usize, drive::Drive)], mine: Option<&mut drive::Drive>, r: &mut Race, track: &mut Track, dt: f32) {
+    for (i, d) in rivals.iter_mut() {
+        let (controls, hands) = r.drive_rival(*i, &track.ground(), dt);
+        d.hands = hands;
+        drive_truck(d, r, *i, track, controls, dt);
+    }
+    let mine = mine.filter(|d| d.truck.is_some());
+    let mut all: Vec<(usize, &mut drive::Drive)> = rivals.iter_mut().map(|(i, d)| (*i, d)).collect();
+    all.extend(mine.map(|d| (r.player, d)));
+    for k in 1..all.len() {
+        let (before, rest) = all.split_at_mut(k);
+        for (_, other) in before {
+            rest[0].1.bump(other);
+        }
+    }
+}
+
+/// Drives rider `i`'s monster truck on by `dt` in the race: held at the
 /// start till the gate drops, set down where the race puts the player (the
-/// start, or back on the course), and then the race's bike goes with it.
-fn drive_truck(d: &mut drive::Drive, r: &mut Race, track: &mut Track, controls: Controls, dt: f32) {
-    if let Some((at, way)) = r.truck_spot() {
-        let fresh = r.carried.is_none();
+/// start, or back on the course), and then the rider's bike goes with it.
+fn drive_truck(d: &mut drive::Drive, r: &mut Race, i: usize, track: &mut Track, controls: Controls, dt: f32) {
+    if let Some((at, way)) = r.truck_spot(i) {
+        let fresh = r.racers[i].carried.is_none() && i == r.player;
         d.put_down(at, way, &track.terrain, &track.world, &mut track.traffic);
         if fresh {
             clear_start(d, r, track, at, way);
         }
         if let Some(c) = d.carried() {
-            r.truck_set_down(c);
+            r.truck_set_down(i, c);
         }
     }
-    if r.waiting() {
+    if r.waiting(i) {
         let was = d.position;
         d.hands = Default::default();
         d.update(Controls::default(), &track.terrain, &track.world, &mut track.traffic, dt);
@@ -2507,7 +2583,7 @@ fn drive_truck(d: &mut drive::Drive, r: &mut Race, track: &mut Track, controls: 
     } else {
         d.update(controls, &track.terrain, &track.world, &mut track.traffic, dt);
     }
-    r.carried = d.carried();
+    r.racers[i].carried = d.carried();
 }
 
 /// A truck is as wide as three places on the grid: set down at `at` among
@@ -2515,7 +2591,7 @@ fn drive_truck(d: &mut drive::Drive, r: &mut Race, track: &mut Track, controls: 
 fn clear_start(d: &mut drive::Drive, r: &Race, track: &mut Track, at: Vec3, way: Vec3) {
     let way = Vec3::new(way.x, 0.0, way.z).normalize_or(Vec3::Z);
     let side = Vec3::new(way.z, 0.0, -way.x);
-    if d.carried().is_none_or(|c| !r.in_the_way(&c)) {
+    if d.carried().is_none_or(|c| !r.in_the_way(r.player, &c)) {
         return;
     }
     let ground = |p: Vec3| Vec3::new(p.x, ride::ground(&track.terrain, p.x, p.z), p.z);
@@ -2533,7 +2609,7 @@ fn clear_start(d: &mut drive::Drive, r: &Race, track: &mut Track, at: Vec3, way:
     let spot = [-20.0, -26.0, 20.0, 26.0].map(|b| at + way * b).into_iter().find(|&to| room(to)).map(ground);
     if let Some(to) = spot {
         d.put_down(to, way, &track.terrain, &track.world, &mut track.traffic);
-        if d.carried().is_some_and(|c| r.in_the_way(&c)) {
+        if d.carried().is_some_and(|c| r.in_the_way(r.player, &c)) {
             d.put_down(at, way, &track.terrain, &track.world, &mut track.traffic);
         }
     }
@@ -2550,9 +2626,9 @@ fn pin_craft(model: Option<&mut objects::AnimatedModel>, d: Option<&drive::Drive
 /// The player in a vehicle (crate::drive): the rider has got off the bike
 /// and into it, a craft goes where it is flown, and its shadow is the
 /// player's.
-/// (`inside`: the view may be from a truck's own cab.)
-fn drive_show(d: &drive::Drive, race: &Race, track: &Track, renderer: &mut TerrainRenderer, inside: bool) {
-    let me = &race.racers[race.player];
+/// Rider `i` in it. (`inside`: the view may be from a truck's own cab.)
+fn drive_show(d: &drive::Drive, race: &Race, i: usize, track: &Track, renderer: &mut TerrainRenderer, inside: bool) {
+    let me = &race.racers[i];
     let hidden = Mat4::from_cols(Vec4::ZERO, Vec4::ZERO, Vec4::ZERO, me.bike.position().extend(1.0));
     renderer.set_object_place(me.object + 1, hidden);
     // A truck carries the bike along, unseen.
@@ -2571,7 +2647,8 @@ fn drive_show(d: &drive::Drive, race: &Race, track: &Track, renderer: &mut Terra
         renderer.set_object_place(o, Mat4::from_cols(Vec4::ZERO, Vec4::ZERO, Vec4::ZERO, cab.eye.extend(1.0)));
         return;
     }
-    if let Some(o) = object {
+    // The one sharp shadow is the player's.
+    if let Some(o) = object.filter(|_| i == race.player) {
         renderer.set_shadow_sized([o, o], d.position + Vec3::Y * 2.0, track.sun, d.shadow_radius());
     }
     // A monster truck's wheels: each hub rides up and down on its spring
@@ -2798,8 +2875,10 @@ async fn load_track_steps(
     random_gates: Option<gates::RandomGates>,
 ) -> Result<Track, BoxError> {
     let ride = rides.get(me).cloned().flatten();
-    // A monster truck in the bike's place, where its files are here.
-    let truck = ride.as_ref().and_then(|r| r.bike.truck.clone()).filter(|t| mtm_trucks::spec(t).is_some());
+    // The monster trucks in the bikes' places, where their files are here.
+    let trucks: Vec<(usize, String)> = (rides.iter().enumerate())
+        .filter_map(|(i, r)| Some((i, r.as_ref()?.bike.truck.clone().filter(|t| mtm_trucks::spec(t).is_some())?)))
+        .collect();
     // Building a Free Pack track takes a phone a while: the page says so.
     load_stage(if free_tracks::to_build(path) { "build" } else { "track" }).await;
     // A Free Pack track is built from its recipe the first time.
@@ -2838,6 +2917,8 @@ async fn load_track_steps(
         .and_then(|b| dakar::Book::parse(&String::from_utf8_lossy(b)))
         .map(std::sync::Arc::new);
     let random_gates = random_gates.filter(|_| dakar_book.is_none());
+    // A Dakar stage sends its riders off one by one: the rest ride bikes.
+    let trucks: Vec<_> = trucks.into_iter().filter(|t| t.0 == me || dakar_book.is_none()).collect();
     // A Baja or Enduro course's gates, from the `.wpt` beside its `.tdf`.
     let waypoints = stem
         .and_then(|stem| archive.get(&format!("{stem}.wpt")))
@@ -3247,8 +3328,8 @@ async fn load_track_steps(
                     vehicles.push((traffic::PARKED, vehicle, place));
                 }
             }
-            // The monster truck picked (an extra), at the start.
-            if let Some(truck) = &truck {
+            // The monster trucks in the race (an extra), at the start.
+            for (_, truck) in &trucks {
                 let (at, look) = (start.position, start.direction);
                 let path = mm2_physics::procedural::Path { keys: vec![(0.0, at), (15.0, at + look)], fps: 15.0 };
                 let mut vehicle = mm2_physics::procedural::Vehicle::new(path, 0.0, Vec3::ZERO);
@@ -3492,6 +3573,8 @@ async fn load_track_steps(
             }
         }
     }
+    // (The trucks are the last of the cars.)
+    let traffic_cars = traffic.cars.len();
     let aircraft = drive::aircraft(objects.animated.iter().map(|a| a.model.as_str()));
     // What's left is handing it all to the graphics card (`finish_loading`).
     page_stage("gpu").await;
@@ -3536,6 +3619,7 @@ async fn load_track_steps(
         water,
         sounds: scene_sounds,
         aircraft,
+        trucks: trucks.iter().enumerate().filter_map(|(k, t)| Some((t.0, (traffic_cars + k).checked_sub(trucks.len())?))).collect(),
         free: freepack::chosen() || file_name(path).to_ascii_uppercase().starts_with("FP"),
     })
 }
@@ -4013,7 +4097,9 @@ fn start_grid(
         }
         let mut rider = "Rider.mcf".to_string();
         if let Some(Some(r)) = rides.get(i) {
-            outfit = r.outfit.clone();
+            if !r.outfit.is_empty() {
+                outfit = r.outfit.clone();
+            }
             // A tape of a monster truck names no bike: the grid's stands in.
             if !r.bike.model.is_empty() {
                 bike = r.bike.model.clone();
@@ -5056,6 +5142,7 @@ struct Film {
     log: Option<(PathBuf, String)>,
     /// The vehicle the player drives, if any.
     drive: Option<drive::Drive>,
+    rivals: Vec<(usize, drive::Drive)>,
     /// What is drawn over the picture: a monster truck's cab.
     over: Option<(sprites::Sprites, ui::Ui)>,
     /// `MM2_FILM_BENCH`: each frame drawn and timed instead of saved
@@ -5073,7 +5160,7 @@ impl Film {
             .ok()
             .map(|f| (PathBuf::from(f), String::from("t,stage,motion,x,y,z,xx,xy,xz,yx,yy,yz,zx,zy,zz\n")));
         let bench = bench::Bench::wanted();
-        Ok(Film { device, queue, renderer, dir, from, size, next: from, shot: 0, log, drive: None, over: None, bench, step: 0.0 })
+        Ok(Film { device, queue, renderer, dir, from, size, next: from, shot: 0, log, drive: None, rivals: Vec::new(), over: None, bench, step: 0.0 })
     }
 
     /// Poses the race at `clock` s into the ride, and films it.
@@ -5124,7 +5211,10 @@ impl Film {
             return Ok(());
         }
         if let Some(d) = &self.drive {
-            drive_show(d, race, track, &mut self.renderer, true);
+            drive_show(d, race, race.player, track, &mut self.renderer, true);
+        }
+        for (i, d) in &self.rivals {
+            drive_show(d, race, *i, track, &mut self.renderer, false);
         }
         if let (Some((_, text)), race::Bike::Player(b)) = (&mut self.log, &race.racers[race.player].bike) {
             if let Some(w) = &b.wreck {
@@ -5726,6 +5816,10 @@ struct App {
     drive: Option<drive::Drive>,
     /// The monster truck picked can't go in this race: its bike does.
     no_truck: bool,
+    /// The computer's monster trucks, by rider, and the engines of the
+    /// nearest.
+    rivals: Vec<(usize, drive::Drive)>,
+    rival_sounds: Vec<drive_sound::DriveSound>,
     /// The driven vehicle's engine and tyres.
     drive_sound: drive_sound::DriveSound,
     /// The camera follows the bike rather than flying free.
@@ -6077,6 +6171,8 @@ impl App {
             race,
             drive: None,
             no_truck: false,
+            rivals: Vec::new(),
+            rival_sounds: Vec::new(),
             drive_sound: drive_sound::DriveSound::new(),
             title: String::new(),
             front,
@@ -6369,6 +6465,12 @@ impl App {
         for ride in setup.ride.iter_mut().chain(setup.rides.iter_mut().flatten()).filter(|_| bike_only) {
             self.no_truck |= ride.bike.truck.take().is_some();
         }
+        // Trucks for the computer's riders too (Moto-Tag's chase on bikes).
+        if !tweaks::more().bike_rivals && !tweaks::more().split_screen && setup.net.is_none() && self.tape.is_none() && setup.event != frontend::EventKind::Tag {
+            if let Some(mine) = setup.ride.as_ref().and_then(|r| r.bike.truck.clone()) {
+                truck_grid(&mine, setup.opponents as usize + 1, &mut setup.rides);
+            }
+        }
         let (path, course, riders) = (
             setup.track.clone(),
             setup.course,
@@ -6435,6 +6537,7 @@ impl App {
                 // not in a replay or the trailer.
                 studio::allow(setup.net.is_none() && self.tape.is_none() && self.trailer.is_none());
                 let physics_modified = studio::modified();
+                let mine_at = setup.net.map_or(PLAYER, |n| n.me);
                 let mine = setup.net.filter(|n| n.me != PLAYER).map_or(setup.ride.as_ref(), |n| setup.rides.get(n.me).and_then(Option::as_ref));
                 let truck = mine.and_then(|r| r.bike.truck.clone()).filter(|_| self.trailer.is_none());
                 let counts = !practice && truck.is_none() && setup.net.is_none() && self.tape.is_none() && setup.random_gates.is_none() && self.trailer.is_none() && !physics_modified;
@@ -6626,7 +6729,9 @@ impl App {
                 self.setup_split(&track, setup.net.is_none() && setup.mode != frontend::GHOST);
                 // The monster truck picked: the race starts in it (split
                 // screen's first player rides the bike).
-                self.drive = truck.filter(|_| self.split.is_empty()).and_then(|t| truck_picked(&mut track, &t));
+                self.drive = truck.filter(|_| self.split.is_empty()).and_then(|_| truck_picked(&mut track, mine_at));
+                // And the computer's (a tape's go by the tape).
+                self.rivals = self.race.as_mut().map(|r| rival_trucks(r, &mut track)).unwrap_or_default();
                 // Each racer's engine class, from their bike (the default
                 // grid rides 250s).
                 let player = self.race.as_ref().map_or(PLAYER, |r| r.player);
@@ -6720,6 +6825,7 @@ impl App {
     fn end_race(&mut self) {
         self.end_split();
         self.leave_vehicle(false);
+        self.rivals.clear();
         let (Some(r), Some(track), Some(f)) = (&mut self.race, &self.track, &self.front) else {
             return self.back_to_menu();
         };
@@ -6770,6 +6876,7 @@ impl App {
         self.end_split();
         self.set_pad_pause(false);
         self.leave_vehicle(false);
+        self.rivals.clear();
         self.note_playtime();
         self.net = None;
         self.remote.clear();
@@ -7610,7 +7717,7 @@ impl App {
             pin_craft(self.state.as_mut().and_then(|s| s.renderer.as_mut()).and_then(|r| r.animated_mut(o)), Some(&d));
         }
         if let Some(c) = d.carried() {
-            r.truck_set_down(c);
+            r.truck_set_down(r.player, c);
         }
         say(&mut self.hud, &d.hint());
         eprintln!("drive: in the {} ({:?})", d.name, d.kind);
@@ -7624,7 +7731,7 @@ impl App {
         let Some(track) = &mut self.track else { return };
         d.leave(&mut track.traffic);
         if let Some(r) = &mut self.race {
-            r.carried = None;
+            r.racers[r.player].carried = None;
         }
         if let drive::Seat::Air(o) = d.seat {
             for a in [track.objects.animated.get_mut(o), self.state.as_mut().and_then(|s| s.renderer.as_mut()).and_then(|r| r.animated_mut(o))].into_iter().flatten() {
@@ -8562,7 +8669,10 @@ impl App {
                 if let Some(renderer) = &mut state.renderer {
                     show(r, track, renderer, renderer::from_game(state.camera.position), None);
                     if let Some(d) = &self.drive {
-                        drive_show(d, r, track, renderer, true);
+                        drive_show(d, r, r.player, track, renderer, true);
+                    }
+                    for (i, d) in &self.rivals {
+                        drive_show(d, r, *i, track, renderer, false);
                     }
                 }
             }
@@ -8583,7 +8693,10 @@ impl App {
                         show(r, track, renderer, renderer::from_game(state.camera.position), None);
                         r.player_indicator = marker;
                         if let Some(d) = &self.drive {
-                            drive_show(d, r, track, renderer, false);
+                            drive_show(d, r, r.player, track, renderer, false);
+                        }
+                        for (i, d) in &self.rivals {
+                            drive_show(d, r, *i, track, renderer, false);
                         }
                     }
                 }
@@ -8613,7 +8726,10 @@ impl App {
                     if let Some(renderer) = &mut state.renderer {
                         show(r, track, renderer, eye, None);
                         if let Some(d) = &self.drive {
-                            drive_show(d, r, track, renderer, false);
+                            drive_show(d, r, r.player, track, renderer, false);
+                        }
+                        for (i, d) in &self.rivals {
+                            drive_show(d, r, *i, track, renderer, false);
                         }
                     }
                     if self.follow {
@@ -8666,7 +8782,8 @@ impl App {
             (Some(d), Some(track)) if d.truck.is_some() => {
                 d.hands = hands;
                 if let Some(r) = self.race.as_mut().filter(|r| r.podium.is_none()) {
-                    drive_truck(d, r, track, controls, dt);
+                    let me = r.player;
+                    drive_truck(d, r, me, track, controls, dt);
                 }
                 Controls::default()
             }
@@ -8682,6 +8799,9 @@ impl App {
             }
             _ => controls,
         };
+        if let (Some(r), Some(track)) = (self.race.as_mut().filter(|r| r.podium.is_none() && self.replay.is_none()), &mut self.track) {
+            drive_rivals(&mut self.rivals, self.drive.as_mut(), r, track, dt);
+        }
         let acts = self.actions_held();
         if split_on {
             self.split_leave(0);
@@ -8711,10 +8831,18 @@ impl App {
                     (eye, target) = d.camera(&track.terrain, dt);
                 }
             }
+            for (i, d) in &mut self.rivals {
+                let bike = &r.racers[*i].bike;
+                d.play(bike.place(), bike.velocity(), dt);
+                if r.watching() == *i {
+                    (eye, target) = d.camera(&track.terrain, dt);
+                }
+            }
             if let Some(sounds) = &mut self.sounds {
                 let l = listener(r, eye, target);
-                sounds.hush = self.drive.is_some().then_some(r.player);
+                sounds.hush = self.drive.iter().map(|_| r.player).chain(self.rivals.iter().map(|t| t.0)).collect();
                 self.drive_sound.update(&self.audio, sounds.gain(), self.drive.as_ref(), 0.0, &l, dt);
+                hear_rivals(&mut self.rival_sounds, &self.rivals, &self.audio, sounds.gain(), &l, dt);
                 sounds.update(&self.audio, r, &l, dt);
                 sounds.ambient(&self.audio, &l, |site| track.site(site, r.time), dt);
             }
@@ -8727,7 +8855,10 @@ impl App {
                 show(r, track, renderer, eye, None);
                 r.player_indicator = marker;
                 if let Some(d) = &self.drive {
-                    drive_show(d, r, track, renderer, false);
+                    drive_show(d, r, r.player, track, renderer, false);
+                }
+                for (i, d) in &self.rivals {
+                    drive_show(d, r, *i, track, renderer, false);
                 }
             }
             let path = self
@@ -8857,7 +8988,10 @@ impl App {
                         d.look_back = acts[input::REVERSE_CAM];
                         d.camera(&track.terrain, dt)
                     }
-                    _ => (eye, target),
+                    _ => match self.rivals.iter_mut().find(|t| t.0 == r.watching()) {
+                        Some((_, d)) => d.camera(&track.terrain, dt),
+                        None => (eye, target),
+                    },
                 };
                 self.first_eye = (eye, target);
                 let mut splashes = Vec::new();
@@ -8902,9 +9036,10 @@ impl App {
                         l.velocity = d.velocity();
                     }
                     // The bike is quiet while the player drives something else.
-                    sounds.hush = self.drive.is_some().then_some(r.player);
+                    sounds.hush = self.drive.iter().map(|_| r.player).chain(self.rivals.iter().map(|t| t.0)).collect();
                     sounds.update(&self.audio, r, &l, dt);
                     self.drive_sound.update(&self.audio, sounds.gain(), self.drive.as_ref(), gas, &l, dt);
+                    hear_rivals(&mut self.rival_sounds, &self.rivals, &self.audio, sounds.gain(), &l, dt);
                     sounds.ambient(&self.audio, &l, |site| track.site(site, r.time), dt);
                     for (at, amount) in &splashes {
                         sounds.splash(&self.audio, &l, *at, *amount, dt);
@@ -8927,7 +9062,10 @@ impl App {
                     feel_wrecks(r, renderer);
                     feel_riders(r, renderer);
                     if let Some(d) = &self.drive {
-                        drive_show(d, r, track, renderer, r.watching() == r.player);
+                        drive_show(d, r, r.player, track, renderer, r.watching() == r.player);
+                    }
+                    for (i, d) in &self.rivals {
+                        drive_show(d, r, *i, track, renderer, false);
                     }
                 }
                 let status = r.status();
