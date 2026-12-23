@@ -159,6 +159,9 @@ pub struct TerrainRenderer {
     runs: Vec<std::ops::Range<u32>>,
     /// The blocks in view by distance, kept between frames for its room.
     nearest: Vec<(f32, std::ops::Range<u32>, bool)>,
+    /// Frames each ground block is still taken as seen without asking the
+    /// hills again ([`crate::cull::REUSE_SEEN`]).
+    seen_lately: Vec<u8>,
     /// The same runs for the enhanced drawing, each with whether its
     /// blocks reach under the smooth ground round the eye, where the
     /// game's mesh gives way to it (terrain.wgsl fs_enhanced); the rest
@@ -737,6 +740,7 @@ impl TerrainRenderer {
             heightfield: crate::cull::Heightfield::new(&terrain.heights, n, terrain.scale),
             runs: Vec::new(),
             nearest: Vec::new(),
+            seen_lately: Vec::new(),
             open_runs: Vec::new(),
             globals,
             bind_group,
@@ -1430,11 +1434,32 @@ impl TerrainRenderer {
         // What the ground's hills hide from this camera (crate::cull),
         // unless left out for testing (MM2_SKIP=occlusion).
         let occluder = (!crate::gpu_time::skip("occlusion")).then_some(&self.heightfield);
+        // A block found in sight is drawn for the next few frames without
+        // asking again (crate::cull::REUSE_SEEN): drawing one the hills
+        // have just hidden costs nothing to look at, while asking costs a
+        // march along a line of sight to it every frame.
+        self.seen_lately.resize(self.blocks.len(), 0);
+        let lately = &mut self.seen_lately;
         self.nearest.extend(
             self.blocks
                 .iter()
-                .filter(|b| seen.sees(b.0, b.1) && occluder.is_none_or(|o| !o.hides(eye, b.0, b.1)))
-                .map(|b| (eye.clamp(b.0, b.1).distance_squared(eye), b.2.clone(), under(b.0, b.1))),
+                .enumerate()
+                .filter(|(i, b)| {
+                    if !seen.sees(b.0, b.1) {
+                        return false;
+                    }
+                    let Some(o) = occluder else { return true };
+                    if lately[*i] > 0 {
+                        lately[*i] -= 1;
+                        return true;
+                    }
+                    let shown = !o.hides(eye, b.0, b.1);
+                    if shown {
+                        lately[*i] = crate::cull::REUSE_SEEN;
+                    }
+                    shown
+                })
+                .map(|(_, b)| (eye.clamp(b.0, b.1).distance_squared(eye), b.2.clone(), under(b.0, b.1))),
         );
         self.nearest.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.start.cmp(&b.1.start)));
         crate::cull::runs(self.nearest.iter().map(|(_, r, _)| r.clone()), &mut self.runs);
