@@ -380,8 +380,8 @@ fn unpack_trial_in_browser() {
 pub struct Truck {
     /// Its model's name here, `mtm_<file>.slt`.
     pub model: String,
-    /// How high its body stands over level ground, ft.
-    pub lift: f32,
+    /// What the game calls it.
+    pub name: String,
 }
 
 /// Every truck the archives hold whose body is there too.
@@ -395,7 +395,9 @@ pub fn trucks() -> Vec<Truck> {
             pods.entry(&model_path(body))?;
             let stem = file.rsplit_once('.').map_or(file.as_str(), |(s, _)| s);
             let model = format!("{PREFIX}{}.slt", stem.to_ascii_lowercase());
-            Some(Truck { lift: lift(&model), model })
+            let name = trk.truck_name.trim();
+            let name = if name.is_empty() { stem } else { name }.to_string();
+            Some(Truck { model, name })
         })
         .collect()
 }
@@ -797,6 +799,8 @@ pub struct Ride {
     shift: (bool, bool),
     /// Whether the stick steered it last.
     on_stick: bool,
+    /// Its speed on a tape's last frame, ft/s.
+    taped: f32,
     /// Its pose a step ago, for drawing between steps.
     last: (Vec3, Vec3, Vec3),
 }
@@ -809,7 +813,7 @@ impl Ride {
         // Its wheels on the ground: the body stands its hubs' height up.
         let pos = [at.x as f64, at.y as f64 + rest_lift(&params) + 0.5, at.z as f64];
         let state = create_truck_state(&pos, heading, openphotex_sim::mtm2::gear::FIRST, Some(&params));
-        let mut ride = Ride { model: model.to_string(), state, params, owed: 0.0, shift: (false, false), on_stick: false, last: Default::default() };
+        let mut ride = Ride { model: model.to_string(), state, params, owed: 0.0, shift: (false, false), on_stick: false, taped: 0.0, last: Default::default() };
         ride.last = ride.pose();
         Some(ride)
     }
@@ -889,6 +893,32 @@ impl Ride {
         let forward = a.1.lerp(b.1, t).normalize_or(b.1);
         let up = a.2.lerp(b.2, t);
         (a.0.lerp(b.0, t), forward, (up - forward * up.dot(forward)).normalize_or(b.2))
+    }
+
+    /// How high its body stands over the ground at rest, ft.
+    pub fn lift(&self) -> f32 {
+        rest_lift(&self.params) as f32
+    }
+
+    /// Puts it where a tape has it: `place` the ground under its middle,
+    /// going at `velocity`. Its wheels roll with it, and its engine turns
+    /// over about as fast as it would there.
+    pub fn play(&mut self, place: glam::Mat4, velocity: Vec3, dt: f32) {
+        let [x, y, z] = [place.x_axis, place.y_axis, place.z_axis].map(|a| a.truncate().normalize_or_zero());
+        let at = place.w_axis.truncate() + y * self.lift();
+        self.state.matrix = [x.x, y.x, z.x, x.y, y.y, z.y, x.z, y.z, z.z].map(|v| v as f64);
+        self.push(at, velocity);
+        self.owed = 0.0;
+        self.last = self.pose();
+        let speed = velocity.dot(z);
+        let faster = speed > self.taped + 0.02;
+        self.taped = speed;
+        for t in &mut self.state.tires {
+            t.angle += (speed * dt) as f64 / self.params.tire_radius_ft;
+        }
+        let s = &mut self.state;
+        s.rpm = 1000.0 + (speed.abs() as f64 * 60.0).min(4500.0);
+        s.controls.throttle = if faster { 1.0 } else { 0.2 };
     }
 
     /// The front wheels' steer, rad, right above 0.
@@ -1003,7 +1033,7 @@ mod tests {
         let geometry = Mtm2TruckGeometry { wheel_anchors: None, scrape_points: None, tire_radius_ft: None, tire_width_ft: None };
         let params = create_truck_params(&geometry, &setup);
         let state = create_truck_state(&[0.0, rest_lift(&params), 0.0], 0.0, openphotex_sim::mtm2::gear::FIRST, Some(&params));
-        let mut r = Ride { model: String::new(), state, params, owed: 0.0, shift: (false, false), on_stick: false, last: Default::default() };
+        let mut r = Ride { model: String::new(), state, params, owed: 0.0, shift: (false, false), on_stick: false, taped: 0.0, last: Default::default() };
         let gas = Hands { gas: true, ..Default::default() };
         for _ in 0..3600 {
             if r.state.bvel[2] >= speed {

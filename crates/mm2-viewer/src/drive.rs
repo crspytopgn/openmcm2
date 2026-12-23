@@ -707,6 +707,62 @@ impl Drive {
         } else {
             self.upset = 0.0;
         }
+        self.show_truck();
+    }
+
+    /// Sets a monster truck down at `at` facing `way`, on the track or
+    /// what stands on it, at rest.
+    pub fn put_down(&mut self, at: Vec3, way: Vec3, terrain: &Terrain, world: &World, traffic: &mut Traffic) {
+        let Some(t) = &mut self.truck else { return };
+        let statics = traffic.first.min(world.solids.len());
+        let flat = Vec3::new(way.x, 0.0, way.z).normalize_or(Vec3::Z);
+        let right = right_of(Vec3::Y, flat);
+        // Clear of the highest ground under its wheels.
+        let floor = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (0.0, 0.0)]
+            .map(|(x, z)| at + right * (x * self.car.half_track) + flat * (z * self.car.half_base))
+            .map(|p| crate::traffic::ground_at(terrain, world, statics, p.x, p.z, Some(at.y + 6.0)).0)
+            .into_iter()
+            .fold(f32::MIN, f32::max);
+        if let Some(r) = crate::mtm_trucks::Ride::new(&t.model, Vec3::new(at.x, floor, at.z), flat) {
+            **t = r;
+        }
+        (self.behind, self.upset) = (None, 0.0);
+        self.show_truck();
+        self.put_car(traffic);
+    }
+
+    /// Holds a monster truck where it is until its race starts: only its
+    /// springs settle.
+    pub fn hold(&mut self, was: Vec3) {
+        let Some(t) = &mut self.truck else { return };
+        let (at, up) = (t.pose().0, t.velocity().y);
+        t.push(Vec3::new(was.x, at.y, was.z), Vec3::Y * up);
+        self.show_truck();
+    }
+
+    /// Where a monster truck is, for the race it is in.
+    pub fn carried(&self) -> Option<crate::race::Carried> {
+        let t = self.truck.as_ref()?;
+        let (at, forward, up) = (self.position, self.forward, self.up);
+        Some(crate::race::Carried {
+            at: at - up * t.lift(),
+            velocity: t.velocity(),
+            axes: glam::Mat3::from_cols(right_of(up, forward), up, forward),
+            airborne: t.airborne() >= 4.0,
+            half: [self.car.half_track + 1.0, self.car.half_base + 3.0],
+        })
+    }
+
+    /// Puts a monster truck where a tape has it: `place` the ground under
+    /// its middle, going at `velocity`.
+    pub fn play(&mut self, place: Mat4, velocity: Vec3, dt: f32) {
+        let Some(t) = &mut self.truck else { return };
+        t.play(place, velocity, dt);
+        self.show_truck();
+    }
+
+    fn show_truck(&mut self) {
+        let Some(t) = &self.truck else { return };
         let (at, forward, up) = t.seen();
         self.position = at;
         self.forward = forward;

@@ -521,6 +521,11 @@ impl Multi {
                 r.outfit = i.outfit.clone();
                 r.plate = i.plate;
             }
+            // This player's own monster truck, for free roam: the others
+            // see the bike that stands in for it.
+            if p.id == me {
+                r.bike.truck = self.roster.bikes.get(self.game.bike).and_then(|b| b.truck.clone());
+            }
             Some(r)
         };
         let rides: Vec<Option<Ride>> = players.iter().map(ride).collect();

@@ -997,6 +997,23 @@ impl Bike {
         self.o.ready = false;
     }
 
+    /// Moves the bike along with something else the player drives in its
+    /// place (a monster truck): its model's origin at `origin`, going at
+    /// `velocity`, upright and off the ground for its own tyres, so
+    /// nothing they do (dust, tracks, a crash) happens.
+    pub fn carry(&mut self, origin: Vec3, velocity: Vec3, axes: Mat3, airborne: bool) {
+        self.set_state(origin + axes * COM, velocity, axes, Vec3::ZERO, [0.0; 2]);
+        self.crash = None;
+        self.wreck = None;
+        self.hit = None;
+        self.airborne = airborne;
+        self.pending = 0.0;
+        for t in &mut self.tyres {
+            t.down = false;
+        }
+        self.upright_at = self.position;
+    }
+
     /// The heading, pitch and lean from the orientation (0x4ba1a0).
     fn update_angles(&mut self) {
         let m = self.orientation;
