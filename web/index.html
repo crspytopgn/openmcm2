@@ -1916,6 +1916,8 @@ async function useFolder(picked) {
     await fs.forgetGame().catch(() => {});
     await fs.keepGame(list).catch((e) => console.warn("game not kept", e));
   }
+  const missing = missingTracks(list);
+  if (missing) loader.note(MISSING_WHY(missing));
   go(list, false);
 }
 
@@ -2812,6 +2814,29 @@ const DEMO = {
 };
 const isDemo = (list) => !!list?.some(([p]) => p === DEMO.path);
 
+// The game's own tracks, by event folder. A "Minimum install" of MM2
+// leaves some of them on the CD, so a folder picked from one lacks them.
+const ORIGINAL_TRACKS = {
+  BAJA: ["BAJA01", "BAJA02", "BAJA03", "BAJA04", "BAJA05"],
+  ENDURO: ["AIRFIELD", "FARM", "OPENPIT", "SKILODGE", "TRAILER"],
+  NATIONAL: ["NAT01", "NAT02", "NAT03", "NAT04", "NAT05", "NAT06", "NAT07", "NAT08", "NAT09", "NAT10", "NAT11", "NAT12"],
+  QUARRIES: ["QUARRY01", "QUARRY02", "QUARRY03", "QUARRY04", "QUARRY05"],
+  SX: Array.from({ length: 17 }, (_, i) => `SX${String(i + 1).padStart(2, "0")}`),
+  TAG: ["TAG01", "TAG02", "TAG03"],
+};
+// How many of the game's own tracks a picked (or kept) full game lacks.
+function missingTracks(list) {
+  if (!list || isDemo(list)) return 0;
+  const have = new Set(list.map(([p]) => p.toUpperCase()));
+  return Object.entries(ORIGINAL_TRACKS).reduce(
+    (n, [dir, stems]) => n + stems.filter((t) => !have.has(`/GAME/TERAFORM/${dir}/${t}.ENV`)).length,
+    0,
+  );
+}
+const MISSING_WHY = (n) =>
+  `${n} of the game's tracks aren't in the folder you picked. A "Minimum install" of MM2 leaves them on the CD. ` +
+  "To get every track, forget these files and pick the CD's own folder or a CD image instead.";
+
 // The demo's installer, downloaded with a progress bar.
 async function fetchDemo() {
   const r = await fetch(DEMO.url);
@@ -3375,7 +3400,9 @@ function showReady() {
       : kept
         ? "a small download (about 60 MB)"
         : "comes with the Free Pack";
-  $("mm2state").textContent = demo ? "The MM2 demo" : kept ? "Your MM2 game files" : "No MM2 files kept";
+  const missing = missingTracks(kept);
+  $("mm2state").textContent = demo ? "The MM2 demo" : kept ? (missing ? `Your MM2 game files (${missing} tracks missing)` : "Your MM2 game files") : "No MM2 files kept";
+  $("mm2state").title = missing ? MISSING_WHY(missing) : "";
   $("forget").hidden = !kept;
   $("forget").textContent = demo ? "Remove the demo" : "Forget them";
   $("forget").title = demo

@@ -92,14 +92,24 @@ back on your bike. The Enduro tracks have the most, and the free tracks have
 a car park by the start plus planes, a helicopter, a blimp and a UFO. Works
 in the download and the browser.
 
-## Hidden extra: monster trucks
+## Add-on: monster trucks
+
+![A monster truck on a soccer pitch](site/img/trucks-poster.jpg)
 
 Turn on **Monster trucks** in Extras and Monster Truck Madness 2 trucks join
 the end of the bike list. Pick one and drive it in Practice or any race, on
 every track and stadium, against trucks the computer drives (or against
 bikes, with **Race trucks against bikes**). They have MTM2's own truck
 physics and engine sounds: springs, tyres, gears and engine. **C** changes
-the view, with MTM2's own cockpit from the trial or your own folder. The
+the view, with MTM2's own cockpit from the trial or your own folder.
+
+Four truck games are in the race mode list, on every track, against
+computer trucks: **Truck Tag** (don't be It), **Truck Soccer** (two teams, first
+to five), **Truck Freestyle** (points for air, flips and rolls) and
+**Summit Rumble** (hold the hill top).
+
+The quickest way in: **Get free trucks**, then **Race a truck**, on the
+launcher's or the play page's first page. The
 trucks come from your own MTM2 folder (fan trucks too), Microsoft's free
 MTM2 trial from the Internet Archive, or eight free trucks from
 [openmtm2.github.io](https://openmtm2.github.io/freepack/). The same site

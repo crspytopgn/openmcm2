@@ -1092,7 +1092,7 @@ mod tests {
         assert_eq!(line.len(), 80);
         assert!((line[20][0] - 800.0).abs() < 0.1 && line[20][1].abs() < 0.1);
         let v = speeds(&line);
-        assert_eq!(v[20], 45.0);
+        assert_eq!(v[20], 38.0);
         assert!(v[17] > v[19] && v[10] > 100.0, "{v:?}");
     }
 

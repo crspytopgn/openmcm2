@@ -1,3 +1,26 @@
+# OpenMCM2 0.9.15
+
+**Enhanced runs much faster, and better monster trucks.**
+
+* **Faster Enhanced.** Every Enhanced frame spent a lot of time working
+  out which ground is hidden behind hills. That check is now about 20
+  times cheaper, with the same picture. Browsers gain the most.
+* **Trucks steer straight away.** Your key press used to reach the wheels
+  about a third of a second late, then jump to full lock. The trucks now
+  steer the way Monster Truck Madness 2 does it, on keys and pads.
+* **Trucks slide less.** The tyres now use the grip of MTM2's Rookie skill
+  setting.
+* **MTM2's views.** Change View (C, or D-pad up) goes to the cockpit
+  first, then MTM2's seven chase views. The Helmet Cam button goes
+  straight in and out of the cockpit. The chase camera now follows a
+  turn the way MTM2's does.
+* **Cheaper to draw.** Trucks you can't see are no longer drawn, so
+  Enhanced has less to do on tracks with trucks parked.
+* **Missing tracks explained.** The play page says when the game folder
+  you picked is missing tracks (a Minimum install keeps them on the CD).
+* Good to know: the truck changes haven't been tested on a real pad or
+  in a browser yet. If something feels off, please say so.
+
 # OpenMCM2 0.9.14
 
 **Your laps reach the leaderboards.**

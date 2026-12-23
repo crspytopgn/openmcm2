@@ -778,7 +778,7 @@ impl Mtm2Ground for Ground<'_> {
     }
     fn rules(&self) -> Option<&Mtm2Rules> {
         static TRICKS: OnceLock<Mtm2Rules> = OnceLock::new();
-        // OpenMTM2's strengths.
+        // Enough to flip and spin a truck on purpose in Truck Freestyle.
         self.tricks.then(|| {
             TRICKS.get_or_init(|| Mtm2Rules {
                 air_pitch_control: Some(5.0),
