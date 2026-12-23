@@ -1,3 +1,26 @@
+# OpenMCM2 0.9.16
+
+**New: monster trucks you can race, on every track.**
+
+* **Race a truck in two clicks.** The launcher and the play page have a new
+  Monster trucks card: **Get free trucks**, then **Race a truck**. It's an
+  add-on, so nothing changes until you want it.
+* **On every map.** Trucks are now in the bike list, so you can drive one in
+  Practice or any race, supercross stadiums too. No more looking for parked
+  trucks.
+* **The computer drives trucks too.** Up to nine race you. Prefer bikes?
+  Turn on **Race trucks against bikes** in Extras.
+* **Four truck games,** in the race mode list. **Truck Tag**: don't be It.
+  **Truck Soccer**: two teams, first to five. **Truck Freestyle**: points for
+  air, flips and rolls. **Summit Rumble**: hold the top of the hill.
+* **Seven free tracks** made for Monster Truck Madness 2, for bikes and
+  trucks. They join the Nationals list.
+* Thanks to **Cale** for the trucks, to **Winterkill, Oops, JDAK, Nrrivas,
+  VJ and ZooN** for the tracks, and to **Juan Pablo Utreras** for OpenPhotex.
+  The trucks and tracks come from openmtm2.github.io, with their leave.
+* Good to know: trucks and the truck games are for single races, not online
+  or split screen, and truck laps don't go on the leaderboards.
+
 # OpenMCM2 0.9.15
 
 **Enhanced runs much faster, and better monster trucks.**
