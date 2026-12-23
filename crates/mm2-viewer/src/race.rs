@@ -60,6 +60,10 @@ pub const START_LEAD: f32 = 5.2;
 /// Over this long off the course in a race, a bike is put back on it
 /// (0x492ac0, 6.0 at 0x555c2c).
 pub const OFF_COURSE_RESET: f32 = 6.0;
+/// The same for a computer truck a player may be looking at, seconds, and
+/// how near that is, ft.
+const TRUCK_OFF_COURSE_RESET: f32 = 20.0;
+const TRUCK_SEEN: f32 = 600.0;
 /// A computer rider off the course this long is put back by its own
 /// controller (bike +0x11b4 in 0x415170, single-player races), s.
 pub const AI_OFF_COURSE_RESET: f32 = 5.0;
@@ -2313,6 +2317,17 @@ impl Racer {
         }
     }
 
+    /// The lap race's tracker picks up from where the rider stands. It
+    /// starts everyone from the start line and looks 100 ft on, so a truck
+    /// lined up further ahead was off the course until it was put back.
+    fn placed_at(&mut self, course: &Course, at: Vec3, way: Vec3) {
+        self.place = course.facing(at + way * 3.5, way).or(self.place);
+        self.status.progress = self.place;
+        self.status.placed = self.place;
+        self.status.on = self.place.is_some();
+        self.status.off = 0.0;
+    }
+
     /// Moves the course target past points the bike has reached, and counts
     /// laps over the finish line.
     fn track(&mut self, course: &Course, clock: f32, laps: u32, gates: bool) {
@@ -2751,6 +2766,10 @@ impl Race {
                 r.target = c.nearest(r.bike.position());
                 r.upright_target = None;
                 r.probe = Vec3::ZERO;
+                // The computer's trucks line up on the course itself.
+                if r.truck {
+                    r.placed_at(c, r.start.0, r.start.1);
+                }
             }
         }
         if let Some(d) = &mut self.dakar {
@@ -3021,9 +3040,17 @@ impl Race {
             };
             let right = Vec3::new(way.z, 0.0, -way.x).normalize_or(Vec3::X);
             let lanes: &[f32] = if wide >= 19.0 { &[-13.5, 0.0, 13.5] } else { &[-7.5, 7.5] };
+            let high = crate::mtm_tracks::course_height(mid.x, mid.z);
             for x in lanes {
                 let at = mid + right * *x;
-                spots.push((Vec3::new(at.x, crate::ride::ground(ground.terrain, at.x, at.z), at.z), way, *x));
+                let y = match high {
+                    Some(_) => mm2_physics::Ground::stand(ground, at.x, at.z),
+                    None => crate::ride::ground(ground.terrain, at.x, at.z),
+                };
+                // Not down the canyon a Monster Truck Madness 2 lap leaps.
+                if high.is_none_or(|h| (y - h).abs() < 8.0) || row > 40 {
+                    spots.push((Vec3::new(at.x, y, at.z), way, *x));
+                }
             }
             row += 1;
         }
@@ -3035,6 +3062,7 @@ impl Race {
             (r.truck, r.lane) = (true, lane * 0.6);
             if let Some(c) = &self.course {
                 r.target = c.nearest(at);
+                r.placed_at(c, at, way);
             }
             self.racers[i] = r;
         }
@@ -3198,6 +3226,7 @@ impl Race {
             let mut shells: Vec<Option<mm2_physics::collision::Solid>> =
                 (0..self.racers.len()).map(|i| if self.away(i) || self.racers[i].carried.is_some() { None } else { shell(&self.racers[i]) }).collect();
             let humans = self.humans();
+            let watching: Vec<Vec3> = humans.iter().map(|&h| self.racers[h].bike.position()).collect();
             if let Some(d) = &self.dakar {
                 for (i, r) in self.racers.iter_mut().enumerate() {
                     r.speed_cap = d.slowed(i).map(|kmh| kmh / 1.097_28 - 3.0);
@@ -3447,12 +3476,26 @@ impl Race {
                     if let Bike::Player(b) = &mut r.bike {
                         b.on_course = r.on_course || !halves;
                     }
+                    // A computer truck back on the course further along is
+                    // left to drive on: only the tracker had lost it.
+                    if r.truck && r.off_course > 0.5 {
+                        let way = r.bike.forward();
+                        let at = r.bike.position();
+                        if course.facing(at + way * 3.5, way).is_some_and(|p| course.way(p).dot(way) > 0.3) {
+                            r.placed_at(course, at, way);
+                            (r.on_course, r.off_course) = (true, 0.0);
+                        }
+                    }
+                    // It isn't whisked away in front of a player while it
+                    // finds its own way back, either.
+                    let near = |at: Vec3| watching.iter().any(|&w| flat(w - at).length() < TRUCK_SEEN);
+                    let wait = if r.truck && near(r.bike.position()) { TRUCK_OFF_COURSE_RESET } else { OFF_COURSE_RESET };
                     // Over 6 s off the course in a lap race (not practice),
                     // the player too is put back where they left it,
                     // crashed or not (0x492ac0 → 0x492cc0); the 3D numbers
                     // count down to it. Only the lap races' tracker
                     // (0x4eb170) counts the time off the course.
-                    if !self.practice && !free && self.gates.is_empty() && r.off_course > OFF_COURSE_RESET {
+                    if !self.practice && !free && self.gates.is_empty() && r.off_course > wait {
                         if let (Some(p), Bike::Player(b)) = (r.place, &mut r.bike) {
                             let (at, way) = (course.point(p), course.way(p));
                             b.reset(ground, at - way * 3.5, way);
@@ -4319,6 +4362,38 @@ mod tests {
         };
         assert_eq!(backwards(false), 1, "a human rider passes it backwards");
         assert_eq!(backwards(true), 0, "a computer rider must go its way");
+    }
+
+    /// A truck lined up well ahead of the start line is on the course from
+    /// the first step, not off it till it is put back.
+    #[test]
+    fn a_truck_lined_up_ahead_is_on_the_course() {
+        let terrain = mm2_formats::trn::Terrain {
+            kind: 1,
+            size: 9,
+            heights: vec![0.0; 81],
+            normals: vec![[0, 127, 0]; 81],
+            surfaces: vec![0; 81],
+            scale: 30.0,
+            textures: Vec::new(),
+            tiles: Vec::new(),
+        };
+        let world = mm2_physics::collision::World::default();
+        let zones = Default::default();
+        let ground = TrackGround { terrain: &terrain, world: &world, zones: &zones, edge: true };
+        let course = Course::new(&def()).unwrap();
+        // On the loop's far side, coming back.
+        let (at, way) = (Vec3::new(100.0, 0.0, 40.0), -Vec3::Z);
+        let probe = at + way * 3.5;
+        let start = course.start.unwrap();
+        assert!(!course.place_near(probe, start).0, "the tracker looks 100 ft on from the start");
+        let mut r = Racer::new(&ground, 0, (at, way), 1.0, Some(&Spec::default()));
+        r.status.off = 5.0;
+        r.placed_at(&course, at, way);
+        let place = r.status.progress.unwrap();
+        assert!(r.status.on && r.status.off == 0.0);
+        assert!(flat(course.point(place) - at).length() < 5.0);
+        assert!(course.place_near(probe, place).0);
     }
 
     #[test]

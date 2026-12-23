@@ -460,13 +460,30 @@ fn anchors(trk: &MtmTrk) -> Vec<[f64; 3]> {
         .collect()
 }
 
+/// The corners of a truck's body, which keep it off the ground when it
+/// rolls. Some fan-made trucks (the Carolina Jeep) leave them all at the
+/// middle, where a hit has nothing to turn on and the truck's place comes
+/// out as not a number: those get a plain body's, over their own wheels.
+fn hull(trk: &MtmTrk) -> Vec<[f64; 3]> {
+    let own: Vec<[f64; 3]> = trk.scrape_points.iter().map(|v| [v.x, v.y, v.z]).collect();
+    if own.iter().any(|p| p.iter().any(|v| v.abs() > 0.1)) {
+        return own;
+    }
+    let (front, back) = anchors(trk).iter().fold((0.0f64, 0.0f64), |(f, b), a| (f.max(a[2]), b.min(a[2])));
+    let (front, back) = (front + 2.8, back - 3.0);
+    [(3.4, 0.0, front), (3.4, 2.2, front), (2.6, 5.2, 2.1), (2.6, 5.2, -0.8), (3.4, 2.8, back), (3.4, 0.0, back)]
+        .into_iter()
+        .flat_map(|(x, y, z)| [[-x, y, z], [x, y, z]])
+        .collect()
+}
+
 /// The simulation's figures for truck `model`, and its name.
 pub fn spec(model: &str) -> Option<(Mtm2TruckParams, String)> {
     let pods = pods();
     let trk = manifest(&pods, &file_of(model)?)?;
     let geometry = Mtm2TruckGeometry {
         wheel_anchors: Some(anchors(&trk)),
-        scrape_points: Some(trk.scrape_points.iter().map(|v| [v.x, v.y, v.z]).collect()),
+        scrape_points: Some(hull(&trk)),
         tire_radius_ft: None,
         tire_width_ft: None,
     };
@@ -1086,6 +1103,38 @@ mod tests {
             r.run(&gas, &Flat, 1.0 / 60.0);
         }
         r
+    }
+
+    /// A fan-made truck whose body's corners are all at its middle gets a
+    /// plain body, and rolls over without its place becoming nonsense.
+    #[test]
+    fn a_truck_with_no_body_corners_gets_some() {
+        let file = |corner: &str| {
+            let mut text = String::from("MTM2 truckName\nJeep\n");
+            for i in 1..=12 {
+                text += &format!("Scrape point {i} body axis x,y,z\n{corner}\n");
+            }
+            match parse_truck_manifest(text.as_bytes(), Some("JEEP.TRK")) {
+                Ok(TruckManifest::Mtm(m)) => m,
+                other => panic!("{other:?}"),
+            }
+        };
+        let plain = hull(&file("0,0,0"));
+        assert_eq!(plain.len(), 12);
+        assert!(plain.iter().all(|p| p[0].abs() > 1.0));
+        assert_eq!(hull(&file("1,2,3")), vec![[1.0, 2.0, 3.0]; 12]);
+
+        // Dropped on its roof.
+        let mut r = truck(0.0);
+        r.params.scrape_points = plain;
+        r.state.pos[1] = 6.0;
+        for k in [0, 1, 3, 4, 6, 7] {
+            r.state.matrix[k] = -r.state.matrix[k];
+        }
+        for _ in 0..240 {
+            r.run(&Hands::default(), &Flat, 1.0 / 60.0);
+        }
+        assert!(r.state.pos.iter().all(|v| v.is_finite()), "{:?}", r.state.pos);
     }
 
     #[test]

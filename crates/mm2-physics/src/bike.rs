@@ -2975,6 +2975,26 @@ mod tests {
         assert!(bike.crash.is_none());
     }
 
+    /// Put on a bridge, the bike is on it and not on the ground below.
+    #[test]
+    fn settles_on_a_bridge() {
+        struct Bridge;
+        impl Ground for Bridge {
+            fn terrain(&self, _: f32, _: f32) -> (f32, Vec3) {
+                (0.0, Vec3::Y)
+            }
+            fn stand(&self, _: f32, _: f32) -> f32 {
+                70.0
+            }
+        }
+        let mut bike = Bike::new(&Bridge, Vec3::ZERO, Vec3::Z);
+        bike.original = true;
+        bike.settle(&Bridge);
+        assert!((bike.position.y - 70.0).abs() < 5.0, "{}", bike.position.y);
+        bike.reset(&Bridge, Vec3::new(5.0, 0.0, 5.0), Vec3::X);
+        assert!((bike.position.y - 70.0).abs() < 5.0, "{}", bike.position.y);
+    }
+
     #[test]
     fn held_at_the_gate_before_the_start() {
         let mut bike = Bike::new(&Flat, Vec3::ZERO, Vec3::Z);
