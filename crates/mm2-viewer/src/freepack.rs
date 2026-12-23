@@ -1066,6 +1066,10 @@ pub fn model(stem: &str) -> Option<(mm2_formats::slb::Model, Vec<(String, crate:
     if crate::mtm_trucks::is_truck(&stem) {
         return crate::mtm_trucks::model(&stem);
     }
+    // A monster truck game's ball, goals and signs.
+    if crate::party::is_model(&stem) {
+        return crate::party::model(&stem);
+    }
     // What stands on an MTM2 track.
     if crate::mtm_tracks::is_model(&stem) {
         return crate::mtm_tracks::model(&stem);

@@ -751,6 +751,8 @@ struct Ground<'a> {
     statics: usize,
     /// Where the probes look down from: a little over the truck.
     above: Cell<f32>,
+    /// The freestyle's handling in the air.
+    tricks: bool,
 }
 
 impl Mtm2Ground for Ground<'_> {
@@ -775,7 +777,16 @@ impl Mtm2Ground for Ground<'_> {
         &[]
     }
     fn rules(&self) -> Option<&Mtm2Rules> {
-        None
+        static TRICKS: OnceLock<Mtm2Rules> = OnceLock::new();
+        // OpenMTM2's strengths.
+        self.tricks.then(|| {
+            TRICKS.get_or_init(|| Mtm2Rules {
+                air_pitch_control: Some(5.0),
+                air_rotation_damping: Some(0.25),
+                ground_yaw_damping: Some(0.5),
+                ..openphotex_sim::mtm2::constants::MTM2_RULES.clone()
+            })
+        })
     }
     fn at_pose(&self, pos: &[f64; 3], _matrix: &[f64; 9]) {
         self.above.set(pos[1] as f32 + 12.0);
@@ -828,6 +839,9 @@ pub struct Ride {
     taped: f32,
     /// Its pose a step ago, for drawing between steps.
     last: (Vec3, Vec3, Vec3),
+    /// Gas and brake tip it in the air, and it spins more freely
+    /// (a freestyle).
+    pub tricks: bool,
 }
 
 impl Ride {
@@ -838,14 +852,19 @@ impl Ride {
         // Its wheels on the ground: the body stands its hubs' height up.
         let pos = [at.x as f64, at.y as f64 + rest_lift(&params) + 0.5, at.z as f64];
         let state = create_truck_state(&pos, heading, openphotex_sim::mtm2::gear::FIRST, Some(&params));
-        let mut ride = Ride { model: model.to_string(), state, params, owed: 0.0, shift: (false, false), on_stick: false, taped: 0.0, last: Default::default() };
+        let mut ride = Ride { model: model.to_string(), state, params, owed: 0.0, shift: (false, false), on_stick: false, taped: 0.0, last: Default::default(), tricks: false };
         ride.last = ride.pose();
         Some(ride)
     }
 
     /// Runs it on by `dt` under the driver's `hands`.
     pub fn update(&mut self, hands: &Hands, terrain: &Terrain, world: &World, statics: usize, dt: f32) {
-        self.run(hands, &Ground { terrain, world, statics, above: Cell::new(self.state.pos[1] as f32 + 12.0) }, dt);
+        self.run(hands, &Ground { terrain, world, statics, above: Cell::new(self.state.pos[1] as f32 + 12.0), tricks: self.tricks }, dt);
+    }
+
+    /// The same truck set down afresh as `at`.
+    pub fn replace(&mut self, at: Ride) {
+        *self = Ride { tricks: self.tricks, ..at };
     }
 
     fn run(&mut self, hands: &Hands, ground: &dyn Mtm2Ground, dt: f32) {
@@ -1058,7 +1077,7 @@ mod tests {
         let geometry = Mtm2TruckGeometry { wheel_anchors: None, scrape_points: None, tire_radius_ft: None, tire_width_ft: None };
         let params = create_truck_params(&geometry, &setup);
         let state = create_truck_state(&[0.0, rest_lift(&params), 0.0], 0.0, openphotex_sim::mtm2::gear::FIRST, Some(&params));
-        let mut r = Ride { model: String::new(), state, params, owed: 0.0, shift: (false, false), on_stick: false, taped: 0.0, last: Default::default() };
+        let mut r = Ride { model: String::new(), state, params, owed: 0.0, shift: (false, false), on_stick: false, taped: 0.0, last: Default::default(), tricks: false };
         let gas = Hands { gas: true, ..Default::default() };
         for _ in 0..3600 {
             if r.state.bvel[2] >= speed {

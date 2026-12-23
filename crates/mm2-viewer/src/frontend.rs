@@ -6,6 +6,7 @@
 //! buttons do follows `Mcm2.exe` (main menu `0x44c1d0`, single player tabs
 //! `0x44e600`, event page `0x44e830`, `0x44ee90` and `0x44f2c0`).
 
+use crate::party::Game;
 use crate::audio::Audio;
 use crate::movie::Movie;
 use crate::roster::{Ride, Roster};
@@ -1969,6 +1970,16 @@ impl Frontend {
         }
     }
 
+    /// The race modes the page lists for `event`, by number: the game's,
+    /// then the monster truck games with their add-on and a truck there.
+    fn mode_list(&self, event: EventKind) -> Vec<(u32, String)> {
+        let mut modes: Vec<(u32, String)> = MODES.iter().filter(|m| m.0 != GHOST || event != EventKind::Stunt).map(|m| (m.0, self.ui.lang(m.1))).collect();
+        if crate::mtm_trucks::on() && !crate::tweaks::more().split_screen && !crate::mtm_trucks::trucks().is_empty() {
+            modes.extend(Game::ALL.map(|g| (g.mode(), g.name().to_string())));
+        }
+        modes
+    }
+
     /// Takes the page's choices.
     fn read_event_page(&mut self) {
         let Screen::Single { page, .. } = &self.screen else {
@@ -1977,12 +1988,8 @@ impl Frontend {
         if page.index("LapsListBox").is_none() {
             return;
         }
-        let modes: Vec<u32> = MODES
-            .iter()
-            .map(|m| m.0)
-            .filter(|&m| m != GHOST || self.event != EventKind::Stunt)
-            .collect();
-        self.mode = modes[page.selected("RaceModeDropDown").min(modes.len() - 1)];
+        let modes = self.mode_list(self.event);
+        self.mode = modes[page.selected("RaceModeDropDown").min(modes.len() - 1)].0;
         let item = |name: &str| {
             page.get(name)
                 .and_then(|c| c.item())
@@ -2070,12 +2077,10 @@ impl Frontend {
         let tracks = self.shown_tracks(event);
         let lang = |id| self.ui.lang(id);
         let events: Vec<String> = EventKind::LIST.iter().map(|e| lang(e.1)).collect();
-        let modes: Vec<(u32, String)> = MODES
-            .iter()
-            .filter(|m| m.0 != GHOST || event != EventKind::Stunt)
-            .map(|m| (m.0, lang(m.1)))
-            .collect();
-        let laps_label = lang(if event == EventKind::Stunt {
+        let modes = self.mode_list(event);
+        // Its length is in minutes.
+        let game = Game::from_mode(self.mode);
+        let laps_label = lang(if event == EventKind::Stunt || game.is_some() {
             2351
         } else {
             2345
@@ -2101,6 +2106,7 @@ impl Frontend {
         // The more riders extra: up to its count on the gate in a single
         // event or practice; a series keeps the game's 11, as its points do.
         let most = match crate::tweaks::more().riders {
+            _ if game.is_some() => game.map_or(10, |g| g.rivals().1),
             n if n > 11 && self.mode != 2 => n - 1,
             _ => 10,
         };
@@ -2109,7 +2115,7 @@ impl Frontend {
             (0..=most).map(|n| n.to_string()).collect(),
             self.opponents.min(most) as usize,
         );
-        let (from, to) = if event == EventKind::Stunt {
+        let (from, to) = if event == EventKind::Stunt || game.is_some() {
             (2, 30)
         } else {
             (event.fewest_laps(), 20)
@@ -2158,7 +2164,7 @@ impl Frontend {
         // The boxes each race mode uses.
         let mode = self.mode;
         page.show("OpponentsControlBox", mode != GHOST);
-        page.show("ChkRecordRace", mode != GHOST);
+        page.show("ChkRecordRace", mode != GHOST && game.is_none());
         page.show("GhostBox", mode == GHOST);
         page.show_group(1011, mode != GHOST);
         page.show("LapsControlBox", mode != 0 && mode != GHOST);
@@ -2166,7 +2172,7 @@ impl Frontend {
         // Random gates are for Baja races (0x44f2c0): 10 to 30 of them,
         // the count, the race number and its arrows greyed while the box
         // is not ticked.
-        page.show("WaypointBox", event == EventKind::Baja && mode != GHOST);
+        page.show("WaypointBox", event == EventKind::Baja && mode != GHOST && game.is_none());
         use crate::gates::RandomGates;
         page.set_items(
             "LstNumGates",
@@ -2288,7 +2294,7 @@ impl Frontend {
                 _ => None,
             },
             net: None,
-            random_gates: (self.event == EventKind::Baja && self.mode != GHOST && self.random_gates)
+            random_gates: (self.event == EventKind::Baja && self.mode < GHOST && self.random_gates)
                 .then_some(crate::gates::RandomGates { count: self.gate_count, seed: self.seed }),
             mascot: false,
         })

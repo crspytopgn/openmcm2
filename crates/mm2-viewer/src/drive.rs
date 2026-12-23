@@ -683,7 +683,7 @@ impl Drive {
                 let flat = Vec3::new(forward.x, 0.0, forward.z).normalize_or(Vec3::Z);
                 let floor = crate::traffic::ground_at(terrain, world, statics, at.x, at.z, Some(at.y + 6.0)).0;
                 if let Some(r) = crate::mtm_trucks::Ride::new(&t.model, Vec3::new(at.x, floor, at.z), flat) {
-                    **t = r;
+                    t.replace(r);
                 }
             }
         } else {
@@ -706,11 +706,19 @@ impl Drive {
             .into_iter()
             .fold(f32::MIN, f32::max);
         if let Some(r) = crate::mtm_trucks::Ride::new(&t.model, Vec3::new(at.x, floor, at.z), flat) {
-            **t = r;
+            t.replace(r);
         }
         (self.behind, self.upset) = (None, 0.0);
         self.show_truck();
         self.put_car(traffic);
+    }
+
+    /// The truck for a monster truck game: in a freestyle the pedals tip
+    /// it in the air.
+    pub fn party(&mut self, game: crate::party::Game) {
+        if let Some(t) = &mut self.truck {
+            t.tricks = game == crate::party::Game::Freestyle;
+        }
     }
 
     /// Holds a monster truck where it is until its race starts: only its
