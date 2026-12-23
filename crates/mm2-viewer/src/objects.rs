@@ -123,6 +123,8 @@ const OWN_SIDES: usize = 14;
 /// A block's bounds and indices.
 type Block = (Vec3, Vec3, std::ops::Range<u32>);
 
+/// How far a monster truck reaches from its middle, wheels and all, ft.
+const TRUCK_REACH: f32 = 18.0;
 /// The still objects' blocks are this many ft a side.
 const BLOCK: f32 = 160.0;
 
@@ -220,6 +222,9 @@ pub struct ObjectMesh {
     /// block's bounds (drawing coordinates) and its indices. The moving
     /// models' triangles are a block that is always drawn.
     blocks: Vec<Vec<Block>>,
+    /// The draws that are one monster truck's alone, and which animated
+    /// model it is.
+    alone: Vec<Option<usize>>,
     pub animated: Vec<AnimatedModel>,
     /// For each animated model, its index in the animations it was built
     /// from.
@@ -1278,6 +1283,12 @@ impl ObjectMesh {
             mesh.add_blocks(&batches[&tagged]);
             // The texture's own name, and what the draw is for the trees.
             let name = tagged.split('\u{1}').next().unwrap_or_default().to_string();
+            // A monster truck's pictures are its own, so are their draws.
+            let first = batches[&tagged].first().filter(|_| name.starts_with("mtm:"));
+            mesh.alone.push(first.and_then(|&i| {
+                let node = mesh.vertices[i as usize].node & NODE;
+                mesh.animated.iter().position(|a| (a.first_node..a.first_node + a.frames.len() as u32).contains(&node))
+            }));
             mesh.lods.push(if tagged.ends_with(FAR_TAG) { 2 } else if tagged.ends_with(NEAR_TAG) { 1 } else { 0 });
             mesh.draw_pbr.push(
                 tagged
@@ -1953,6 +1964,10 @@ pub struct ObjectRenderer {
     _impostors: Option<crate::impostor::Impostors>,
     /// Each draw's blocks (ObjectMesh::blocks).
     blocks: Vec<Vec<Block>>,
+    /// The draws that are one monster truck's alone, and which animated
+    /// model it is: left out where that truck is out of sight. (The other
+    /// moving models' are always drawn.)
+    alone: Vec<Option<usize>>,
     /// What each view sees ([`ObjectRenderer::cull`]): runs of indices and
     /// their draw, for the camera and each sun cascade.
     seen: Vec<Vec<(std::ops::Range<u32>, usize)>>,
@@ -2710,6 +2725,7 @@ impl ObjectRenderer {
             impostor_draws,
             _impostors: impostors,
             blocks: mesh.blocks.clone(),
+            alone: mesh.alone.clone(),
             nodes,
             node_buffers,
             last_nodes: std::cell::RefCell::new(Vec::new()),
@@ -3045,6 +3061,12 @@ impl ObjectRenderer {
         let mut runs = Vec::new();
         let blocks = if slot > 0 && self.cast_sorted { &self.cast_blocks } else { &self.blocks };
         for (d, blocks) in blocks.iter().enumerate() {
+            // Where a truck is now, as a block around it.
+            let truck = self.alone.get(d).copied().flatten().and_then(|m| self.animated.get(m)).map(|a| {
+                let at = from_game(a.position());
+                [(at - Vec3::splat(TRUCK_REACH), at + Vec3::splat(TRUCK_REACH), self.draw_ranges[d].clone())]
+            });
+            let blocks: &[Block] = truck.as_ref().map_or(blocks, |b| b);
             let kind = self.lods.get(d).copied().unwrap_or(0);
             let wanted = |b: &&Block| {
                 let near = camera.clamp(b.0, b.1).distance(camera);

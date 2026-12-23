@@ -25,7 +25,7 @@ use openphotex::texture::palette_rank::{palette_candidates, PaletteCandidate, Pa
 use openphotex::texture::raw::{decode_raw_texture, raw_texture_side, DecodeRawTextureOptions, RawTextureFamily};
 use openphotex::truck::manifest::{parse_truck_manifest, TruckManifest};
 use openphotex::truck::mtm_trk::{MtmTrk, MTM_WHEEL_KEYS};
-use openphotex_sim::mtm2::truck::controls::{apply_joystick, apply_keyboard, ControlContext, JoystickInput, KeyInput};
+use openphotex_sim::mtm2::truck::controls::{apply_joystick, apply_keyboard, joystick_steer, rear_steer, ControlContext, JoystickInput, KeyInput};
 use openphotex_sim::mtm2::truck::dynamics::{post_step_truck, step_truck, StepContext};
 use openphotex_sim::mtm2::truck::params::{create_truck_params, Mtm2TruckGeometry, Mtm2TruckParams, Mtm2TruckSetup};
 use openphotex_sim::mtm2::truck::state::{create_truck_state, Mtm2TruckState};
@@ -755,6 +755,36 @@ impl Mtm2Ground for Ground<'_> {
     }
 }
 
+/// How far a trigger moves before it counts.
+const TRIGGER_DEAD: f32 = 0.05;
+/// The front wheels' lock, rad.
+const STEER_LOCK: f64 = openphotex_sim::mtm2::constants::CONTROLS.steer_lock;
+
+/// The skill setting whose grip the tyres have: MTM2's Rookie, where pulling
+/// away or braking takes nothing off the grip across. On its factory
+/// Intermediate a truck turned with the gas down slides half as long again,
+/// too much on this game's rougher ground.
+const GRIP_RULE: i32 = openphotex_sim::mtm2::constants::difficulty::ROOKIE;
+
+/// What the driver is holding. MTM2 moves the pedals and the wheels over
+/// time itself while a key is down, so it is given the keys as they are:
+/// eased first by the bike's own rule, a turn came a third of a second
+/// late and then went to full lock at once.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Hands {
+    pub gas: bool,
+    pub brake: bool,
+    pub left: bool,
+    pub right: bool,
+    /// Gear up and down.
+    pub shift: (bool, bool),
+    /// The stick off its middle, -1..1 (right above 0), as it stands: the
+    /// game's curve goes on here.
+    pub stick: Option<f32>,
+    /// The left and right triggers, 0..1.
+    pub triggers: [f32; 2],
+}
+
 /// A truck being driven.
 #[derive(Debug, Clone)]
 pub struct Ride {
@@ -765,6 +795,8 @@ pub struct Ride {
     /// Time not yet run, s.
     owed: f64,
     shift: (bool, bool),
+    /// Whether the stick steered it last.
+    on_stick: bool,
     /// Its pose a step ago, for drawing between steps.
     last: (Vec3, Vec3, Vec3),
 }
@@ -777,19 +809,27 @@ impl Ride {
         // Its wheels on the ground: the body stands its hubs' height up.
         let pos = [at.x as f64, at.y as f64 + rest_lift(&params) + 0.5, at.z as f64];
         let state = create_truck_state(&pos, heading, openphotex_sim::mtm2::gear::FIRST, Some(&params));
-        let mut ride = Ride { model: model.to_string(), state, params, owed: 0.0, shift: (false, false), last: Default::default() };
+        let mut ride = Ride { model: model.to_string(), state, params, owed: 0.0, shift: (false, false), on_stick: false, last: Default::default() };
         ride.last = ride.pose();
         Some(ride)
     }
 
-    /// Runs it on by `dt`: `throttle` and `brake` 0..1, `steer` -1..1
-    /// (right), with shift requests from the gear keys.
-    pub fn update(&mut self, throttle: f32, brake: f32, steer: f32, shift: (bool, bool), terrain: &Terrain, world: &World, statics: usize, dt: f32) {
-        let ground = Ground { terrain, world, statics, above: Cell::new(self.state.pos[1] as f32 + 12.0) };
+    /// Runs it on by `dt` under the driver's `hands`.
+    pub fn update(&mut self, hands: &Hands, terrain: &Terrain, world: &World, statics: usize, dt: f32) {
+        self.run(hands, &Ground { terrain, world, statics, above: Cell::new(self.state.pos[1] as f32 + 12.0) }, dt);
+    }
+
+    fn run(&mut self, hands: &Hands, ground: &dyn Mtm2Ground, dt: f32) {
         self.owed = (self.owed + dt as f64).min(0.25);
         // A shift asks once, on the key's press.
+        let shift = hands.shift;
         let edge = (shift.0 && !self.shift.0, shift.1 && !self.shift.1);
         self.shift = shift;
+        // A stick let go steers straight on; a key takes over from it.
+        let keyed = hands.left || hands.right;
+        let stick = hands.stick.or((self.on_stick && !keyed).then_some(0.0));
+        self.on_stick = hands.stick.is_some();
+        let pulled = hands.triggers.iter().any(|&t| t > TRIGGER_DEAD);
         let mut first = true;
         while self.owed >= STEP {
             self.owed -= STEP;
@@ -801,25 +841,32 @@ impl Ride {
             let forward_speed = if s.bvel[2] < CREEP { s.bvel[2].min(0.0) } else { s.bvel[2] };
             let ctx = ControlContext { dt: STEP, auto_shift: self.params.auto_shift, forward_speed, ..Default::default() };
             let keys = KeyInput {
-                accelerate: throttle > 0.5,
-                brake: brake > 0.5,
-                left: steer < -0.5,
-                right: steer > 0.5,
+                accelerate: hands.gas,
+                brake: hands.brake,
+                left: hands.left,
+                right: hands.right,
                 shift_up: first && edge.0,
                 shift_down: first && edge.1,
             };
             apply_keyboard(&mut s.controls, &keys, &ctx);
-            // A pad's stick and triggers, part way.
-            let analog = |v: f32| v != 0.0 && v.abs() < 0.99;
-            if analog(steer) || analog(throttle) || analog(brake) {
-                let j = JoystickInput { x: steer as f64, y: (brake - throttle) as f64, dead_zone: Some(0.05), shift_up: keys.shift_up, shift_down: keys.shift_down };
+            // A pad's triggers and stick go straight to the pedals and the
+            // wheels, as MTM2's joystick does.
+            if pulled {
+                let [brake, gas] = hands.triggers.map(|t| t as f64);
+                let (steer, rear) = (s.controls.steer, s.controls.rear_steer);
+                let j = JoystickInput { x: 0.0, y: brake - gas, dead_zone: Some(TRIGGER_DEAD as f64), ..Default::default() };
                 apply_joystick(&mut s.controls, &j, &ctx);
+                (s.controls.steer, s.controls.rear_steer) = (steer, rear);
+            }
+            if let Some(x) = stick {
+                s.controls.steer = (x.signum() as f64) * joystick_steer(x as f64, &ctx) * STEER_LOCK;
+                s.controls.rear_steer = rear_steer(s.controls.steer, false);
             }
             first = false;
-            let step = StepContext::new(&ground, true, 1, false);
-            ground.above.set(s.pos[1] as f32 + 12.0);
+            let step = StepContext::new(ground, true, GRIP_RULE, false);
+            ground.at_pose(&s.pos, &s.matrix);
             step_truck(s, &self.params, &step, STEP);
-            post_step_truck(s, &self.params, &ground, STEP);
+            post_step_truck(s, &self.params, ground, STEP);
         }
     }
 
@@ -914,6 +961,109 @@ impl Ride {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Level ground of the game's dirt.
+    struct Flat;
+
+    impl Mtm2Ground for Flat {
+        fn height(&self, _x: f64, _z: f64) -> f64 {
+            0.0
+        }
+        fn normal(&self, _x: f64, _z: f64, out: &mut [f64; 3]) {
+            *out = [0.0, 1.0, 0.0];
+        }
+        fn surface(&self, _x: f64, _y: f64, _z: f64) -> i32 {
+            200
+        }
+        fn water_level_ft(&self) -> Option<f64> {
+            None
+        }
+        fn weather(&self) -> i32 {
+            0
+        }
+        fn ramps(&self) -> &[SimRamp] {
+            &[]
+        }
+        fn rules(&self) -> Option<&Mtm2Rules> {
+            None
+        }
+    }
+
+    /// A truck of the game's usual build going `speed` ft/s.
+    fn truck(speed: f64) -> Ride {
+        let setup = Mtm2TruckSetup {
+            transfer_setting: None,
+            suspension: Some(1),
+            tire_cut: Some(1),
+            difficulty: Some(1),
+            cpu: Some(false),
+            auto_shift: Some(true),
+            sonic_track: Some(false),
+        };
+        let geometry = Mtm2TruckGeometry { wheel_anchors: None, scrape_points: None, tire_radius_ft: None, tire_width_ft: None };
+        let params = create_truck_params(&geometry, &setup);
+        let state = create_truck_state(&[0.0, rest_lift(&params), 0.0], 0.0, openphotex_sim::mtm2::gear::FIRST, Some(&params));
+        let mut r = Ride { model: String::new(), state, params, owed: 0.0, shift: (false, false), on_stick: false, last: Default::default() };
+        let gas = Hands { gas: true, ..Default::default() };
+        for _ in 0..3600 {
+            if r.state.bvel[2] >= speed {
+                break;
+            }
+            r.run(&gas, &Flat, 1.0 / 60.0);
+        }
+        r
+    }
+
+    #[test]
+    fn a_held_key_turns_the_wheels_at_once() {
+        let mut r = truck(50.0);
+        let right = Hands { gas: true, right: true, ..Default::default() };
+        r.run(&right, &Flat, 1.0 / 60.0);
+        assert!(r.steer() > 0.0);
+        // And then as MTM2 has it: no jump to full lock.
+        let mut last = r.steer();
+        for _ in 0..90 {
+            r.run(&right, &Flat, 1.0 / 60.0);
+            assert!(r.steer() >= last && r.steer() - last < 0.02, "{last} to {}", r.steer());
+            last = r.steer();
+        }
+        assert!((last as f64 - STEER_LOCK).abs() < 1e-6);
+        // Let go, straight again in a quarter of a second.
+        for _ in 0..16 {
+            r.run(&Hands { gas: true, ..Default::default() }, &Flat, 1.0 / 60.0);
+        }
+        assert_eq!(r.steer(), 0.0);
+    }
+
+    #[test]
+    fn a_stick_and_triggers_go_straight_to_the_truck() {
+        let mut r = truck(20.0);
+        let over = Hands { stick: Some(-1.0), triggers: [0.0, 1.0], ..Default::default() };
+        r.run(&over, &Flat, 1.0 / 60.0);
+        assert!((r.steer() as f64 + STEER_LOCK).abs() < 1e-6 && r.throttle() == 1.0);
+        r.run(&Hands { stick: Some(-0.5), ..over }, &Flat, 1.0 / 60.0);
+        assert!(r.steer() < 0.0 && r.steer() > -0.2);
+        r.run(&Hands::default(), &Flat, 1.0 / 60.0);
+        assert_eq!(r.steer(), 0.0);
+        // The brake's trigger stops it.
+        let speed = r.state.bvel[2];
+        for _ in 0..30 {
+            r.run(&Hands { triggers: [1.0, 0.0], ..Default::default() }, &Flat, 1.0 / 60.0);
+        }
+        assert!(r.state.bvel[2] < speed - 5.0);
+    }
+
+    #[test]
+    fn a_turn_at_speed_is_no_spin() {
+        for speed in [40.0, 60.0, 80.0] {
+            let mut r = truck(speed);
+            for i in 0..240 {
+                r.run(&Hands { gas: true, right: i < 60, ..Default::default() }, &Flat, 1.0 / 60.0);
+                let slide = r.state.bvel[0].atan2(r.state.bvel[2].abs()).to_degrees().abs();
+                assert!(slide < 20.0, "from {speed} ft/s: {slide}");
+            }
+        }
+    }
 
     /// With `MTM2_PODS` naming a folder of MTM2 archives with sounds in
     /// (the trial's SOUNDX.POD, a game's SOUND.POD or the free OSOUND.POD):

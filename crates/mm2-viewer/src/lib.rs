@@ -804,9 +804,14 @@ fn prepare() -> Result<Option<App>, BoxError> {
             let mut elapsed = 0.0;
             let mut k = 0usize;
             let mut driving: Option<drive::Drive> = None;
+            let mut truck_hands = mtm_trucks::Hands::default();
             // `--cab`: a monster truck is seen from its cab.
             if args.iter().any(|a| a == "--cab") {
                 mtm_cab::toggle();
+            }
+            // `--truck-view N`: from the Nth of the change view button's.
+            for _ in 0..flag("--truck-view").and_then(|n| n.parse().ok()).unwrap_or(0) {
+                mtm_cab::next_view();
             }
             while elapsed < seconds {
                 while next < frames.len() && frames[next] <= r.time + 1e-4 {
@@ -848,6 +853,8 @@ fn prepare() -> Result<Option<App>, BoxError> {
                     let codes = s.held(r.time + frame - script_at);
                     let held = |a| key_map.held_code(a, &codes);
                     let dt = frame;
+                    truck_hands.left = held(input::STEER_LEFT);
+                    truck_hands.right = held(input::STEER_RIGHT);
                     c = Controls {
                         throttle: held(input::ACCELERATE) as i32 as f32,
                         brake: held(input::BRAKE) as i32 as f32,
@@ -916,6 +923,7 @@ fn prepare() -> Result<Option<App>, BoxError> {
                 let gas = c.throttle;
                 let c = match &mut driving {
                     Some(d) => {
+                        d.hands = truck_hands;
                         d.update(c, &track.terrain, &track.world, &mut track.traffic, frame);
                         if let drive::Seat::Air(o) = d.seat {
                             pin_craft(track.objects.animated.get_mut(o), Some(d));
@@ -5056,7 +5064,7 @@ impl Film {
         let target = offscreen(&self.device, format, w, h);
         let view = target.create_view(&Default::default());
         let mut camera = Camera::looking_at(eye, renderer::from_game(chase.1));
-        camera.fov = race.fov();
+        camera.fov = mtm_cab::lens(self.drive.as_ref(), race.fov());
         if own_view {
             camera.roll = race.camera_roll();
         }
@@ -7582,9 +7590,10 @@ impl App {
             }
             // The Helmet Cam (F1), straight in and out; the next view
             // (Numpad 5, 0x467ec0).
-            // At a monster truck's wheel: into its cab, and out behind it.
+            // At a monster truck's wheel MTM2's views: one after the other,
+            // or straight into the cockpit and out again.
             Extra::HelmetCam | Extra::ChangeView if self.follow && self.drive.as_ref().is_some_and(|d| d.truck.is_some()) => {
-                let name = mtm_cab::toggle();
+                let name = if e == Extra::HelmetCam { mtm_cab::toggle() } else { mtm_cab::next_view() };
                 if let Some((_, hud)) = &mut self.hud {
                     hud.say(name);
                 }
@@ -7924,6 +7933,26 @@ impl App {
     #[cfg(not(feature = "pads"))]
     fn gamepad(&mut self, c: Controls) -> Controls {
         c
+    }
+
+    /// What the player holds at a monster truck's wheel (its gas and brake
+    /// come with the controls), after [`Self::controls`].
+    fn truck_hands(&self) -> mtm_trucks::Hands {
+        if !self.follow || self.drive.as_ref().is_none_or(|d| d.truck.is_none()) {
+            return Default::default();
+        }
+        #[cfg(feature = "pads")]
+        let triggers = self.pads.as_ref().map_or([0.0; 2], |p| [pad::Trigger::Left, pad::Trigger::Right].map(|t| p.trigger(t)));
+        #[cfg(not(feature = "pads"))]
+        let triggers = [0.0; 2];
+        mtm_trucks::Hands {
+            left: self.action_held(input::STEER_LEFT),
+            right: self.action_held(input::STEER_RIGHT),
+            // Off the bike's curve again: the truck has its own.
+            stick: Some(self.stick.steer).filter(|s| !s.is_nan() && *s != 0.0).map(f32::cbrt),
+            triggers,
+            ..Default::default()
+        }
     }
 
     /// The trick buttons (the game's buttons 6 and 7): the profile's keys
@@ -8498,9 +8527,11 @@ impl App {
             self.leave_vehicle(false);
         }
         let gas = controls.throttle;
+        let hands = self.truck_hands();
         // At the wheel, the bike waits with its brake on.
         let controls = match (&mut self.drive, &mut self.track) {
             (Some(d), Some(track)) => {
+                d.hands = hands;
                 d.update(controls, &track.terrain, &track.world, &mut track.traffic, dt);
                 if let drive::Seat::Air(o) = d.seat {
                     if let Some(a) = track.objects.animated.get_mut(o) {
@@ -8753,7 +8784,7 @@ impl App {
                 if self.follow {
                     state.camera =
                         Camera::looking_at(renderer::from_game(eye), renderer::from_game(target));
-                    state.camera.fov = r.fov();
+                    state.camera.fov = mtm_cab::lens(self.drive.as_ref(), r.fov());
                     state.camera.roll = r.camera_roll();
                     if let (Some(cab), Some(renderer)) = (self.drive.as_ref().and_then(mtm_cab::Cab::of), &state.renderer) {
                         state.camera = cab.camera(renderer.aspect());
