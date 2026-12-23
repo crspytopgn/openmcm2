@@ -94,13 +94,15 @@ in the download and the browser.
 
 ## Hidden extra: monster trucks
 
-Turn on **Monster trucks** in Extras and Monster Truck Madness 2 trucks park
-by the start of every outdoor track. In Practice or free roam, ride up to one
-and press **V** to drive it with MTM2's own truck physics and engine
-sounds: springs, tyres, gears and engine. **C** goes in and out of the cab
-view, with MTM2's own cockpit from the trial or your own folder. The trucks come from your own MTM2 folder (fan trucks too),
-Microsoft's free MTM2 trial from the Internet Archive, or eight free trucks
-from [openmtm2.github.io](https://openmtm2.github.io/freepack/). All are
+Turn on **Monster trucks** in Extras and Monster Truck Madness 2 trucks join
+the end of the bike list. Pick one and drive it in Practice or any race, on
+every track and stadium, against trucks the computer drives (or against
+bikes, with **Race trucks against bikes**). They have MTM2's own truck
+physics and engine sounds: springs, tyres, gears and engine. **C** changes
+the view, with MTM2's own cockpit from the trial or your own folder. The
+trucks come from your own MTM2 folder (fan trucks too), Microsoft's free
+MTM2 trial from the Internet Archive, or eight free trucks from
+[openmtm2.github.io](https://openmtm2.github.io/freepack/). All are
 fetched on your own computer; none come with OpenMCM2.
 
 ## No copy of MM2? Play with the free graphics

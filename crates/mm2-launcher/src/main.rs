@@ -4154,7 +4154,8 @@ impl Launcher {
     }
 }
 
-const ABOUT_TRUCKS: &str = "Off unless you turn it on. Monster Truck Madness 2 trucks parked by the start of every outdoor track. In Practice and free roam, ride up to one and press V (or the pad's D-pad down) to get in and drive it with MTM2's own truck physics: its springs, tyres, gears and engine, with MTM2's engine sounds. C (D-pad up) goes through MTM2's views, the cockpit first, drawn with MTM2's own art when you have the MTM2 trial or your own MTM2 folder. V again puts you back on your bike. The trucks come from your own MTM2 folder (with any fan trucks you added to it), the free MTM2 trial or the free trucks below. They stay on your computer and are never shared.";
+const ABOUT_TRUCKS: &str = "An add-on, off unless you turn it on. Monster Truck Madness 2 trucks go at the end of the bike list, as Monster Truck: NAME. Pick one and drive it in Practice or any race, on every track and stadium, with MTM2's own truck physics (its springs, tyres, gears and engine) and engine sounds. C (or the pad's D-pad up) changes the view, the cockpit first. The trucks come from your own MTM2 folder (with any fan trucks you added to it), the free MTM2 trial or the free trucks below. They stay on your computer and are never shared. Laps in a truck don't go on the leaderboards.";
+const ABOUT_BIKE_RIVALS: &str = "When you drive a truck, the computer drives trucks against you (up to nine). Turn this on to race a truck against bikes instead. Moto-Tag, Dakar, split screen and online races always have bikes.";
 const ABOUT_TRUCKS_TRIAL: &str = "Microsoft's free 1998 trial of Monster Truck Madness 2, downloaded from the Internet Archive (18 MB). Only its trucks, sounds and cockpit are kept: Executioner, Firestone, Snake Bite and Stinger, with MTM2's own engine sounds and cab view for every truck.";
 const ABOUT_TRUCKS_FREE: &str = "Eight trucks made by Cale (HD Truck Pack 2.1, repainted), from the standalone pack of the MTM2 remake at openmtm2.github.io, used with his leave, and the pack's engine sounds (free recordings), used when you have no MTM2 sounds. Downloaded from their site (16 MB).";
 
@@ -4167,9 +4168,12 @@ impl Launcher {
         let downloaded = trucks::count(&trucks::dir());
         let total = downloaded + own.unwrap_or(0);
         look::card(ui, icon::ICON_SPORTS_MOTORSPORTS, "Monster trucks", |ui| {
-            ui.checkbox(&mut self.settings.more.monster_trucks, "Monster trucks to drive").on_hover_text(ABOUT_TRUCKS);
+            ui.checkbox(&mut self.settings.more.monster_trucks, "Monster trucks").on_hover_text(ABOUT_TRUCKS);
+            ui.add_enabled(self.settings.more.monster_trucks, egui::Checkbox::new(&mut self.settings.more.bike_rivals, "Race trucks against bikes"))
+                .on_hover_text(ABOUT_BIKE_RIVALS)
+                .on_disabled_hover_text("Turn Monster trucks on first.");
             if total > 0 {
-                look::status(ui, true, &format!("{total} trucks ready"));
+                look::status(ui, true, &format!("{total} trucks ready. Pick one in the bike list."));
             } else {
                 look::note(ui, "No trucks yet.", ABOUT_TRUCKS);
             }

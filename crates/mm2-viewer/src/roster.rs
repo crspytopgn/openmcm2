@@ -520,6 +520,7 @@ mod tests {
     #[test]
     fn cut_paints_join_the_lists() {
         let b = |name: &str, model: &str, paint: &str| BikeChoice {
+            truck: None,
             name: name.into(),
             model: model.into(),
             ui_model: format!("ui{model}"),
@@ -561,6 +562,7 @@ mod label_tests {
 
     fn bike(name: &str) -> BikeChoice {
         BikeChoice {
+            truck: None,
             name: name.into(),
             model: String::new(),
             ui_model: String::new(),

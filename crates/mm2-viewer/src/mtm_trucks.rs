@@ -1,6 +1,6 @@
-//! Monster trucks (an extra, `--monster-trucks`, off by default): in
-//! Practice and free roam, Monster Truck Madness 2 trucks are parked by the
-//! start, and V by one gets in to drive it with that game's own truck
+//! Monster trucks (an extra, `--monster-trucks`, off by default): Monster
+//! Truck Madness 2 trucks are in the bike list, and the one picked is driven
+//! in Practice and races, on every track, with that game's own truck
 //! physics, as OpenPhotex (Apache-2.0, by Juan Pablo Utreras;
 //! `vendor/openphotex`) has it: its springs, tyres, gearbox and engine.
 //!
