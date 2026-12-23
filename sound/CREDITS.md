@@ -2,21 +2,22 @@
 
 Every Freesound recording used in `engine/` and `fx/`. CC0 clips need no credit (they are listed anyway). CC BY clips **must** be credited as below in any release.
 
-## Engines 125, 250 and 400: recordings by crspytopgn
+## Engines 125, 250 and 400: simulated with firing-order
 
-Every engine sound in the 125, 250 and 400 folders is cut from engine recordings made by **crspytopgn**, released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The rev-step loops the game plays (`engine.scl` beside `engine.ini`, files `fo125_*`, `fo250_*`, `fo400_*`) are OpenMCM2's own, rendered from simulated engines (a 125 and a 250 two-stroke, a 450 four-stroke) in [firing-order](https://github.com/Meenic/firing-order) by Meenic (MIT licence). No recording is used. The audio is released under CC0. The patch and renderer are in `tools/freepack/firing-order/`.
 
-- **Rev-step loops, played MX Bikes style** (`engine.scl` beside `engine.ini`, for versions after 0.7.8). These are the recordings as they are, with one loudness level per class.
-  - 125: the 2st125cc rev set and the SX125 idle.
-  - 250: TC250 and YZ250 on the gas, the TC250 idle, and the 2st125cc off-gas loops played lower.
-  - 400: crspytopgn's own YZ450F MX Bikes layout as it is.
-- **Whole samples in the original game's slots and take counts** (LowTorque, MidTorque, HighTorque, PowerBand, Sputter, Decel, Idle, Rev), played by earlier versions:
-  - 125: SX125, YZ125 and 2st125cc.
-  - 250: TC250, YZ250 and TC300 riding, and FC250 off the gas.
-  - 400: CRF450R, RM-Z450, YZ450F and 450cc.
-  - These are cut and tiled from steady stretches, with equal-power crossfades for the decel and rev chains, loudness matching and short fades.
+Credit line (optional): "125, 250 and 400 engine sounds made with firing-order by Meenic."
 
-Credit line: "Engine sounds (125, 250, 400) recorded by crspytopgn, CC BY 4.0."
+## Engines 125, 250 and 400, older versions: recordings by crspytopgn
+
+The whole samples in the original game's slots and take counts (LowTorque, MidTorque, HighTorque, PowerBand, Sputter, Decel, Idle, Rev), played by versions before 0.7.9, are cut from engine recordings made by **crspytopgn**, released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+
+- 125: SX125, YZ125 and 2st125cc.
+- 250: TC250, YZ250 and TC300 riding, and FC250 off the gas.
+- 400: CRF450R, RM-Z450, YZ450F and 450cc.
+- These are cut and tiled from steady stretches, with equal-power crossfades for the decel and rev chains, loudness matching and short fades.
+
+Credit line: "Older engine sounds (125, 250, 400) recorded by crspytopgn, CC BY 4.0."
 
 ## Engine 600: rendered with engine-sim
 
