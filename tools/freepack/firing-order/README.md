@@ -13,7 +13,9 @@ burn, and the pressure waves in the header, expansion chamber and silencer.
 - `Engine::hold(rpm)`, a dyno that holds the crank at set revs;
 - `--sched <engine> <out.f32> <schedule> [room] [gain]`: renders a schedule
   (`seconds throttle rpm_from rpm_to` per line, rpm 0 runs free) to mono
-  float32 at 48 kHz with a fixed level, no automatic gain.
+  float32 at 48 kHz with a fixed level, no automatic gain. `FO_WOBBLE` makes the
+  held revs wander (a share of the revs), `FO_HAND` makes the throttle snap shut
+  for 50-150 ms that often a second (pops and bangs on the gas).
 
 `make_sets.py` renders each class: seven on-gas loops and five off-gas loops
 held at set revs, plus a free-running idle. Each loop is a whole number of
