@@ -92,16 +92,29 @@ back on your bike. The Enduro tracks have the most, and the free tracks have
 a car park by the start plus planes, a helicopter, a blimp and a UFO. Works
 in the download and the browser.
 
-## Hidden extra: monster trucks
+## Add-on: monster trucks
 
-Turn on **Monster trucks** in Extras and Monster Truck Madness 2 trucks park
-by the start of every outdoor track. In Practice or free roam, ride up to one
-and press **V** to drive it with MTM2's own truck physics and engine
-sounds: springs, tyres, gears and engine. **C** goes in and out of the cab
-view, with MTM2's own cockpit from the trial or your own folder. The trucks come from your own MTM2 folder (fan trucks too),
-Microsoft's free MTM2 trial from the Internet Archive, or eight free trucks
-from [openmtm2.github.io](https://openmtm2.github.io/freepack/). All are
-fetched on your own computer; none come with OpenMCM2.
+![A monster truck on a soccer pitch](site/img/trucks-poster.jpg)
+
+Turn on **Monster trucks** in Extras and Monster Truck Madness 2 trucks join
+the end of the bike list. Pick one and drive it in Practice or any race, on
+every track and stadium, against trucks the computer drives (or against
+bikes, with **Race trucks against bikes**). They have MTM2's own truck
+physics and engine sounds: springs, tyres, gears and engine. **C** changes
+the view, with MTM2's own cockpit from the trial or your own folder.
+
+Four truck games are in the race mode list, on every track, against
+computer trucks: **Truck Tag** (don't be It), **Truck Soccer** (two teams, first
+to five), **Truck Freestyle** (points for air, flips and rolls) and
+**Summit Rumble** (hold the hill top).
+
+The quickest way in: **Get free trucks**, then **Race a truck**, on the
+launcher's or the play page's first page. The
+trucks come from your own MTM2 folder (fan trucks too), Microsoft's free
+MTM2 trial from the Internet Archive, or eight free trucks from
+[openmtm2.github.io](https://openmtm2.github.io/freepack/). The same site
+has seven free tracks, for trucks and bikes: they join the Nationals list,
+marked MTM2. All are fetched on your own computer; none come with OpenMCM2.
 
 ## No copy of MM2? Play with the free graphics
 
@@ -408,7 +421,10 @@ MM2_DATA="/path/to/Motocross Madness 2" cargo test
   in `vendor/openphotex` with its licence) to read MTM2's trucks and drive
   them with MTM2's truck physics. The eight free trucks are Cale's HD Truck
   Pack 2.1, downloaded from the OpenMTM2 project's site with his leave, with
-  that pack's engine sounds (Freesound recordings, CC0). MTM2's own engine
+  that pack's engine sounds (Freesound recordings, CC0). So are its seven
+  tracks, with their authors' leave: Cliffside and Wake Up! by Winterkill,
+  Gollypop by Oops, JDAK's Jaunt by JDAK, La Julia by Nrrivas, Lakebed
+  Extreme by VJ and Zo0NeTTe EURO by ZooN. MTM2's own engine
   sounds and cab view come from the free MTM2 trial or the player's own copy,
   on their machine. Thank you all.
 

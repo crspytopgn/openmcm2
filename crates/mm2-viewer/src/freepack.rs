@@ -1066,6 +1066,14 @@ pub fn model(stem: &str) -> Option<(mm2_formats::slb::Model, Vec<(String, crate:
     if crate::mtm_trucks::is_truck(&stem) {
         return crate::mtm_trucks::model(&stem);
     }
+    // A monster truck game's ball, goals and signs.
+    if crate::party::is_model(&stem) {
+        return crate::party::model(&stem);
+    }
+    // What stands on an MTM2 track.
+    if crate::mtm_tracks::is_model(&stem) {
+        return crate::mtm_tracks::model(&stem);
+    }
     // The first game's own scenery (its start gate, Baja arches).
     if let Some((model, images)) = crate::mm1_rides::scenery_model(&stem) {
         return Some((model, images.into_iter().map(|(n, w, h, rgba)| (n, image(w, h, &rgba))).collect()));
@@ -1338,6 +1346,9 @@ fn split_blades(stem: &str, model: &mut mm2_formats::slb::Model) {
 /// its shape alone, as a solid object's collision).
 pub fn model_shape(stem: &str) -> Option<mm2_formats::slb::Model> {
     let stem = stem.trim().to_ascii_lowercase();
+    if crate::mtm_tracks::is_model(&stem) {
+        return crate::mtm_tracks::shape(&stem);
+    }
     if let Some((model, _, _)) = shape(&stem) {
         return Some(model);
     }

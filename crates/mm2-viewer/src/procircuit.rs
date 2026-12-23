@@ -828,6 +828,7 @@ impl Item {
             four_stroke: self.four_stroke,
             own: self.own(),
             sizes: Vec::new(),
+            truck: None,
         }
     }
 

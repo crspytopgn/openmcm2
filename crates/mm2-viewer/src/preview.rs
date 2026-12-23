@@ -23,12 +23,16 @@ const TURN: f32 = std::f32::consts::FRAC_PI_8;
 /// eye rises a pixel down, between 1 and 10 ft (0x44fae0).
 const DRAG_TURN: f32 = std::f32::consts::PI / 200.0;
 const DRAG_RISE: f32 = 0.1;
+/// A monster truck, 20 ft long, beside a bike's 7.
+const TRUCK_SIZE: f32 = 0.45;
 
 pub struct Preview {
     ride: Ride,
     /// The window on the 640×480 screen.
     pub window: [f32; 4],
     objects: ObjectRenderer,
+    /// A monster truck in the bike's place: how high its body stands.
+    truck: Option<f32>,
     globals: wgpu::Buffer,
     depth: Option<(wgpu::TextureView, u32, u32)>,
     /// The depth view's texture, destroyed when it is made anew or the
@@ -79,21 +83,32 @@ impl Preview {
         };
         // The free pack's outfits go on its own rider.
         let rider = crate::freepack::outfit_model(&ride.outfit).map_or("UIRider.mcf".to_string(), |m| format!("ui{m}"));
-        let animations = [
-            place(&ride.bike.ui_model, "WaitB"),
-            place(&rider, "WaitR"),
-        ];
-        let skins = [
-            Some(format!("{PLATE}{}:{}", ride.plate, ride.bike.texture)),
-            Some(ride.outfit.clone()),
-        ];
+        // A monster truck turns alone, with no rider by it.
+        let truck: Vec<scn::Placement> = (ride.bike.truck.iter())
+            .map(|t| scn::Placement {
+                model: t.clone(),
+                position: [0.0; 3],
+                look: [0.0, 0.0, 1.0],
+                up: [0.0, 1.0, 0.0],
+                scale: [1.0; 3],
+                lighting: Default::default(),
+            })
+            .collect();
+        let (animations, skins) = if truck.is_empty() {
+            (
+                vec![place(&ride.bike.ui_model, "WaitB"), place(&rider, "WaitR")],
+                vec![Some(format!("{PLATE}{}:{}", ride.plate, ride.bike.texture)), Some(ride.outfit.clone())],
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let archives = std::slice::from_ref(bike_res);
         let textures = [("BIKE.RES", bike_res.clone())];
         let mesh = ObjectMesh::build(
             &[],
             (0..0, &[]),
             &[],
-            &[],
+            &truck,
             &animations,
             &skins,
             archives,
@@ -109,6 +124,7 @@ impl Preview {
         Some(Preview {
             window: VIEWPORT,
             ride: ride.clone(),
+            truck: ride.bike.truck.as_deref().map(crate::mtm_trucks::lift),
             objects,
             globals,
             depth: None,
@@ -199,10 +215,18 @@ impl Preview {
         if turning {
             self.angle += TURN * dt;
         }
-        self.idle_step(time);
+        if self.truck.is_none() {
+            self.idle_step(time);
+        }
         let turn = Mat4::from_rotation_y(self.angle);
-        self.objects.set_place(0, turn);
-        self.objects.set_place(1, turn);
+        if let Some(lift) = self.truck {
+            // Small enough for the window.
+            let size = Mat4::from_scale(Vec3::splat(TRUCK_SIZE));
+            self.objects.set_place(0, turn * size * Mat4::from_translation(Vec3::Y * lift));
+        } else {
+            self.objects.set_place(0, turn);
+            self.objects.set_place(1, turn);
+        }
 
         // The window in pixels, as the sprites letterbox the screen.
         let scale = (width as f32 / 640.0).min(height as f32 / 480.0);

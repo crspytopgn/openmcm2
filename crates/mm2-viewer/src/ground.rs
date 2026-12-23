@@ -40,6 +40,15 @@ impl Ground for TrackGround<'_> {
         )
     }
 
+    fn stand(&self, x: f32, z: f32) -> f32 {
+        let h = ride::ground(self.terrain, x, z);
+        // Only the Monster Truck Madness 2 tracks have a course off the
+        // terrain and say how high it runs.
+        let Some(course) = crate::mtm_tracks::course_height(x, z) else { return h };
+        let top = h.max(course + 8.0);
+        self.world.crossing(Vec3::new(x, top, z), Vec3::new(x, h - 0.1, z)).map_or(h, |c| c.point.y)
+    }
+
     fn edge(&self) -> Option<(f32, f32)> {
         let side = (self.terrain.size - 1) as f32 * self.terrain.scale;
         self.edge.then_some((side, side))
@@ -171,7 +180,7 @@ pub fn solids(
         // The Free Pack's start gate is one still model, but it drops as
         // the original's animated `StartGate` does, and that one is never
         // solid: as a solid its standing bars pen the riders in.
-        if skip.as_deref() == Some(&*stem) || crate::freepack::is_gate(&p.model) {
+        if skip.as_deref() == Some(&*stem) || crate::freepack::is_gate(&p.model) || crate::mtm_tracks::passes(&stem) {
             continue;
         }
         let i = match cache.iter().position(|(n, _)| *n == stem) {
@@ -221,7 +230,7 @@ pub fn solids(
 
 /// A model's own faces as its collision (0x4336e0, 0x42d7e0): the first
 /// level of detail, each face facing the way its vertices' normals do.
-fn mesh_collision(model: &slb::Model) -> Option<col::Collision> {
+pub fn mesh_collision(model: &slb::Model) -> Option<col::Collision> {
     let lod = model.lods.first()?;
     let mut vertices: Vec<Vec3> = Vec::new();
     let mut faces = Vec::new();

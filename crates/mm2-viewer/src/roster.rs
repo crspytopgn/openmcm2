@@ -25,6 +25,10 @@ pub struct BikeChoice {
     /// box (ours): the bike is listed once, and `cc` is the size picked.
     /// Empty for the game's bikes, which come in their own sizes.
     pub sizes: Vec<FreeSize>,
+    /// A monster truck to drive in the bike's place (an extra): its model
+    /// ([`crate::mtm_trucks`]). The rest is the bike that stands in for it
+    /// where a truck can't go.
+    pub truck: Option<String>,
 }
 
 /// One engine size of a Free Pack bike.
@@ -47,6 +51,19 @@ impl BikeChoice {
     /// Whether `name` (as a profile keeps it) is this bike, in any size.
     pub fn named(&self, name: &str) -> bool {
         self.name == name || self.sizes.iter().any(|s| s.name == name)
+    }
+
+    /// Monster truck `model`, called `name`, with this bike to stand in
+    /// for it.
+    pub fn with_truck(&self, model: String, name: &str) -> BikeChoice {
+        BikeChoice {
+            name: format!("Monster Truck: {name}"),
+            ui_model: model.clone(),
+            truck: Some(model),
+            own: false,
+            sizes: Vec::new(),
+            ..self.clone()
+        }
     }
 
     /// A Free Pack bike in the size nearest `cc`; the game's bikes keep
@@ -162,6 +179,7 @@ impl Roster {
         }
         roster.add_mm1();
         roster.add_free();
+        roster.add_trucks();
         roster
     }
 
@@ -222,6 +240,7 @@ impl Roster {
                     four_stroke: b.four_stroke,
                     own: false,
                     sizes: vec![size],
+                    truck: None,
                 }),
             }
         }
@@ -257,6 +276,7 @@ impl Roster {
                 four_stroke: false,
                 own: true,
                 sizes: Vec::new(),
+                truck: None,
             });
         }
         for (file, name) in own_files(game, "RIDERS") {
@@ -278,10 +298,23 @@ impl Roster {
                 four_stroke: false,
                 own: false,
                 sizes: Vec::new(),
+                truck: None,
             });
         }
         for (name, file) in crate::mm1_rides::outfits() {
             self.outfits.push(Outfit { name, file });
+        }
+    }
+
+    /// The monster trucks (an extra, [`crate::mtm_trucks`]), last: each
+    /// stands on the list's first bike.
+    fn add_trucks(&mut self) {
+        if !crate::mtm_trucks::on() {
+            return;
+        }
+        let Some(first) = self.bikes.first().cloned() else { return };
+        for t in crate::mtm_trucks::trucks() {
+            self.bikes.push(first.with_truck(t.model, &t.name));
         }
     }
 
@@ -308,7 +341,7 @@ impl Roster {
 
     /// Whether bike `i` is one of the Free Pack's.
     pub fn free_bike(&self, i: usize) -> bool {
-        i >= self.free_from.0 && i < self.bikes.len()
+        i >= self.free_from.0 && self.bikes.get(i).is_some_and(|b| b.truck.is_none())
     }
 
     /// Whether outfit `i` is one of the Free Pack's.
@@ -416,6 +449,7 @@ fn bikes(text: &str) -> Vec<BikeChoice> {
                 four_stroke: key("BikeFourStroke").is_some_and(|v| v.trim() == "1"),
                 own: false,
                 sizes: Vec::new(),
+                truck: None,
             });
         }
     }
@@ -486,6 +520,7 @@ mod tests {
     #[test]
     fn cut_paints_join_the_lists() {
         let b = |name: &str, model: &str, paint: &str| BikeChoice {
+            truck: None,
             name: name.into(),
             model: model.into(),
             ui_model: format!("ui{model}"),
@@ -527,6 +562,7 @@ mod label_tests {
 
     fn bike(name: &str) -> BikeChoice {
         BikeChoice {
+            truck: None,
             name: name.into(),
             model: String::new(),
             ui_model: String::new(),

@@ -1,6 +1,6 @@
-//! Monster trucks (an extra, `--monster-trucks`, off by default): in
-//! Practice and free roam, Monster Truck Madness 2 trucks are parked by the
-//! start, and V by one gets in to drive it with that game's own truck
+//! Monster trucks (an extra, `--monster-trucks`, off by default): Monster
+//! Truck Madness 2 trucks are in the bike list, and the one picked is driven
+//! in Practice and races, on every track, with that game's own truck
 //! physics, as OpenPhotex (Apache-2.0, by Juan Pablo Utreras;
 //! `vendor/openphotex`) has it: its springs, tyres, gearbox and engine.
 //!
@@ -68,7 +68,7 @@ pub fn is_truck(model: &str) -> bool {
 
 /// The folders trucks are read from: the player's MTM2 folder first, then
 /// the downloaded ones.
-fn folders() -> Vec<PathBuf> {
+pub fn folders() -> Vec<PathBuf> {
     let mut out = Vec::new();
     let own = &crate::tweaks::more().mtm2_folder;
     if !own.is_empty() {
@@ -151,6 +151,11 @@ pub struct Pods {
 }
 
 impl Pods {
+    /// These archives and no others (a track's).
+    pub fn only(files: &[PathBuf]) -> Pods {
+        Pods::of(files.iter().filter_map(|p| Pod::open(p)).collect())
+    }
+
     pub fn mount(folders: &[PathBuf]) -> Pods {
         let mut pods = Vec::new();
         for dir in folders {
@@ -167,8 +172,18 @@ impl Pods {
                 let stand_in = FREE_PODS.contains(&name.as_str());
                 (listed.iter().position(|l| *l == name).unwrap_or(usize::MAX), stand_in, name)
             });
+            // The free tracks' archives have no trucks (crate::mtm_tracks).
+            files.retain(|p| !crate::mtm_tracks::is_track_pod(p));
             pods.extend(files.iter().filter_map(|p| Pod::open(p)));
         }
+        let pods = Pods::of(pods);
+        if !pods.pods.is_empty() {
+            eprintln!("monster trucks: {} archives, {} files", pods.pods.len(), pods.merged.entries.len());
+        }
+        pods
+    }
+
+    fn of(pods: Vec<Pod>) -> Pods {
         let mut index = HashMap::new();
         let mut merged = PodArchive {
             format: pods.first().map_or(openphotex::pod::PodFormat::Pod1, |p| p.archive.format),
@@ -190,9 +205,6 @@ impl Pods {
                 e.index = merged.entries.len();
                 merged.entries.push(e);
             }
-        }
-        if !pods.is_empty() {
-            eprintln!("monster trucks: {} archives, {} files", pods.len(), merged.entries.len());
         }
         Pods { pods, index, merged, engine: std::sync::OnceLock::new() }
     }
@@ -380,8 +392,8 @@ fn unpack_trial_in_browser() {
 pub struct Truck {
     /// Its model's name here, `mtm_<file>.slt`.
     pub model: String,
-    /// How high its body stands over level ground, ft.
-    pub lift: f32,
+    /// What the game calls it.
+    pub name: String,
 }
 
 /// Every truck the archives hold whose body is there too.
@@ -395,9 +407,19 @@ pub fn trucks() -> Vec<Truck> {
             pods.entry(&model_path(body))?;
             let stem = file.rsplit_once('.').map_or(file.as_str(), |(s, _)| s);
             let model = format!("{PREFIX}{}.slt", stem.to_ascii_lowercase());
-            Some(Truck { lift: lift(&model), model })
+            let name = trk.truck_name.trim();
+            let name = if name.is_empty() { stem } else { name }.to_string();
+            Some(Truck { model, name })
         })
         .collect()
+}
+
+/// A truck for each of `n` rivals of the player's `mine`, all different
+/// while they last.
+pub fn rivals(mine: &str, n: usize) -> Vec<String> {
+    let all = trucks();
+    let from = all.iter().position(|t| t.model.eq_ignore_ascii_case(mine)).unwrap_or(0);
+    (1..=n).filter_map(|k| Some(all.get((from + k) % all.len().max(1))?.model.clone())).collect()
 }
 
 /// The truck file a model name is (`mtm_execute.slt` is `EXECUTE.TRK`).
@@ -473,10 +495,10 @@ fn rest_lift(p: &Mtm2TruckParams) -> f64 {
 
 /// A model's triangles, in the game's axes (feet, y up, z forward): each
 /// group's texture (or flat colour), positions and texture coordinates.
-struct Part {
-    groups: Vec<(Look, Vec<[f32; 3]>, Vec<[f32; 2]>)>,
+pub struct Part {
+    pub groups: Vec<(Look, Vec<[f32; 3]>, Vec<[f32; 2]>)>,
     /// Each corner's normal, smoothed as MTM2's remake does (below).
-    normals: Vec<Vec<[f32; 3]>>,
+    pub normals: Vec<Vec<[f32; 3]>>,
 }
 
 /// The crease past which faces meeting at a corner keep their own
@@ -528,14 +550,19 @@ fn smooth_normals(groups: &[(Look, Vec<[f32; 3]>, Vec<[f32; 2]>)]) -> Vec<Vec<[f
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Look {
+pub enum Look {
     Texture(String, bool),
     Flat([u8; 3]),
 }
 
-fn read_part(pods: &Pods, name: &str) -> Option<Part> {
+pub fn read_part(pods: &Pods, name: &str) -> Option<Part> {
     let bytes = pods.read(&model_path(name))?;
-    let bin = parse_bin(&bytes).ok()?;
+    let mut bin = parse_bin(&bytes).ok()?;
+    // A moving model only names its frames: stand it as the first one.
+    if bin.kind == BinKind::Animated {
+        let first = bin.frame_names.iter().find_map(|n| pods.read(&model_path(n)))?;
+        bin = parse_bin(&first).ok()?;
+    }
     if bin.kind != BinKind::Mrgl || !bin.vertex_list_valid {
         return None;
     }
@@ -597,7 +624,7 @@ pub fn flat_shapes(pods: &Pods, name: &str) -> Vec<([u8; 3], Vec<[f32; 2]>)> {
 }
 
 /// A texture of the archives, RGBA, with its size.
-fn texture(pods: &Pods, name: &str, cutout: bool) -> Option<(u32, u32, Vec<u8>)> {
+pub fn texture(pods: &Pods, name: &str, cutout: bool) -> Option<(u32, u32, Vec<u8>)> {
     let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
     let stem = stem.rsplit_once('.').map_or(stem, |(s, _)| s).to_ascii_uppercase();
     let raw_name = format!("{stem}.RAW");
@@ -724,6 +751,8 @@ struct Ground<'a> {
     statics: usize,
     /// Where the probes look down from: a little over the truck.
     above: Cell<f32>,
+    /// The freestyle's handling in the air.
+    tricks: bool,
 }
 
 impl Mtm2Ground for Ground<'_> {
@@ -748,7 +777,16 @@ impl Mtm2Ground for Ground<'_> {
         &[]
     }
     fn rules(&self) -> Option<&Mtm2Rules> {
-        None
+        static TRICKS: OnceLock<Mtm2Rules> = OnceLock::new();
+        // Enough to flip and spin a truck on purpose in Truck Freestyle.
+        self.tricks.then(|| {
+            TRICKS.get_or_init(|| Mtm2Rules {
+                air_pitch_control: Some(5.0),
+                air_rotation_damping: Some(0.25),
+                ground_yaw_damping: Some(0.5),
+                ..openphotex_sim::mtm2::constants::MTM2_RULES.clone()
+            })
+        })
     }
     fn at_pose(&self, pos: &[f64; 3], _matrix: &[f64; 9]) {
         self.above.set(pos[1] as f32 + 12.0);
@@ -797,8 +835,13 @@ pub struct Ride {
     shift: (bool, bool),
     /// Whether the stick steered it last.
     on_stick: bool,
+    /// Its speed on a tape's last frame, ft/s.
+    taped: f32,
     /// Its pose a step ago, for drawing between steps.
     last: (Vec3, Vec3, Vec3),
+    /// Gas and brake tip it in the air, and it spins more freely
+    /// (a freestyle).
+    pub tricks: bool,
 }
 
 impl Ride {
@@ -809,14 +852,19 @@ impl Ride {
         // Its wheels on the ground: the body stands its hubs' height up.
         let pos = [at.x as f64, at.y as f64 + rest_lift(&params) + 0.5, at.z as f64];
         let state = create_truck_state(&pos, heading, openphotex_sim::mtm2::gear::FIRST, Some(&params));
-        let mut ride = Ride { model: model.to_string(), state, params, owed: 0.0, shift: (false, false), on_stick: false, last: Default::default() };
+        let mut ride = Ride { model: model.to_string(), state, params, owed: 0.0, shift: (false, false), on_stick: false, taped: 0.0, last: Default::default(), tricks: false };
         ride.last = ride.pose();
         Some(ride)
     }
 
     /// Runs it on by `dt` under the driver's `hands`.
     pub fn update(&mut self, hands: &Hands, terrain: &Terrain, world: &World, statics: usize, dt: f32) {
-        self.run(hands, &Ground { terrain, world, statics, above: Cell::new(self.state.pos[1] as f32 + 12.0) }, dt);
+        self.run(hands, &Ground { terrain, world, statics, above: Cell::new(self.state.pos[1] as f32 + 12.0), tricks: self.tricks }, dt);
+    }
+
+    /// The same truck set down afresh as `at`.
+    pub fn replace(&mut self, at: Ride) {
+        *self = Ride { tricks: self.tricks, ..at };
     }
 
     fn run(&mut self, hands: &Hands, ground: &dyn Mtm2Ground, dt: f32) {
@@ -889,6 +937,32 @@ impl Ride {
         let forward = a.1.lerp(b.1, t).normalize_or(b.1);
         let up = a.2.lerp(b.2, t);
         (a.0.lerp(b.0, t), forward, (up - forward * up.dot(forward)).normalize_or(b.2))
+    }
+
+    /// How high its body stands over the ground at rest, ft.
+    pub fn lift(&self) -> f32 {
+        rest_lift(&self.params) as f32
+    }
+
+    /// Puts it where a tape has it: `place` the ground under its middle,
+    /// going at `velocity`. Its wheels roll with it, and its engine turns
+    /// over about as fast as it would there.
+    pub fn play(&mut self, place: glam::Mat4, velocity: Vec3, dt: f32) {
+        let [x, y, z] = [place.x_axis, place.y_axis, place.z_axis].map(|a| a.truncate().normalize_or_zero());
+        let at = place.w_axis.truncate() + y * self.lift();
+        self.state.matrix = [x.x, y.x, z.x, x.y, y.y, z.y, x.z, y.z, z.z].map(|v| v as f64);
+        self.push(at, velocity);
+        self.owed = 0.0;
+        self.last = self.pose();
+        let speed = velocity.dot(z);
+        let faster = speed > self.taped + 0.02;
+        self.taped = speed;
+        for t in &mut self.state.tires {
+            t.angle += (speed * dt) as f64 / self.params.tire_radius_ft;
+        }
+        let s = &mut self.state;
+        s.rpm = 1000.0 + (speed.abs() as f64 * 60.0).min(4500.0);
+        s.controls.throttle = if faster { 1.0 } else { 0.2 };
     }
 
     /// The front wheels' steer, rad, right above 0.
@@ -1003,7 +1077,7 @@ mod tests {
         let geometry = Mtm2TruckGeometry { wheel_anchors: None, scrape_points: None, tire_radius_ft: None, tire_width_ft: None };
         let params = create_truck_params(&geometry, &setup);
         let state = create_truck_state(&[0.0, rest_lift(&params), 0.0], 0.0, openphotex_sim::mtm2::gear::FIRST, Some(&params));
-        let mut r = Ride { model: String::new(), state, params, owed: 0.0, shift: (false, false), on_stick: false, last: Default::default() };
+        let mut r = Ride { model: String::new(), state, params, owed: 0.0, shift: (false, false), on_stick: false, taped: 0.0, last: Default::default(), tricks: false };
         let gas = Hands { gas: true, ..Default::default() };
         for _ in 0..3600 {
             if r.state.bvel[2] >= speed {

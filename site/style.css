@@ -397,6 +397,13 @@ h3.small .note { font-size: 12px; font-weight: 600; color: var(--muted); letter-
 .modern main.m-main section > h2::before { display: none; }
 .m-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 24px; margin-bottom: 28px; }
 .m-head h2 { margin: 0; font-size: clamp(30px, 4vw, 52px); flex: 1 1 auto; }
+.modern main.m-main section.m-news { display: grid; grid-template-columns: 1.5fr 1fr; gap: 40px; align-items: center; }
+.m-news video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 14px; border: 1px solid var(--line); background: #1b1a17; }
+.m-news h2 { margin: 0 0 14px; font: 900 italic clamp(32px, 4vw, 56px)/1 "Archivo Expanded", Inter, sans-serif; text-transform: uppercase; }
+.m-news p { margin: 0 0 14px; color: var(--text); }
+.m-news .m-kicker { color: var(--accent); margin-bottom: 8px; }
+.m-news .m-fine { color: var(--muted); font-size: 15px; border-bottom: 1px dotted var(--line); display: inline-block; }
+.m-news .cta { margin-top: 10px; }
 .m-kicker { width: 100%; margin: 0 0 4px; color: var(--accent); font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
 .m-more { color: var(--fg); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .m-more:hover { color: var(--accent); }
@@ -459,6 +466,7 @@ h3.small .note { font-size: 12px; font-weight: 600; color: var(--muted); letter-
 
 @media (max-width: 900px) {
   .m-plans, .m-lists, .m-duo { grid-template-columns: 1fr; }
+  .modern main.m-main section.m-news { grid-template-columns: 1fr; gap: 24px; }
   .m-bento { grid-template-columns: 1fr 1fr; grid-template-rows: none; grid-auto-rows: 200px; max-height: none; }
   .m-cell.big { grid-column: span 2; grid-row: auto; min-height: 280px; }
   .m-stats { grid-template-columns: repeat(2, 1fr); }

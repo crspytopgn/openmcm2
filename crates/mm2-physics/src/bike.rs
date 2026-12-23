@@ -933,11 +933,11 @@ impl Bike {
         self.edge_flight = 0.0;
         let flat = Vec3::new(direction.x, 0.0, direction.z).normalize_or(Vec3::Z);
         let heading = flat.x.atan2(flat.z);
-        let (front, _) = ground.terrain(
+        let front = ground.stand(
             origin.x + flat.x * FRONT_AXLE.z,
             origin.z + flat.z * FRONT_AXLE.z,
         );
-        let (rear, _) = ground.terrain(
+        let rear = ground.stand(
             origin.x + flat.x * REAR_AXLE.z,
             origin.z + flat.z * REAR_AXLE.z,
         );
@@ -995,6 +995,23 @@ impl Bike {
         self.hull_turn = Quat::IDENTITY;
         self.update_angles();
         self.o.ready = false;
+    }
+
+    /// Moves the bike along with something else the player drives in its
+    /// place (a monster truck): its model's origin at `origin`, going at
+    /// `velocity`, upright and off the ground for its own tyres, so
+    /// nothing they do (dust, tracks, a crash) happens.
+    pub fn carry(&mut self, origin: Vec3, velocity: Vec3, axes: Mat3, airborne: bool) {
+        self.set_state(origin + axes * COM, velocity, axes, Vec3::ZERO, [0.0; 2]);
+        self.crash = None;
+        self.wreck = None;
+        self.hit = None;
+        self.airborne = airborne;
+        self.pending = 0.0;
+        for t in &mut self.tyres {
+            t.down = false;
+        }
+        self.upright_at = self.position;
     }
 
     /// The heading, pitch and lean from the orientation (0x4ba1a0).
@@ -2577,7 +2594,10 @@ impl Bike {
         // The query's push out (QueryCollisions, StoreHitNormal) goes
         // 0.075 further along itself, the swept walk's too; the body is
         // moved back by all of it (ResolveSubstepCollisions).
-        self.position += out + crate::fastmath::fast_normalize(out) * PUSH_MARGIN;
+        // (A bare touch has no push, and no way to go further along.)
+        if out != Vec3::ZERO {
+            self.position += out + crate::fastmath::fast_normalize(out) * PUSH_MARGIN;
+        }
     }
 
     /// Within 105 ft of the world's edge (0x48edd0), the bike is flung

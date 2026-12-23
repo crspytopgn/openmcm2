@@ -649,12 +649,15 @@ pub struct More {
     /// on the Controls page (`binds.ini`; `--more-binds`). Off, the
     /// Controls page and the race keys are the original game's.
     pub more_binds: bool,
-    /// Monster trucks: in Practice and free roam, Monster Truck Madness 2
-    /// trucks parked by the start, V to drive one with that game's truck
-    /// physics (`--monster-trucks`). The trucks come from the player's own
-    /// MTM2 folder ([`More::mtm2_folder`]), the MTM2 trial or the free
-    /// trucks, all downloaded on the player's computer.
+    /// Monster trucks: Monster Truck Madness 2's trucks are in the Bike &
+    /// Rider list, to race on any track with that game's own truck physics
+    /// (`--monster-trucks`). The trucks come from the player's own MTM2
+    /// folder ([`More::mtm2_folder`]), the MTM2 trial or the free trucks,
+    /// all downloaded on the player's computer.
     pub monster_trucks: bool,
+    /// In a monster truck, the computer's riders stay on bikes
+    /// (`--bike-rivals`); off, they drive trucks too.
+    pub bike_rivals: bool,
     /// The player's own Monster Truck Madness 2 folder (`--mtm2-folder=`):
     /// its trucks, and the fan trucks added to it. Empty: none.
     pub mtm2_folder: String,
@@ -711,6 +714,7 @@ impl Default for More {
             dakar: false,
             more_binds: false,
             monster_trucks: false,
+            bike_rivals: false,
             mtm2_folder: String::new(),
         }
     }
@@ -773,6 +777,7 @@ impl More {
             "dakar" => self.dakar = yes,
             "more_binds" => self.more_binds = yes,
             "monster_trucks" => self.monster_trucks = yes,
+            "bike_rivals" => self.bike_rivals = yes,
             "mtm2_folder" => self.mtm2_folder = v.trim().to_string(),
             _ => return false,
         }
@@ -782,7 +787,7 @@ impl More {
     fn text(&self) -> String {
         let b = |v: bool| if v { "1" } else { "0" };
         format!(
-            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nphysics_studio={}\nphysics={}\nintro_video={}\nmm1_folder={}\nown_ai_riders={}\nspawn_markers={}\nsplit_screen={}\ndakar={}\nmore_binds={}\nmonster_trucks={}\nmtm2_folder={}\n",
+            "own_skins={}\nall_gear={}\ntrack_filter={}\npad_dead_zone={}\npad_sensitivity={}\npad_smoothing={}\npad_curve={}\ngyro_steer={}\nfps_cap={}\nfxaa={}\nsharpen={}\nriders={}\nleaderboards={}\nleaderboard_url={}\nlobby_downloads={}\nlist_races={}\noriginal_lan={}\nshare_playtime={}\nbuilder_menu={}\nfreshen_sounds={}\ndrive_vehicles={}\nonline_ghosts={}\nwhistle={}\nphoto_mode={}\nbig_head={}\nreplay_editor={}\ncut_content={}\ndemo_tracks={}\nfree_tracks={}\nphysics_studio={}\nphysics={}\nintro_video={}\nmm1_folder={}\nown_ai_riders={}\nspawn_markers={}\nsplit_screen={}\ndakar={}\nmore_binds={}\nmonster_trucks={}\nbike_rivals={}\nmtm2_folder={}\n",
             b(self.own_skins),
             b(self.all_gear),
             b(self.track_filter),
@@ -822,6 +827,7 @@ impl More {
             b(self.dakar),
             b(self.more_binds),
             b(self.monster_trucks),
+            b(self.bike_rivals),
             self.mtm2_folder,
         )
     }
@@ -858,6 +864,7 @@ impl More {
             (self.dakar, "--dakar"),
             (self.more_binds, "--more-binds"),
             (self.monster_trucks, "--monster-trucks"),
+            (self.bike_rivals, "--bike-rivals"),
         ] {
             if on {
                 a.push(flag.to_string());
@@ -940,6 +947,7 @@ impl More {
             dakar: has("--dakar"),
             more_binds: has("--more-binds"),
             monster_trucks: has("--monster-trucks"),
+            bike_rivals: has("--bike-rivals"),
             physics_studio: value("--physics").is_some_and(|v| !physics::Setup::from_text(v).is_original()),
             physics: value("--physics").map_or(physics::Setup::ORIGINAL, physics::Setup::from_text),
             ..d.clone()
@@ -1716,6 +1724,7 @@ mod tests {
             dakar: true,
             more_binds: true,
             monster_trucks: true,
+            bike_rivals: true,
             mtm2_folder: "/games/Monster Truck Madness 2".into(),
         };
         s.free_graphics = true;
