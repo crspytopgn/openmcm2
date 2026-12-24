@@ -330,7 +330,7 @@ pub fn parse_difficulty(text: &str) -> Option<[[u32; 3]; 4]> {
     (n.len() == 12 && n.iter().all(|v| (1..=MOST_STEP).contains(v))).then_some(t)
 }
 
-pub const UPGRADES: [(&str, &str, bool); 50] = [
+pub const UPGRADES: [(&str, &str, bool); 51] = [
     ("lighting", "Per-pixel lighting", true),
     ("shadows", "Sun shadows", true),
     ("distance", "Far draw distance and haze", true),
@@ -398,6 +398,7 @@ pub const UPGRADES: [(&str, &str, bool); 50] = [
     ("menus", "Sharper menu art", true),
     ("flap", "Jerseys flap in the wind", true),
     ("helmet", "Real helmet cam", true),
+    ("ease", "Smoother rider moves", true),
 ];
 
 #[derive(Debug, Clone, PartialEq)]

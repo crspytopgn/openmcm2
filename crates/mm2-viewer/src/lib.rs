@@ -2236,7 +2236,10 @@ fn feel_rider(r: &mut race::Racer, renderer: &TerrainRenderer, time: f32) {
         // The bike's pose node, as drawn: what the cross-up or a trick's
         // bike motion turns it by.
         if let Some(frame) = renderer.object_frame_index(r.object, "Bike") {
-            if let Some(Some(m)) = renderer.object_frames(r.object, &[frame], time).first() {
+            // A rider drawn eased (Enhanced `ease`) is felt in the game's
+            // own pose.
+            let mix = r.shown.as_ref().map(|_| r.mixes.1.as_slice());
+            if let Some(Some(m)) = renderer.object_frames_mixed(r.object, &[frame], time, mix).first() {
                 let local = r.bike.place().inverse() * *m;
                 let x = local.x_axis.truncate().normalize_or(Vec3::X);
                 let z = x.cross(local.y_axis.truncate()).normalize_or(Vec3::Z);
@@ -2252,7 +2255,8 @@ fn feel_rider(r: &mut race::Racer, renderer: &TerrainRenderer, time: f32) {
         let Some(frames) = frames else {
             return;
         };
-        let posed = renderer.object_frames(rider, &frames, time);
+        let mix = r.shown.as_ref().map(|_| r.mixes.0.as_slice());
+        let posed = renderer.object_frames_mixed(rider, &frames, time, mix);
         let place = if r.pose.crossed() {
             r.bike.place()
         } else {
@@ -2350,11 +2354,14 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
         // The Big Head extra: every rider's head (and helmet) grown about
         // the neck. Only the picture; the riding is the game's.
         renderer.set_scale(r.object + 1, "Head", if tweaks::more().big_head { BIG_HEAD } else { 1.0 });
+        // The rider soaks up a jump's landing (Enhanced `ease`); only drawn.
+        renderer.set_squat(r.object + 1, if r.shown.is_some() { r.eased.squat() } else { 0.0 });
         // In a crash the rider is thrown off and plays the fall.
         let wreck = r.bike.wreck();
         let (rider, motion) = wreck.unwrap_or((place, RIDING));
         renderer.set_object_place(r.object + 1, rider);
-        let plays = race::plays(r.trick_motion(&race.tricks), wreck.map(|_| motion), &r.mixes, race.time);
+        // The riding motions as drawn: eased with the Enhanced `ease`.
+        let plays = race::plays(r.trick_motion(&race.tricks), wreck.map(|_| motion), r.shown.as_ref().unwrap_or(&r.mixes), race.time);
         for (object, p) in [r.object, r.object + 1].into_iter().zip(plays) {
             renderer.fade_motion(object, p.name, p.start, p.span);
             if let Some(b) = p.blend {

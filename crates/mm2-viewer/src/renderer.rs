@@ -996,6 +996,16 @@ impl TerrainRenderer {
         }
     }
 
+    /// As `object_frames`, posed with the mix `mix` (when given) in place
+    /// of the one drawn: a rider drawn eased, whose probes follow the
+    /// game's own pose.
+    pub fn object_frames_mixed(&self, index: usize, frames: &[usize], time: f32, mix: Option<&[(&str, f32, f32, u8)]>) -> Vec<Option<glam::Mat4>> {
+        match (&self.objects, mix) {
+            (Some(o), Some(mix)) => o.frames_mixed(index, frames, time, mix),
+            _ => self.object_frames(index, frames, time),
+        }
+    }
+
     /// Leaves animated object `index` out of the camera's picture, its
     /// shadow kept, or draws it again.
     pub fn set_object_unseen(&mut self, index: usize, unseen: bool) {
@@ -1092,6 +1102,14 @@ impl TerrainRenderer {
     }
 
     /// Mixes motions on animated object `index`, each at a phase and weight.
+    /// Squats animated object `index`, a riding rider, by `amount` (0 to
+    /// 1) as on a jump's landing (the Enhanced `ease`); only as drawn.
+    pub fn set_squat(&mut self, index: usize, amount: f32) {
+        if let Some(o) = &mut self.objects {
+            o.set_squat(index, amount);
+        }
+    }
+
     pub fn set_blend(&mut self, index: usize, mix: &[(&str, f32, f32, u8)]) {
         if let Some(o) = &mut self.objects {
             o.set_blend(index, mix);

@@ -63,6 +63,9 @@ pub struct Inputs {
     /// from the lean).
     pub computer: bool,
     pub bike: mm2_physics::bike::PoseInputs,
+    /// How fast the bike falls, ft/s (down positive): only for the drawn
+    /// landing squat (`Eased`).
+    pub fall: f32,
 }
 
 /// A motion to mix: its name, the phase through it (0 to 1), its weight,
@@ -418,6 +421,143 @@ pub fn angle_to(from: glam::Vec3, forward: glam::Vec3, to: glam::Vec3) -> f32 {
     a
 }
 
+/// How long the drawn bars and weight take to follow the real ones with
+/// the Enhanced look's `ease` on, s: about the time a rider's arms and
+/// body take to swing into a turn and back.
+const STEER_EASE: f32 = 0.12;
+const LEAN_EASE: f32 = 0.1;
+/// The drawn bars' fastest swing, full lock per second: a keyboard's
+/// let-go (the bars jump to the centre in one step) or a stick's flick
+/// takes at least a quarter of a second from full lock.
+const STEER_SWING: f32 = 4.0;
+
+/// A value eased toward a target as a critically damped spring: no
+/// overshoot, smooth both into and out of a move, and the same at any
+/// frame rate.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Ease {
+    value: f32,
+    rate: f32,
+    primed: bool,
+}
+
+impl Ease {
+    /// Moves on by `dt` toward `target`, settling in about `time` s and
+    /// moving at most `fastest` a second; returns where it is.
+    pub fn follow(&mut self, target: f32, dt: f32, time: f32, fastest: f32) -> f32 {
+        if !self.primed || !target.is_finite() || !self.value.is_finite() {
+            *self = Ease { value: target, rate: 0.0, primed: true };
+            return target;
+        }
+        if dt <= 0.0 {
+            return self.value;
+        }
+        let omega = 2.0 / time;
+        let x = omega * dt;
+        let decay = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x);
+        let most = fastest * time;
+        let change = (self.value - target).clamp(-most, most);
+        let goal = self.value - change;
+        let temp = (self.rate + omega * change) * dt;
+        self.rate = (self.rate - omega * temp) * decay;
+        let mut out = goal + (change + temp) * decay;
+        // Never past the target.
+        if (target - self.value > 0.0) == (out > target) {
+            out = target;
+            self.rate = (out - target) / dt;
+        }
+        self.value = out;
+        out
+    }
+
+    /// Jumps straight to `value`, as after a crash or a restart.
+    pub fn reset(&mut self) {
+        self.primed = false;
+    }
+}
+
+/// The riding pose as drawn with the Enhanced look's `ease` on: the same
+/// motions as the game's (`Pose`), fed bars and weight that swing in and
+/// out smoothly rather than in the keyboard's steps, so the rider's body
+/// and the bars move as a real rider's do. Only the picture: the riding,
+/// the rider's probes and the tapes use the game's own pose.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Eased {
+    pose: Pose,
+    steer: Ease,
+    lean: Ease,
+    /// In the air last frame, and how fast it was falling then, ft/s.
+    air: bool,
+    fall: f32,
+    /// The landing squat (0 to 1, drawn by crate::ride_fit::SquatRig)
+    /// and how fast it moves, a second.
+    squat: f32,
+    squat_rate: f32,
+}
+
+/// Landings falling slower than this, ft/s, aren't soaked up; this much
+/// faster is a full squat.
+const SQUAT_FROM: f32 = 5.0;
+const SQUAT_SPAN: f32 = 20.0;
+/// The squat's spring: how quickly it goes down and comes back (rad/s)
+/// and how damped (a little under critical, so the rider rises back just
+/// past straight and settles).
+const SQUAT_SPRING: f32 = 9.0;
+const SQUAT_DAMPING: f32 = 0.6;
+/// The kick a full landing gives the spring, so that it bottoms out at
+/// about 1 (the damped spring's first peak from rest is 0.53 of
+/// kick / spring with this damping).
+const SQUAT_KICK: f32 = SQUAT_SPRING / 0.53;
+
+impl Eased {
+    /// The rider's and the bike's mixes as drawn, for the frame's `i`.
+    pub fn update(&mut self, i: &Inputs, dt: f32) -> (Vec<Mix>, Vec<Mix>) {
+        self.land(i.bike.airborne, i.fall, dt);
+        let mut eased = *i;
+        eased.steer = self.steer.follow(i.steer, dt, STEER_EASE, STEER_SWING).clamp(-1.0, 1.0);
+        eased.lean = self.lean.follow(i.lean, dt, LEAN_EASE, f32::INFINITY).clamp(-1.0, 1.0);
+        self.pose.update(&eased, dt)
+    }
+
+    /// Starts again from the game's pose, as when it isn't drawn eased.
+    pub fn reset(&mut self, pose: &Pose) {
+        self.pose = *pose;
+        self.steer.reset();
+        self.lean.reset();
+        (self.air, self.fall, self.squat, self.squat_rate) = (false, 0.0, 0.0, 0.0);
+    }
+
+    /// How deep the rider squats now, 0 to 1.
+    pub fn squat(&self) -> f32 {
+        self.squat.clamp(0.0, 1.0)
+    }
+
+    /// The landing squat: touching down after falling at `fall` ft/s kicks
+    /// it down by how hard the landing was; then it springs back up.
+    fn land(&mut self, airborne: bool, fall: f32, dt: f32) {
+        if airborne {
+            self.air = true;
+            self.fall = fall.max(0.0);
+        } else if self.air {
+            self.air = false;
+            let hard = ((self.fall - SQUAT_FROM) / SQUAT_SPAN).clamp(0.0, 1.0);
+            self.squat_rate += hard * SQUAT_KICK;
+        }
+        // In small steps, the same at any frame rate.
+        let mut left = dt.clamp(0.0, 0.25);
+        while left > 1e-6 {
+            let h = left.min(1.0 / 240.0);
+            let pull = -SQUAT_SPRING * SQUAT_SPRING * self.squat - 2.0 * SQUAT_DAMPING * SQUAT_SPRING * self.squat_rate;
+            self.squat_rate += pull * h;
+            self.squat += self.squat_rate * h;
+            left -= h;
+        }
+        if !self.squat.is_finite() || !self.squat_rate.is_finite() {
+            (self.squat, self.squat_rate) = (0.0, 0.0);
+        }
+    }
+}
+
 /// The rider's and the bike's motions while taunting.
 pub fn taunting(phase: f32) -> (Vec<Mix>, Vec<Mix>) {
     (vec![(RIDER[14], phase, 1.0, 0)], vec![(BIKE[14], phase, 1.0, 0)])
@@ -546,6 +686,86 @@ mod tests {
         let mut t = Taunt::start(0, -2.0).unwrap();
         let low = (0..30).filter_map(|_| t.update(0.02, -2.0)).fold(1.0, f32::min);
         assert!(low < 0.5 - 0.3, "{low}");
+    }
+
+    #[test]
+    fn eased_bars_swing_back_smoothly_at_any_frame_rate() {
+        // A keyboard's let-go: full lock, then the centre at once.
+        let run = |dt: f32| {
+            let mut e = Ease::default();
+            e.follow(1.0, dt, STEER_EASE, STEER_SWING);
+            let mut at = Vec::new();
+            let mut t = 0.0;
+            let mut last = 1.0f32;
+            while t < 0.6 - 1e-4 {
+                let v = e.follow(0.0, dt, STEER_EASE, STEER_SWING);
+                // Never past the centre, never back out, never faster than
+                // the fastest swing.
+                assert!(v >= 0.0 && v <= last + 1e-6, "{v} after {last}");
+                assert!((last - v) / dt <= STEER_SWING + 1e-3, "{}", (last - v) / dt);
+                last = v;
+                t += dt;
+                at.push((t, v));
+            }
+            let when = |time: f32| at.iter().find(|p| p.0 >= time - 1e-4).unwrap().1;
+            (when(0.1), when(0.2), when(0.6))
+        };
+        let (a30, b30, c30) = run(1.0 / 30.0);
+        let (a240, b240, c240) = run(1.0 / 240.0);
+        assert!(a240 > 0.4 && b240 > 0.05 && c240 < 0.01, "{a240} {b240} {c240}");
+        assert!((a30 - a240).abs() < 0.12 && (b30 - b240).abs() < 0.08 && c30 < 0.01, "{a30} {b30} {c30}");
+    }
+
+    #[test]
+    fn eased_pose_follows_the_game_pose() {
+        let mut game = Pose::default();
+        let mut drawn = Eased::default();
+        let mut i = riding(50.0);
+        // Held steady, the drawn pose comes to the game's.
+        i.steer = 0.6;
+        let mut shown = (vec![], vec![]);
+        let mut real = (vec![], vec![]);
+        for _ in 0..100 {
+            real = game.update(&i, 0.01);
+            shown = drawn.update(&i, 0.01);
+        }
+        assert!((main(&real.0).1 - main(&shown.0).1).abs() < 1e-3);
+        // Let go: the game's snaps to the centre, the drawn swings back.
+        i.steer = 0.0;
+        let real = game.update(&i, 0.01);
+        let shown = drawn.update(&i, 0.01);
+        assert!((main(&real.0).1 - 0.5).abs() < 1e-6);
+        assert!(main(&shown.0).1 > 0.6, "{}", main(&shown.0).1);
+    }
+
+    #[test]
+    fn landing_squats_by_how_hard_and_springs_back() {
+        let land = |fall: f32, dt: f32| {
+            let mut e = Eased::default();
+            let mut i = riding(40.0);
+            i.bike.airborne = true;
+            i.fall = fall;
+            e.update(&i, dt);
+            i.bike.airborne = false;
+            let (mut deepest, mut t, mut at) = (0.0f32, 0.0, 0.0);
+            while t < 1.5 {
+                e.update(&i, dt);
+                t += dt;
+                if e.squat() > deepest {
+                    (deepest, at) = (e.squat(), t);
+                }
+            }
+            (deepest, at, e.squat())
+        };
+        assert_eq!(land(4.0, 1.0 / 60.0).0, 0.0);
+        let (soft, _, _) = land(15.0, 1.0 / 60.0);
+        let (hard, when, after) = land(40.0, 1.0 / 60.0);
+        assert!(soft > 0.2 && soft < 0.5, "{soft}");
+        assert!(hard > 0.85 && hard <= 1.0, "{hard}");
+        assert!(when > 0.08 && when < 0.2, "{when}");
+        assert!(after.abs() < 0.02, "{after}");
+        let (hard30, when30, _) = land(40.0, 1.0 / 30.0);
+        assert!((hard30 - hard).abs() < 0.05 && (when30 - when).abs() < 0.04, "{hard30} {when30}");
     }
 
     #[test]
