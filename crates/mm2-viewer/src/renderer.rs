@@ -1102,6 +1102,14 @@ impl TerrainRenderer {
     }
 
     /// Mixes motions on animated object `index`, each at a phase and weight.
+    /// Squats animated object `index`, a riding rider, by `amount` (0 to
+    /// 1) as on a jump's landing (the Enhanced `ease`); only as drawn.
+    pub fn set_squat(&mut self, index: usize, amount: f32) {
+        if let Some(o) = &mut self.objects {
+            o.set_squat(index, amount);
+        }
+    }
+
     pub fn set_blend(&mut self, index: usize, mix: &[(&str, f32, f32, u8)]) {
         if let Some(o) = &mut self.objects {
             o.set_blend(index, mix);

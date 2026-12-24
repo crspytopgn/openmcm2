@@ -63,6 +63,9 @@ pub struct Inputs {
     /// from the lean).
     pub computer: bool,
     pub bike: mm2_physics::bike::PoseInputs,
+    /// How fast the bike falls, ft/s (down positive): only for the drawn
+    /// landing squat (`Eased`).
+    pub fall: f32,
 }
 
 /// A motion to mix: its name, the phase through it (0 to 1), its weight,
@@ -483,11 +486,33 @@ pub struct Eased {
     pose: Pose,
     steer: Ease,
     lean: Ease,
+    /// In the air last frame, and how fast it was falling then, ft/s.
+    air: bool,
+    fall: f32,
+    /// The landing squat (0 to 1, drawn by crate::ride_fit::SquatRig)
+    /// and how fast it moves, a second.
+    squat: f32,
+    squat_rate: f32,
 }
+
+/// Landings falling slower than this, ft/s, aren't soaked up; this much
+/// faster is a full squat.
+const SQUAT_FROM: f32 = 5.0;
+const SQUAT_SPAN: f32 = 20.0;
+/// The squat's spring: how quickly it goes down and comes back (rad/s)
+/// and how damped (a little under critical, so the rider rises back just
+/// past straight and settles).
+const SQUAT_SPRING: f32 = 9.0;
+const SQUAT_DAMPING: f32 = 0.6;
+/// The kick a full landing gives the spring, so that it bottoms out at
+/// about 1 (the damped spring's first peak from rest is 0.53 of
+/// kick / spring with this damping).
+const SQUAT_KICK: f32 = SQUAT_SPRING / 0.53;
 
 impl Eased {
     /// The rider's and the bike's mixes as drawn, for the frame's `i`.
     pub fn update(&mut self, i: &Inputs, dt: f32) -> (Vec<Mix>, Vec<Mix>) {
+        self.land(i.bike.airborne, i.fall, dt);
         let mut eased = *i;
         eased.steer = self.steer.follow(i.steer, dt, STEER_EASE, STEER_SWING).clamp(-1.0, 1.0);
         eased.lean = self.lean.follow(i.lean, dt, LEAN_EASE, f32::INFINITY).clamp(-1.0, 1.0);
@@ -499,6 +524,37 @@ impl Eased {
         self.pose = *pose;
         self.steer.reset();
         self.lean.reset();
+        (self.air, self.fall, self.squat, self.squat_rate) = (false, 0.0, 0.0, 0.0);
+    }
+
+    /// How deep the rider squats now, 0 to 1.
+    pub fn squat(&self) -> f32 {
+        self.squat.clamp(0.0, 1.0)
+    }
+
+    /// The landing squat: touching down after falling at `fall` ft/s kicks
+    /// it down by how hard the landing was; then it springs back up.
+    fn land(&mut self, airborne: bool, fall: f32, dt: f32) {
+        if airborne {
+            self.air = true;
+            self.fall = fall.max(0.0);
+        } else if self.air {
+            self.air = false;
+            let hard = ((self.fall - SQUAT_FROM) / SQUAT_SPAN).clamp(0.0, 1.0);
+            self.squat_rate += hard * SQUAT_KICK;
+        }
+        // In small steps, the same at any frame rate.
+        let mut left = dt.clamp(0.0, 0.25);
+        while left > 1e-6 {
+            let h = left.min(1.0 / 240.0);
+            let pull = -SQUAT_SPRING * SQUAT_SPRING * self.squat - 2.0 * SQUAT_DAMPING * SQUAT_SPRING * self.squat_rate;
+            self.squat_rate += pull * h;
+            self.squat += self.squat_rate * h;
+            left -= h;
+        }
+        if !self.squat.is_finite() || !self.squat_rate.is_finite() {
+            (self.squat, self.squat_rate) = (0.0, 0.0);
+        }
     }
 }
 
@@ -680,6 +736,36 @@ mod tests {
         let shown = drawn.update(&i, 0.01);
         assert!((main(&real.0).1 - 0.5).abs() < 1e-6);
         assert!(main(&shown.0).1 > 0.6, "{}", main(&shown.0).1);
+    }
+
+    #[test]
+    fn landing_squats_by_how_hard_and_springs_back() {
+        let land = |fall: f32, dt: f32| {
+            let mut e = Eased::default();
+            let mut i = riding(40.0);
+            i.bike.airborne = true;
+            i.fall = fall;
+            e.update(&i, dt);
+            i.bike.airborne = false;
+            let (mut deepest, mut t, mut at) = (0.0f32, 0.0, 0.0);
+            while t < 1.5 {
+                e.update(&i, dt);
+                t += dt;
+                if e.squat() > deepest {
+                    (deepest, at) = (e.squat(), t);
+                }
+            }
+            (deepest, at, e.squat())
+        };
+        assert_eq!(land(4.0, 1.0 / 60.0).0, 0.0);
+        let (soft, _, _) = land(15.0, 1.0 / 60.0);
+        let (hard, when, after) = land(40.0, 1.0 / 60.0);
+        assert!(soft > 0.2 && soft < 0.5, "{soft}");
+        assert!(hard > 0.85 && hard <= 1.0, "{hard}");
+        assert!(when > 0.08 && when < 0.2, "{when}");
+        assert!(after.abs() < 0.02, "{after}");
+        let (hard30, when30, _) = land(40.0, 1.0 / 30.0);
+        assert!((hard30 - hard).abs() < 0.05 && (when30 - when).abs() < 0.04, "{hard30} {when30}");
     }
 
     #[test]

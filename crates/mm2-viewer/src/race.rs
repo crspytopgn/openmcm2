@@ -790,6 +790,7 @@ impl Bike {
         // The game's bars (f_504) read positive to the left.
         match self {
             Bike::Player(b) => crate::riding::Inputs {
+                fall: 0.0,
                 steer: -b.rider.0,
                 lean: b.rider.1,
                 computer: false,
@@ -809,6 +810,7 @@ impl Bike {
                 // tyres are never probed, so 0x48f390's clearance test
                 // passes; it is held clear here.
                 None => crate::riding::Inputs {
+                    fall: 0.0,
                     steer: -b.drawn_bars().0,
                     lean: b.drawn_bars().1,
                     computer: true,
@@ -1128,6 +1130,7 @@ impl Feel {
             return;
         }
         let inputs = crate::riding::Inputs {
+            fall: 0.0,
             steer: -b.rider.0,
             lean: b.rider.1,
             computer: false,
@@ -3651,7 +3654,8 @@ impl Race {
                 *rate = now.unwrap_or(*rate);
                 *angle = (*angle + *rate * dt).rem_euclid(std::f32::consts::TAU);
             }
-            let inputs = r.bike.rider_inputs();
+            let mut inputs = r.bike.rider_inputs();
+            inputs.fall = -r.bike.velocity().y;
             r.mixes = r.pose.update(&inputs, dt);
             // Drawn eased (Enhanced `ease`): the body and bars swing into
             // and out of a turn as a real rider's do, not in the keys'

@@ -196,6 +196,126 @@ fn reach(model: &Model, local: &mut [Mat4], [upper, lower, end]: [usize; 3], tar
     local[lower] = upper_world.inverse() * lower_world;
 }
 
+/// Each frame in the model's space, from its place on its parent
+/// (`parent` names each frame's).
+pub fn worlds_in(parent: &dyn Fn(usize) -> Option<usize>, local: &[Mat4]) -> Vec<Mat4> {
+    fn at(i: usize, parent: &dyn Fn(usize) -> Option<usize>, local: &[Mat4], world: &mut [Option<Mat4>], depth: usize) -> Mat4 {
+        if let Some(m) = world[i] {
+            return m;
+        }
+        let m = match parent(i) {
+            Some(p) if p < local.len() && depth < local.len() => at(p, parent, local, world, depth + 1) * local[i],
+            _ => local[i],
+        };
+        world[i] = Some(m);
+        m
+    }
+    let mut world = vec![None; local.len()];
+    (0..local.len()).map(|i| at(i, parent, local, &mut world, 0)).collect()
+}
+
+/// As `reach`, for any frames whose parents `parent` names.
+pub fn reach_in(parent: &dyn Fn(usize) -> Option<usize>, local: &mut [Mat4], [upper, lower, end]: [usize; 3], target: Vec3) {
+    let world = worlds_in(parent, local);
+    let a = world[upper].w_axis.truncate();
+    let b = world[lower].w_axis.truncate();
+    let c = world[end].w_axis.truncate();
+    let (l1, l2) = (a.distance(b), b.distance(c));
+    let to = target - a;
+    let Some(u) = to.try_normalize() else { return };
+    if l1 < 1e-4 || l2 < 1e-4 {
+        return;
+    }
+    let d = to.length().clamp((l1 - l2).abs() + 1e-3, l1 + l2 - 1e-3);
+    // The bend's side: where the elbow or knee is now, off the line.
+    let side = (b - a) - u * (b - a).dot(u);
+    let Some(v) = side
+        .try_normalize()
+        .or_else(|| (c - a).cross(Vec3::X).try_normalize())
+    else {
+        return;
+    };
+    let x = (l1 * l1 + d * d - l2 * l2) / (2.0 * d);
+    let h = (l1 * l1 - x * x).max(0.0).sqrt();
+    let b2 = a + u * x + v * h;
+    let c2 = a + u * d;
+    // The upper bone turns about its joint so the elbow comes to b2,
+    let q1 = turn(b - a, b2 - a);
+    // and the lower one, so turned, about the elbow so the end comes to c2.
+    let q2 = turn(q1 * (c - b), c2 - b2);
+    let rot = |m: Mat4, q: Quat| {
+        let p = m.w_axis;
+        let mut r = Mat4::from_quat(q) * m;
+        r.w_axis = p;
+        r
+    };
+    let parent_of = |i: usize| parent(i).filter(|&p| p < world.len()).map_or(Mat4::IDENTITY, |p| world[p]);
+    let upper_world = rot(world[upper], q1);
+    let mut lower_world = rot(world[lower], q2 * q1);
+    lower_world.w_axis = b2.extend(1.0);
+    local[upper] = parent_of(upper).inverse() * upper_world;
+    local[lower] = upper_world.inverse() * lower_world;
+}
+
+/// How far the pelvis drops at a full landing squat, ft, and how far the
+/// body leans forward over the bars then, rad.
+const SQUAT_DROP: f32 = 0.6;
+const SQUAT_LEAN: f32 = 0.3;
+
+/// A riding rider's joints for the landing squat: the pelvis, the lower
+/// torso and each limb (as [`LIMBS`]).
+#[derive(Debug, Clone, Copy)]
+pub struct SquatRig {
+    pelvis: usize,
+    torso: usize,
+    limbs: [[usize; 3]; 4],
+}
+
+impl SquatRig {
+    /// The joints by name (`named` finds a frame), if the rider has all.
+    pub fn new(named: &dyn Fn(&str) -> Option<usize>) -> Option<SquatRig> {
+        let mut limbs = [[0; 3]; 4];
+        for (ids, names) in limbs.iter_mut().zip(LIMBS) {
+            for (id, name) in ids.iter_mut().zip(names) {
+                *id = named(name)?;
+            }
+        }
+        Some(SquatRig { pelvis: named("Pelvis")?, torso: named("LwrTorso")?, limbs })
+    }
+
+    /// Squats the posed rider (`local`, each frame on its parent) by
+    /// `amount` (0 to 1) as a rider soaks up a landing: the pelvis drops,
+    /// the body leans a little over the bars, and the knees and elbows
+    /// bend (two-bone IK) so the feet stay on the pegs and the hands on
+    /// the grips.
+    pub fn squat(&self, parent: &dyn Fn(usize) -> Option<usize>, local: &mut [Mat4], amount: f32) {
+        let amount = amount.clamp(0.0, 1.0);
+        if amount <= 1e-3 || local.len() <= self.limbs.iter().flatten().chain([&self.pelvis, &self.torso]).copied().max().unwrap_or(0) {
+            return;
+        }
+        let world = worlds_in(parent, local);
+        let ends: Vec<Vec3> = self.limbs.iter().map(|l| world[l[2]].w_axis.truncate()).collect();
+        let place = |i: usize, w: Mat4, local: &mut [Mat4], world: &[Mat4]| {
+            let up = parent(i).filter(|&p| p < world.len()).map_or(Mat4::IDENTITY, |p| world[p]);
+            local[i] = up.inverse() * w;
+        };
+        // The pelvis down.
+        let mut pelvis = world[self.pelvis];
+        pelvis.w_axis -= Vec3::Y.extend(0.0) * SQUAT_DROP * amount;
+        place(self.pelvis, pelvis, local, &world);
+        // The body forward, toward the hands, about the lower torso.
+        let world = worlds_in(parent, local);
+        let hands = (ends[0] + ends[1]) * 0.5;
+        let hip = world[self.torso].w_axis.truncate();
+        let forward = if hands.z >= hip.z { 1.0 } else { -1.0 };
+        let q = Mat4::from_translation(hip) * Mat4::from_rotation_x(SQUAT_LEAN * amount * forward) * Mat4::from_translation(-hip);
+        place(self.torso, q * world[self.torso], local, &world);
+        for (ids, end) in self.limbs.iter().zip(ends) {
+            reach_in(parent, local, *ids, end);
+        }
+    }
+}
+
 fn key_of(frame: usize, m: Mat4) -> Key {
     Key {
         frame,

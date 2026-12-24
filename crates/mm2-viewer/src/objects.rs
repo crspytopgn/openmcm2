@@ -327,6 +327,9 @@ pub struct AnimatedModel {
     /// plainly from the eyes.
     settle_time: f32,
     settled: Settled,
+    /// A riding rider's landing squat as drawn (crate::ride_fit::SquatRig)
+    /// and how deep, 0 to 1: only the picture, never the probes.
+    squat: Option<(crate::ride_fit::SquatRig, f32)>,
     /// The model it draws (the `.slt` name).
     pub model: String,
     /// Its root frame held in this turn at the place, the motion moving
@@ -487,7 +490,7 @@ impl AnimatedModel {
     }
 
     fn pose(&self, time: f32, nodes: &mut [Mat4]) -> Vec<Mat4> {
-        let world = self.posed(time);
+        let world = self.posed_as(time, &self.blend, true, true);
         let flip = Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0));
         for (i, m) in world.iter().enumerate() {
             let mut node = flip * *m * self.inverse_rest[i];
@@ -640,7 +643,7 @@ impl AnimatedModel {
     pub fn frames_mixed(&self, frames: &[usize], time: f32, mix: &[(&str, f32, f32, u8)]) -> Vec<Option<Mat4>> {
         // A trick or a fall drawn instead (no mix): as drawn.
         let blend = self.blend_of(mix);
-        let world = if self.blend.is_empty() || blend.is_empty() { self.posed(time) } else { self.posed_as(time, &blend, false) };
+        let world = if self.blend.is_empty() || blend.is_empty() { self.posed(time) } else { self.posed_as(time, &blend, false, false) };
         frames.iter().map(|&f| world.get(f).copied()).collect()
     }
 
@@ -651,10 +654,12 @@ impl AnimatedModel {
     }
 
     fn posed(&self, time: f32) -> Vec<Mat4> {
-        self.posed_as(time, &self.blend, true)
+        self.posed_as(time, &self.blend, true, false)
     }
 
-    fn posed_as(&self, time: f32, blend: &[(usize, f32, f32, u8)], settle: bool) -> Vec<Mat4> {
+    /// The frames posed at `time` with `blend`, settled (`settle`) and
+    /// with the landing squat (`squat`, the drawing's alone).
+    fn posed_as(&self, time: f32, blend: &[(usize, f32, f32, u8)], settle: bool, squat: bool) -> Vec<Mat4> {
         let mut local = self.locals(self.motion, self.motion_start, blend, time);
         if let Some((motion, start, blend, at, span)) = &self.from {
             let t = (time - at) / span;
@@ -682,6 +687,11 @@ impl AnimatedModel {
                     _ => *held = Some((time, local.clone())),
                 }
             }
+        }
+        // The landing squat, on the pose as drawn (riding: a mix playing).
+        if let Some((rig, amount)) = self.squat.filter(|s| squat && s.1 > 1e-3 && !blend.is_empty()) {
+            let parent = |i: usize| self.frames.get(i).and_then(|f| f.1);
+            rig.squat(&parent, &mut local, amount);
         }
         // After the fade, which mixes turns at full size.
         for &(f, by) in &self.scales {
@@ -1218,6 +1228,7 @@ impl ObjectMesh {
                 scales: Vec::new(),
                 settle_time: 0.0,
                 settled: Settled::default(),
+                squat: None,
                 turns: Vec::new(),
                 slides: Vec::new(),
                 model: mcf.model.clone(),
@@ -1272,6 +1283,7 @@ impl ObjectMesh {
                 scales: Vec::new(),
                 settle_time: 0.0,
                 settled: Settled::default(),
+                squat: None,
                 turns: Vec::new(),
                 slides: Vec::new(),
                 model: p.model.clone(),
@@ -2941,6 +2953,26 @@ impl ObjectRenderer {
         match a.turns.iter_mut().find(|s| s.0 == frame) {
             Some(s) => (s.1, s.2) = (axis, angle),
             None => a.turns.push((frame, axis, angle)),
+        }
+    }
+
+    /// Squats animated model `index`, a riding rider, by `amount` (0 to
+    /// 1) as on a jump's landing; only as drawn.
+    pub fn set_squat(&mut self, index: usize, amount: f32) {
+        let Some(a) = self.animated.get_mut(index) else { return };
+        if amount <= 1e-3 {
+            if let Some(s) = &mut a.squat {
+                s.1 = 0.0;
+            }
+            return;
+        }
+        // A rider: one with a pelvis, a torso and four limbs.
+        if a.squat.is_none() {
+            let rig = crate::ride_fit::SquatRig::new(&|n| a.frame_named(n));
+            a.squat = rig.map(|r| (r, 0.0));
+        }
+        if let Some(s) = &mut a.squat {
+            s.1 = amount;
         }
     }
 

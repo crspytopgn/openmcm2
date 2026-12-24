@@ -2354,6 +2354,8 @@ fn show(race: &Race, track: &Track, renderer: &mut TerrainRenderer, eye: Vec3, v
         // The Big Head extra: every rider's head (and helmet) grown about
         // the neck. Only the picture; the riding is the game's.
         renderer.set_scale(r.object + 1, "Head", if tweaks::more().big_head { BIG_HEAD } else { 1.0 });
+        // The rider soaks up a jump's landing (Enhanced `ease`); only drawn.
+        renderer.set_squat(r.object + 1, if r.shown.is_some() { r.eased.squat() } else { 0.0 });
         // In a crash the rider is thrown off and plays the fall.
         let wreck = r.bike.wreck();
         let (rider, motion) = wreck.unwrap_or((place, RIDING));
