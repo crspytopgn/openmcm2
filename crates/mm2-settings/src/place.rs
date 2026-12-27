@@ -40,10 +40,20 @@ pub fn install_dir() -> Option<PathBuf> {
             }
         }
         let exe = std::env::current_exe().ok()?;
-        let exe = exe.canonicalize().unwrap_or(exe);
+        let exe = exe.canonicalize().map(plain).unwrap_or(exe);
         install_of(&exe)
     })
     .clone()
+}
+
+/// `path` without the `\\?\` Windows puts in front of a canonical path
+/// (`\\?\D:\Games`), which takes no `/` and reads oddly where it's shown
+/// or saved; kept for a network share, which needs it.
+fn plain(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
+        _ => path,
+    }
 }
 
 /// [`install_dir`] for the program at `exe`.
@@ -372,6 +382,16 @@ mod tests {
         assert_eq!(install_of(&exe("mm2-tools")), None);
         fs::write(exe("mm2-viewer"), b"").unwrap();
         assert_eq!(install_of(&exe("mm2-launcher")), Some(folder.clone()));
+        // As it's found from a real, canonical path: never with \\?\.
+        fs::write(exe("mm2-launcher"), b"").unwrap();
+        let real = plain(exe("mm2-launcher").canonicalize().unwrap());
+        let dir = install_of(&real).unwrap();
+        assert!(!dir.to_string_lossy().starts_with(r"\\?\"), "{}", dir.display());
+        assert!(dir.join(DATA_FOLDER).join("Trailer/shots.txt").parent().is_some());
+        fs::create_dir_all(dir.join(DATA_FOLDER).join("Trailer")).unwrap();
+        fs::write(dir.join(DATA_FOLDER).join("Trailer/shots.txt"), "x").unwrap();
+        assert_eq!(plain(PathBuf::from(r"\\?\D:\Games")), PathBuf::from(r"D:\Games"));
+        assert_eq!(plain(PathBuf::from(r"\\?\UNC\nas\games")), PathBuf::from(r"\\?\UNC\nas\games"));
         let _ = fs::remove_dir_all(&root);
     }
 }
