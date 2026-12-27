@@ -14,8 +14,8 @@ the AppImage: one file with the launcher, the game and its icon.
    **Is executable**.
 4. Open it once. The launcher asks for your copy of Motocross Madness 2:
    a CD image, the CD in a USB drive, or the folder it's installed in.
-   It copies the game into `~/.local/share/mm2`, so the CD or image isn't
-   needed after that.
+   It copies the game into `OpenMCM2-data` beside the AppImage, so the CD
+   or image isn't needed after that.
 5. Press **Add to Steam** at the bottom of the launcher's sidebar. It
    adds OpenMCM2 to your Steam library as a non-Steam game, with its own
    cover, banner, logo and icon, and puts it in the desktop's app menu.
@@ -125,8 +125,9 @@ stick, if you prefer it).
 
 * **Graphics.** The Auto graphics setting picks Medium on a Deck. The
   screen is 1280x800; full screen uses it whole.
-* **Saves and settings** live in `~/.local/share/mm2`, so they survive
-  updates and reinstalling the AppImage.
+* **Saves and settings** live in `OpenMCM2-data` beside the AppImage, so
+  they survive updates. Keep that folder if you move the AppImage
+  somewhere else, and move it along.
 * **Updates.** The launcher's Updates page can update the AppImage in
   place.
 * **The `.tar.gz` download** works too, if you'd rather: add
@@ -134,4 +135,4 @@ stick, if you prefer it).
 
 This hasn't been tried on every Deck setup yet. If something doesn't
 work, please [open an issue](https://github.com/crspytopgn/openmcm2/issues)
-with the file `~/.local/share/mm2/last-run.log`.
+with the file `last-run.log` from `OpenMCM2-data`.

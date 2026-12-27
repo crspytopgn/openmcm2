@@ -31,9 +31,9 @@ dynamic resolution held off so the picture stays sharp.
 ## The shot list
 
 The first run writes the list to `Trailer/shots.txt` beside your saves
-(on Linux and SteamOS `~/.local/share/mm2/Trailer/shots.txt`, on Windows
-`%APPDATA%\MM2\Trailer\shots.txt`, on a Mac
-`~/Library/Application Support/MM2/Trailer/shots.txt`). Change it and start
+(in `OpenMCM2-data` beside OpenMCM2 itself, or in your user folder if that
+can't be written to: `~/.local/share/mm2` on Linux, `%APPDATA%\MM2` on
+Windows, `~/Library/Application Support/MM2` on a Mac). Change it and start
 trailer mode again. The file explains every setting at the top; a shot
 looks like this:
 
