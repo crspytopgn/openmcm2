@@ -2389,6 +2389,9 @@ impl Frontend {
                 };
                 // The playtime line in the corner, and the tip note in the
                 // update note's place when there's no update.
+                // Drawn again below if it still shows, so a click where it
+                // was never lands on a note that's gone.
+                self.tip_at = None;
                 if bare {
                     let (p, closed) = crate::played::now();
                     if self.note_at.is_none() && crate::played::note_due(p, closed) {

@@ -18,13 +18,23 @@ struct Race {
 struct Clock {
     mark: Instant,
     race: Option<Race>,
+    /// When the time was last written down.
+    saved: Instant,
 }
+
+/// How often the time is written down while the game runs, so a game
+/// that is killed (Steam's Exit game, a crash, a power cut) loses at most
+/// this much. Only the file beside the saves: nothing is sent.
+const SAVE_EVERY: Duration = Duration::from_secs(60);
 
 static CLOCK: Mutex<Option<Clock>> = Mutex::new(None);
 
 fn with<R>(f: impl FnOnce(&mut Clock) -> R) -> R {
     let mut clock = CLOCK.lock().unwrap_or_else(|e| e.into_inner());
-    f(clock.get_or_insert_with(|| Clock { mark: Instant::now(), race: None }))
+    f(clock.get_or_insert_with(|| {
+        let now = Instant::now();
+        Clock { mark: now, race: None, saved: now }
+    }))
 }
 
 /// Starts the clock: the game is open from now.
@@ -51,6 +61,7 @@ fn whole_since(from: &mut Instant, now: Instant) -> u64 {
 fn take(race_over: bool) -> Vec<(String, u64)> {
     with(|c| {
         let now = Instant::now();
+        c.saved = now;
         let mut more = vec![("total".to_string(), whole_since(&mut c.mark, now))];
         if let Some(race) = &mut c.race {
             let secs = whole_since(&mut race.began, now);
@@ -77,6 +88,14 @@ pub fn note(dir: &Path, race_over: bool) {
         eprintln!("playtime: {e}");
     }
     crate::played::refresh();
+}
+
+/// Called every frame: writes the time down once a minute, the race so
+/// far with it (it goes on counting from there).
+pub fn tick() {
+    if with(|c| c.saved.elapsed() >= SAVE_EVERY) {
+        note(&dir(), false);
+    }
 }
 
 /// Whole seconds the game has been open since the time was last written

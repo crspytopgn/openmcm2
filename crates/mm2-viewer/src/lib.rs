@@ -10201,6 +10201,7 @@ impl App {
         if let Some(n) = self.front.as_mut().and_then(|f| f.take_next()) {
             self.next(n);
         }
+        playclock::tick();
         if self.builder_waiting.is_some() && crate::fs::all_read() {
             let file = self.builder_waiting.take().flatten();
             #[cfg(target_arch = "wasm32")]
