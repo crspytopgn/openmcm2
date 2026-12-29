@@ -1,5 +1,5 @@
 //! The main menu's playtime line, and, once someone has ridden a good
-//! while, one quiet note that a tip helps. Both read the playtime file
+//! while (five hours), one quiet note that a tip helps. Both read the playtime file
 //! the clock keeps (see [`crate::playclock`]); nothing is sent anywhere.
 //! The note shows only on the bare menu, never over the update note, and
 //! once its × or the note itself is clicked it never shows again.
@@ -13,8 +13,9 @@ pub const LINK: &str = "https://ko-fi.com/crspytopgn";
 /// The file in the user folder that says the tip note was closed.
 const CLOSED: &str = "tip-note.txt";
 
-/// Time riding (in races, not the menus) before the tip note shows.
-pub const AFTER: u64 = 3 * 3600;
+/// Time played (the game open, as the menu's line counts it) before the
+/// tip note shows.
+pub const AFTER: u64 = 5 * 3600;
 
 /// How often the file is read again while the menu shows.
 const READ_EVERY: f32 = 20.0;
@@ -119,7 +120,7 @@ pub fn line_tip(p: Played) -> String {
 
 /// Whether the tip note is due.
 pub fn note_due(p: Played, closed: bool) -> bool {
-    !closed && p.races >= AFTER
+    !closed && p.total >= AFTER
 }
 
 /// The tip note's words.
@@ -165,8 +166,8 @@ mod tests {
             line_tip(p),
             "Time with OpenMCM2 open. Riding: 2 h 0 min in 31 races."
         );
-        assert!(!note_due(p, false), "not before three hours riding");
-        let p = Played { races: AFTER, ..p };
+        assert!(!note_due(p, false), "not before five hours played");
+        let p = Played { total: AFTER, ..p };
         assert!(note_due(p, false));
         assert!(!note_due(p, true), "never again once closed");
     }

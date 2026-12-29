@@ -1,4 +1,4 @@
-//! The launcher's settings, kept in `launcher.ini` beside the port's own
+//! The launcher's settings, kept in `launcher.ini` with the port's own
 //! saves, and the command line they make for `mm2-viewer`: shared by the
 //! launcher, which edits them, and the game, which starts with them when
 //! run on its own.
@@ -98,7 +98,7 @@ pub fn fitting(sizes: &[(u32, u32, &str)], monitor: Option<(u32, u32)>) -> Optio
 }
 
 /// The folder a front end chose (see [`set_user_dir`]).
-static USER_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+pub(crate) static USER_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// Keeps the saves in `dir` from now on, above `MM2_USER_DIR`: for a
 /// front end with no home folder (a games console). Only the first call
@@ -108,30 +108,18 @@ pub fn set_user_dir(dir: PathBuf) -> bool {
 }
 
 /// The folder the port keeps its saves in (the same as `mm2-viewer`'s),
-/// where the launcher puts the copied game and its settings too: the one
-/// [`set_user_dir`] chose, else `MM2_USER_DIR`, else the system's place.
+/// where the launcher puts the copied game, its downloads and its
+/// settings too: the one [`set_user_dir`] chose, else `MM2_USER_DIR`, else
+/// [`place::DATA_FOLDER`] beside the game (see [`place`] for when it is
+/// the system's place instead).
 pub fn user_dir() -> PathBuf {
     if let Some(dir) = USER_DIR.get() {
         return dir.clone();
     }
-    let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
-    if let Some(dir) = env("MM2_USER_DIR") {
-        return dir;
+    if let Some(dir) = std::env::var_os("MM2_USER_DIR") {
+        return PathBuf::from(dir);
     }
-    if cfg!(target_os = "macos") {
-        if let Some(home) = env("HOME") {
-            return home.join("Library/Application Support/MM2");
-        }
-    } else if cfg!(windows) {
-        if let Some(app) = env("APPDATA") {
-            return app.join("MM2");
-        }
-    } else if let Some(data) = env("XDG_DATA_HOME") {
-        return data.join("mm2");
-    } else if let Some(home) = env("HOME") {
-        return home.join(".local/share/mm2");
-    }
-    PathBuf::from("mm2-user")
+    place::find()
 }
 
 /// Where the bikes' and riders' paints sharpened on this computer are
@@ -1488,6 +1476,7 @@ pub mod code;
 pub mod laps;
 pub mod library;
 pub mod physics;
+pub mod place;
 pub mod playtime;
 pub mod races;
 pub mod release;

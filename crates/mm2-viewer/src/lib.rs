@@ -225,6 +225,10 @@ fn prepare() -> Result<Option<App>, BoxError> {
     // The demo the browser page downloaded: its game folder, unpacked.
     #[cfg(target_arch = "wasm32")]
     demo::unpack_in_browser();
+    // Started on its own (the launcher has done this already): saves
+    // from before go beside the game, if that's a quick rename.
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = mm2_settings::place::move_beside_game(true, &Default::default());
     // Started with nothing (a shortcut, a double-click): as the launcher
     // starts it, with its saved settings.
     if args.is_empty() && play_with_launcher_settings() {
@@ -10208,6 +10212,7 @@ impl App {
         if let Some(n) = self.front.as_mut().and_then(|f| f.take_next()) {
             self.next(n);
         }
+        playclock::tick();
         if self.builder_waiting.is_some() && crate::fs::all_read() {
             let file = self.builder_waiting.take().flatten();
             #[cfg(target_arch = "wasm32")]

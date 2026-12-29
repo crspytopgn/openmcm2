@@ -45,6 +45,25 @@ const LOGO_PNG: &[u8] = include_bytes!("../../../assets/icon/logo-dark.png");
 fn main() -> eframe::Result {
     // `--import PATH [DEST]`: sets up the game data without the window.
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Saves from before they were kept beside the game go there now:
+    // at once on the same drive; across drives, copied with the window
+    // showing how it's going.
+    let moving = Arc::new(settings::place::Progress::default());
+    let headless = args.first().is_some_and(|a| a == "--import" || a == "--play");
+    let _ = settings::place::move_beside_game(!headless, &moving);
+    let moving = settings::place::pending_move().map(|_| {
+        let p = moving.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = settings::place::move_beside_game(false, &p) {
+                *p.error.lock().unwrap() = Some(e.to_string());
+            }
+            p.finished.store(true, Ordering::Relaxed);
+        });
+        moving
+    });
+    if moving.is_none() {
+        use_user_dir();
+    }
     if args.first().is_some_and(|a| a == "--import") {
         std::process::exit(import_only(&args[1..]));
     }
@@ -66,7 +85,73 @@ fn main() -> eframe::Result {
             .with_icon(eframe::icon_data::from_png_bytes(ICON_PNG).expect("built-in icon")),
         ..Default::default()
     };
-    eframe::run_native("OpenMCM2", options, Box::new(|cc| Ok(Box::new(Launcher::new(cc)))))
+    eframe::run_native(
+        "OpenMCM2",
+        options,
+        Box::new(|cc| {
+            look::apply(&cc.egui_ctx);
+            let launcher = moving.is_none().then(|| Launcher::new(&cc.egui_ctx));
+            Ok(Box::new(Start { moving, launcher }))
+        }),
+    )
+}
+
+/// Fixes the folder for everything for the game this starts too, so both
+/// use the same one.
+fn use_user_dir() {
+    std::env::set_var("MM2_USER_DIR", settings::user_dir());
+}
+
+/// The launcher, once any saves from before have been copied beside the
+/// game.
+struct Start {
+    moving: Option<Arc<settings::place::Progress>>,
+    launcher: Option<Launcher>,
+}
+
+impl eframe::App for Start {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if let Some(p) = &self.moving {
+            if !p.finished.load(Ordering::Relaxed) {
+                ctx.request_repaint_after(Duration::from_millis(100));
+                return;
+            }
+            let error = p.error.lock().unwrap().take();
+            self.moving = None;
+            use_user_dir();
+            let mut l = Launcher::new(ctx);
+            if let Some(e) = error {
+                l.note = Some((format!("Couldn't move your saves next to the game ({e}). They're still in {}.", settings::user_dir().display()), true));
+            }
+            self.launcher = Some(l);
+        }
+        if let Some(l) = &mut self.launcher {
+            l.logic(ctx, frame);
+        }
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if let Some(l) = &mut self.launcher {
+            l.raw_input_hook(ctx, raw);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(l) = &mut self.launcher {
+            return l.ui(ui, frame);
+        }
+        let Some(p) = &self.moving else { return };
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(look::BG).inner_margin(40)).show(ui, |ui| {
+            ui.add_space(ui.available_height() * 0.3);
+            ui.heading("Moving your saves next to the game…");
+            ui.add_space(8.0);
+            let total = p.total.load(Ordering::Relaxed).max(1);
+            let done = p.done.load(Ordering::Relaxed);
+            ui.add(egui::ProgressBar::new(done as f32 / total as f32).show_percentage());
+            ui.label(look::weak(format!("{} of {} MB. Only this once.", done >> 20, total >> 20)))
+                .on_hover_text("OpenMCM2 now keeps its saves, settings and downloads in the OpenMCM2-data folder beside the game, so they stay on the same drive. Your old ones are copied there once, then removed from the old place.");
+        });
+    }
 }
 
 /// SteamOS's Game Mode (and other gamescope sessions): one app on the
@@ -565,8 +650,7 @@ enum Update {
 }
 
 impl Launcher {
-    fn new(cc: &eframe::CreationContext) -> Launcher {
-        look::apply(&cc.egui_ctx);
+    fn new(ctx: &egui::Context) -> Launcher {
         let install = match update::current() {
             Some(_) => update::Install::here(),
             None => Err("this copy was built from source, so it doesn't update itself".into()),
@@ -575,7 +659,7 @@ impl Launcher {
             i.tidy();
         }
         let mut l = Launcher::with(Settings::load(), install);
-        l.pad = Some(pad::PadKeys::start(cc.egui_ctx.clone()));
+        l.pad = Some(pad::PadKeys::start(ctx.clone()));
         if cfg!(target_os = "linux") {
             steam::follow_move();
             l.steam = steam::state();

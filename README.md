@@ -175,9 +175,13 @@ Download a release and start **OpenMCM2** (`OpenMCM2.app` on a Mac,
 copy of Motocross Madness 2: a CD image (`.iso`, `.bin`/`.cue`, `.img`,
 `.mdf`/`.mds`, `.nrg`), the CD itself, the folder it is installed in, or a
 `.zip` of any of these. It copies
-the game's `GAME` folder into the port's user folder
-(`~/Library/Application Support/MM2/GAME` on a Mac, `%APPDATA%\MM2\GAME` on
-Windows, `~/.local/share/mm2/GAME` on Linux). Then pick the look, effects,
+the game's `GAME` folder into `OpenMCM2-data`, a folder beside OpenMCM2
+itself (beside `OpenMCM2.app`, the launcher or the AppImage), where your
+saves, settings and downloads go too, so everything stays on the drive you
+put the game on. Only if that folder can't be written to do they go in your
+user folder instead (`~/Library/Application Support/MM2` on a Mac,
+`%APPDATA%\MM2` on Windows, `~/.local/share/mm2` on Linux); saves from
+older versions there are moved beside the game the first time. Then pick the look, effects,
 full screen, window size and vsync, and press Play. The game itself is
 never downloaded (only Microsoft's free demo, from the Internet Archive,
 when you ask for it): OpenMCM2 ships without any game data.

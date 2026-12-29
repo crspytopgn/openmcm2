@@ -8,8 +8,8 @@
 //! The original's `.prf` is the profile object written raw; ours holds the
 //! same values as INI text, so it can be read and moved between machines.
 //! Everything lives in the user's data folder (`MM2_USER_DIR`, else
-//! `~/Library/Application Support/MM2`, `%APPDATA%\MM2` or
-//! `$XDG_DATA_HOME/mm2`), never in the game's folder.
+//! `OpenMCM2-data` beside OpenMCM2 itself, see `mm2_settings::place`),
+//! never in the original game's folder.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};

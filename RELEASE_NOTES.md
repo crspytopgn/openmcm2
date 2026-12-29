@@ -1,3 +1,23 @@
+# OpenMCM2 0.9.18
+
+**Everything stays with the game.**
+
+* **Saves and downloads live beside the game.** Your settings, profiles,
+  replays, screenshots, the copied game, the Free Pack and other downloads
+  now go in an `OpenMCM2-data` folder next to OpenMCM2 itself. Put the game
+  on another drive and it all stays there. Thanks to **Mungr3ss** for asking
+  ([#346](https://github.com/crspytopgn/openmcm2/issues/346)).
+* **Your old saves come along.** The first time you start this version, the
+  launcher moves them from the old place (`%APPDATA%\MM2`, `~/Library/Application
+  Support/MM2` or `~/.local/share/mm2`). On the same drive that's instant;
+  across drives it shows a progress bar and checks the copy before removing
+  the old files. If the game's folder can't be written to (Program Files,
+  say), they stay where they were.
+* **Playtime no longer gets lost** when the game is closed from Steam,
+  crashes or the power goes. It's written down every minute.
+* **Free Pack bikes sound different from each other.** Each computer rider
+  now gets one of several simulated engines for their class.
+
 # OpenMCM2 0.9.17
 
 **Monster truck fixes.**
