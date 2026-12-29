@@ -5810,6 +5810,10 @@ struct App {
     builder_watch: bool,
     /// The steering and lean keys as the game's key axes.
     steer_keys: input::KeyAxis,
+    /// The mouse steering, when the controls page's device is the Mouse.
+    mouse: Option<input::MouseSteer>,
+    /// The race holds the system's pointer for the mouse steering.
+    mouse_grab: bool,
     lean_keys: input::KeyAxis,
     /// The game pad's part of the last frame's controls (see `controls`).
     stick: Controls,
@@ -6194,6 +6198,8 @@ impl App {
             watch_lap: false,
             builder_watch: false,
             steer_keys: input::KeyAxis::default(),
+            mouse: None,
+            mouse_grab: false,
             lean_keys: input::KeyAxis::default(),
             stick: Controls::default(),
             key_map: input::KeyMap::factory(),
@@ -6739,6 +6745,16 @@ impl App {
                         } else {
                             input::KeyMap::factory()
                         };
+                        // The Mouse picked on the controls page: the mouse
+                        // steers as its map says, with that map's keys.
+                        self.mouse = (p.controls.device as usize == input::MOUSE)
+                            .then(|| p.keys.keys.get(input::MOUSE).copied())
+                            .flatten()
+                            .and_then(input::MouseSteer::new);
+                        if let Some(m) = &self.mouse {
+                            self.key_map = m.keys(&self.key_map);
+                            eprintln!("mouse steering: {:?}", m.map);
+                        }
                         // The joystick's map: the one the controls page
                         // shows if a joystick's, else the pad plugged in.
                         let joy = |d: usize| p.keys.keys.get(d).filter(|m| m.iter().any(|&(k, _)| k == 2));
@@ -8019,6 +8035,8 @@ impl App {
     /// trick buttons, actions held and stick, each from their own pad.
     fn split_inputs(&mut self, dt: f32) -> Vec<(Controls, [bool; 2], [bool; profile::ACTIONS], Controls)> {
         let mut out = Vec::new();
+        // The mouse is the first player's.
+        let mouse = self.mouse.take();
         for k in 1..self.split.len() {
             self.split_enter(k);
             let c = if self.follow { self.controls(dt) } else { Controls::default() };
@@ -8032,6 +8050,7 @@ impl App {
             self.split_leave(k);
             out.push((c, b, a, stick));
         }
+        self.mouse = mouse;
         out
     }
 
@@ -8220,6 +8239,17 @@ impl App {
         // The stick's say on its own (NaN where it leaves the keys be),
         // kept for the bike's steps to read with the keys.
         self.stick = self.gamepad(Controls { steer: f32::NAN, lean: f32::NAN, ..Controls::default() });
+        // The mouse's axes, where it steers or leans: off centre, they
+        // have the say over the keys and a stick.
+        if let Some(m) = &self.mouse {
+            let (steer, lean) = m.steer_lean();
+            if steer != 0.0 && !steer.is_nan() {
+                self.stick.steer = steer;
+            }
+            if lean != 0.0 && !lean.is_nan() {
+                self.stick.lean = lean;
+            }
+        }
         let p = self.stick;
         if p.throttle > 0.0 {
             c.throttle = 1.0;
@@ -8276,7 +8306,47 @@ impl App {
     /// Whether an action is held this frame: its key, its joystick input
     /// or its second binding (the fork's).
     fn action_held(&self, a: usize) -> bool {
-        self.key_map.held(a, &self.keys) || self.pad_held(a) || self.second_held(a)
+        self.key_map.held(a, &self.keys)
+            || self.pad_held(a)
+            || self.second_held(a)
+            || self.mouse.as_ref().is_some_and(|m| m.held(a))
+    }
+
+    /// Whether the mouse steers the bike now: the system's pointer is
+    /// held (hidden, kept in the window) while it does.
+    fn mouse_steering(&self) -> bool {
+        self.mouse.is_some()
+            && self.race.is_some()
+            && self.track.is_some()
+            && self.follow
+            && !self.in_menus()
+            && self.loading.is_none()
+            && self.replay.is_none()
+            && self.builder.is_none()
+            && !self.quiet
+            && !self.held
+            && !self.pad_pause
+            && !self.system_hold
+            && !self.photo
+            && self.race.as_ref().is_some_and(|r| r.podium.is_none())
+    }
+
+    /// Holds or lets go of the system's pointer for the mouse steering.
+    fn grab_mouse(&mut self) {
+        let want = self.mouse_steering();
+        if want == self.mouse_grab {
+            return;
+        }
+        self.mouse_grab = want;
+        if !want {
+            if let Some(m) = &mut self.mouse {
+                m.release();
+            }
+        }
+        if let Some(s) = &self.state {
+            s.host.set_cursor_grab(want);
+            s.host.set_cursor_visible(!want && !ui::draws_pointer());
+        }
     }
 
     /// Whether an action's own or second binding of the fork's is held.
@@ -8832,6 +8902,10 @@ impl App {
         let split_on = !self.split.is_empty() && self.race.as_ref().is_some_and(|r| r.seats.len() + 1 == self.split.len());
         if split_on {
             self.split_enter(0);
+        }
+        // The mouse's movement since the last frame.
+        if let Some(m) = &mut self.mouse {
+            m.poll();
         }
         let controls = if self.follow {
             self.controls(dt)
@@ -9753,6 +9827,11 @@ impl ApplicationHandler for App {
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: winit::event::DeviceId, event: DeviceEvent) {
+        if let (true, DeviceEvent::MouseMotion { delta }) = (self.mouse_grab, &event) {
+            if let Some(m) = &mut self.mouse {
+                m.motion(delta.0, delta.1);
+            }
+        }
         if let (true, DeviceEvent::MouseMotion { delta }, Some(s)) =
             (self.looking, event, &mut self.state)
         {
@@ -10178,6 +10257,27 @@ impl App {
                     }
                 }
             }
+            // The mouse steering's buttons (DirectInput's order). In a
+            // browser the pointer can only be held on a click, so a
+            // click asks again.
+            WindowEvent::MouseInput { button, state, .. } if self.mouse.is_some() && self.mouse_steering() => {
+                let b = match button {
+                    MouseButton::Left => 0,
+                    MouseButton::Right => 1,
+                    MouseButton::Middle => 2,
+                    MouseButton::Back => 3,
+                    MouseButton::Forward => 4,
+                    MouseButton::Other(_) => return,
+                };
+                if let Some(m) = &mut self.mouse {
+                    m.button(b, state == ElementState::Pressed);
+                }
+                if cfg!(target_arch = "wasm32") && state == ElementState::Pressed {
+                    if let Some(s) = &self.state {
+                        s.host.set_cursor_grab(true);
+                    }
+                }
+            }
             WindowEvent::MouseInput {
                 button: MouseButton::Right,
                 state,
@@ -10206,6 +10306,7 @@ impl App {
             self.next(n);
         }
         playclock::tick();
+        self.grab_mouse();
         if self.builder_waiting.is_some() && crate::fs::all_read() {
             let file = self.builder_waiting.take().flatten();
             #[cfg(target_arch = "wasm32")]
