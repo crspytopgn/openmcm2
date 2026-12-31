@@ -1172,14 +1172,17 @@ impl Launcher {
             self.exit_button(ui, busy);
             ui.add_space(6.0);
             let version = update::current().map_or("Built from source".to_string(), |v| format!("OpenMCM2 {v}"));
-            ui.label(look::weak(version));
-            if ui
-                .add(egui::Button::new(look::with(look::icon::ICON_GROUPS, "Discord")).frame(false))
-                .on_hover_text(format!("Join the OpenMCM2 Discord: chat, share tracks, find races. Opens {DISCORD_URL}"))
-                .clicked()
-            {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(DISCORD_URL));
-            }
+            // The version, and the Discord link beside it.
+            ui.horizontal(|ui| {
+                ui.label(look::weak(version));
+                if ui
+                    .add(egui::Button::new(look::with(look::icon::ICON_GROUPS, "Discord")).frame(false))
+                    .on_hover_text(format!("Join the OpenMCM2 Discord: chat, share tracks, find races. Opens {DISCORD_URL}"))
+                    .clicked()
+                {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(DISCORD_URL));
+                }
+            });
             ui.add_space(6.0);
             let can = self.can_play() && !busy;
             if ui
