@@ -336,8 +336,10 @@ pub struct Frontend {
     tip_at: Option<([f32; 4], [f32; 4])>,
     /// Where the playtime line was drawn last.
     played_at: Option<[f32; 4]>,
+    /// Where the Discord link was drawn last (see [`crate::discord`]).
+    discord_at: Option<[f32; 4]>,
     /// What of ours the pointer rests on (1 the playtime line, 2 the tip
-    /// note), and since when, for their tips.
+    /// note, 3 the Discord link), and since when, for their tips.
     rest: (u8, f32),
 }
 
@@ -523,6 +525,7 @@ impl Frontend {
             note_at: None,
             tip_at: None,
             played_at: None,
+            discord_at: None,
             rest: (0, 0.0),
         };
         f.fill_main();
@@ -909,6 +912,13 @@ impl Frontend {
                 return Next::Stay;
             }
         }
+        // The Discord link in the corner.
+        if let Some(r) = self.discord_at {
+            if x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3] {
+                crate::update_note::open_page(crate::discord::LINK);
+                return Next::Stay;
+            }
+        }
         // An open drop-down list takes the click, wherever it lands.
         let mut events = Vec::new();
         let dialogs = self.dialogs();
@@ -929,6 +939,9 @@ impl Frontend {
         // The update note's link and its close box, over the main menu.
         if let Some((note, close)) = self.note_at.or(self.tip_at) {
             targets.extend([note, close].map(|r| (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)));
+        }
+        if let Some(r) = self.discord_at {
+            targets.push((r[0] + r[2] / 2.0, r[1] + r[3] / 2.0));
         }
         targets
     }
@@ -2326,6 +2339,7 @@ impl Frontend {
         self.note_at = None;
         self.tip_at = None;
         self.played_at = None;
+        self.discord_at = None;
         if let Screen::Extra(s) = &mut self.screen {
             let mut cx = Cx {
                 ui: &mut self.ui,
@@ -2398,14 +2412,17 @@ impl Frontend {
                         self.tip_at = draw_note(ui, gfx, d, crate::played::NOTE);
                     }
                     if let Some(line) = crate::played::line(p) {
-                        self.played_at = draw_played(ui, gfx, d, &line);
+                        self.played_at = draw_corner(ui, gfx, d, &line, false);
                     }
+                    self.discord_at = draw_corner(ui, gfx, d, crate::discord::LABEL, true);
                     let (px, py) = d.pointer();
                     let over = |r: [f32; 4]| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3];
                     let on = if self.played_at.is_some_and(over) {
                         1
                     } else if self.tip_at.is_some_and(|(n, c)| over(n) || over(c)) {
                         2
+                    } else if self.discord_at.is_some_and(over) {
+                        3
                     } else {
                         0
                     };
@@ -2415,7 +2432,11 @@ impl Frontend {
                         && self.user.profile.game.tooltips
                         && now - self.rest.1 >= crate::ui::TIP_DELAY
                     {
-                        let tip = if on == 1 { crate::played::line_tip(p) } else { crate::played::NOTE_TIP.into() };
+                        let tip = match on {
+                            1 => crate::played::line_tip(p),
+                            2 => crate::played::NOTE_TIP.into(),
+                            _ => crate::discord::TIP.into(),
+                        };
                         draw_tip(ui, gfx, (px, py), &tip);
                     }
                 } else {
@@ -2521,13 +2542,15 @@ fn draw_note(ui: &mut Ui, gfx: &mut Gfx, d: &Dlg, text: &str) -> Option<([f32; 4
     Some((note, close))
 }
 
-/// The playtime line, small and dim in the screen's bottom right corner,
-/// white under the pointer. Where it is.
-fn draw_played(ui: &mut Ui, gfx: &mut Gfx, d: &Dlg, text: &str) -> Option<[f32; 4]> {
+/// Small dim text in the screen's bottom right corner (the playtime line)
+/// or bottom left one (the Discord link), white under the pointer. Where
+/// it is.
+fn draw_corner(ui: &mut Ui, gfx: &mut Gfx, d: &Dlg, text: &str, left: bool) -> Option<[f32; 4]> {
     let t = ui.text(gfx, text, 10.0, false)?;
     let (tw, th) = gfx.sprites.size(t);
     let (tw, th) = (tw as f32, th as f32);
-    let r = [(640.0 - tw - 8.0).round(), (480.0 - th - 5.0).round(), tw, th];
+    let x = if left { 8.0 } else { (640.0 - tw - 8.0).round() };
+    let r = [x, (480.0 - th - 5.0).round(), tw, th];
     let (px, py) = d.pointer();
     let over = px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3];
     let mut tint = color(0xfeb97a);

@@ -21,6 +21,8 @@ own. Point it at the folder of your install (or the CD's `GAME` folder).
 
 Project page: https://crspytopgn.github.io/openmcm2/ · Play in your browser: https://crspytopgn.github.io/openmcm2/play/ · Tools: https://crspytopgn.github.io/openmcm2/tools/
 
+**[Join the OpenMCM2 Discord](https://discord.gg/xvsmdNmJx8)**: chat with other riders, share tracks, find races and get help.
+
 ## New in 0.9: The MM1 Update
 
 **Ride Motocross Madness 1 in OpenMCM2.** Got the first game from 1998?
@@ -156,7 +158,8 @@ Watch the trailer: https://youtu.be/tT9UaieuCbY · the first showcase video: htt
 
 OpenMCM2 is one fan's project, written with the help of an AI coding
 assistant (Claude Code) and tested ride by ride against the original game.
-Bug reports, reviews and contributions are very welcome.
+Bug reports, reviews and contributions are very welcome, here on
+GitHub or on [Discord](https://discord.gg/xvsmdNmJx8).
 
 ## Support the project
 

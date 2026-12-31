@@ -37,6 +37,8 @@ use std::time::Duration;
 /// Where the Updates page's donate buttons go.
 const KOFI_URL: &str = "https://ko-fi.com/crspytopgn";
 const SPONSOR_URL: &str = "https://github.com/sponsors/crspytopgn";
+/// The OpenMCM2 Discord invite (it doesn't expire), the sidebar's link.
+const DISCORD_URL: &str = "https://discord.gg/xvsmdNmJx8";
 
 /// The window icon and the logo at the top (drawn from `assets/icon/*.svg`).
 const ICON_PNG: &[u8] = include_bytes!("../../../assets/icon/icon-256.png");
@@ -1171,6 +1173,13 @@ impl Launcher {
             ui.add_space(6.0);
             let version = update::current().map_or("Built from source".to_string(), |v| format!("OpenMCM2 {v}"));
             ui.label(look::weak(version));
+            if ui
+                .add(egui::Button::new(look::with(look::icon::ICON_GROUPS, "Discord")).frame(false))
+                .on_hover_text(format!("Join the OpenMCM2 Discord: chat, share tracks, find races. Opens {DISCORD_URL}"))
+                .clicked()
+            {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(DISCORD_URL));
+            }
             ui.add_space(6.0);
             let can = self.can_play() && !busy;
             if ui

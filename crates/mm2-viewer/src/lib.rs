@@ -105,6 +105,7 @@ mod fine_ground;
 mod graphics;
 mod online;
 mod playclock;
+mod discord;
 mod played;
 mod polish;
 mod smaa;
