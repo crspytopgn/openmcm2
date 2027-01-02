@@ -1037,8 +1037,9 @@ impl Options {
         d.set_text("HPUnused", (class.total - self.used).to_string());
         for (i, name) in SUSPENSION.iter().enumerate() {
             d.set_slider(name, (suspension[i] * 100.0) as u32, Some(100));
-            // Kept in the profile, but the bike doesn't read them yet.
-            d.enable(name, false);
+            // The bike's shocks take them at the race start
+            // (mm2_physics::bike::Suspension).
+            d.enable(name, true);
         }
     }
 

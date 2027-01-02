@@ -6803,6 +6803,9 @@ impl App {
                             // The garage's curve, once a bike has put one
                             // there; else the engine's own (0x4d7090).
                             let g = &p.garage;
+                            // And its suspension sliders (the Bike ctor,
+                            // 0x4087e0, from the player's garage block).
+                            b.suspension = mm2_physics::bike::Suspension::from_garage(g.suspension);
                             if g.ride_rpm[1] > 0 && g.ride_rpm[1] > g.ride_rpm[0] {
                                 let curve = Spec {
                                     rpm_low: g.ride_rpm[0] as f32,
