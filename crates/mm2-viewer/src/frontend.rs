@@ -263,6 +263,10 @@ impl Series {
     }
 }
 
+/// How far the pointer moves (in the menus' 640 by 480) to bind a mouse
+/// axis on the controls page.
+const MOUSE_BIND_MOVE: f32 = 24.0;
+
 pub struct Frontend {
     ui: Ui,
     screen: Screen,
@@ -332,6 +336,11 @@ pub struct Frontend {
     pending: Option<Next>,
     /// Where the update note was drawn last, and its ×, for clicks.
     note_at: Option<([f32; 4], [f32; 4])>,
+    /// Where the pointer was when the controls page started waiting for a
+    /// mouse input, to bind an axis once it moves far enough.
+    mouse_from: Option<(f32, f32)>,
+    /// Mouse buttons the controls page took: their release does nothing.
+    mouse_taken: u32,
     /// The same for the tip note (see [`crate::played`]).
     tip_at: Option<([f32; 4], [f32; 4])>,
     /// Where the playtime line was drawn last.
@@ -523,6 +532,8 @@ impl Frontend {
             ghost: 0,
             pending: None,
             note_at: None,
+            mouse_from: None,
+            mouse_taken: 0,
             tip_at: None,
             played_at: None,
             discord_at: None,
@@ -668,6 +679,25 @@ impl Frontend {
     }
 
     pub fn mouse_move(&mut self, audio: &Audio, x: f32, y: f32) {
+        // The controls page waiting on the Mouse: the pointer moved well
+        // to the side binds the X axis, up or down the Y (the game took
+        // 30 counts, 0x4b9d60).
+        if self.wants_mouse() {
+            let (fx, fy) = *self.mouse_from.get_or_insert((x, y));
+            let axis = if (x - fx).abs() > MOUSE_BIND_MOVE {
+                Some(-3)
+            } else if (y - fy).abs() > MOUSE_BIND_MOVE {
+                Some(-5)
+            } else {
+                None
+            };
+            if let Some(code) = axis {
+                self.mouse_from = None;
+                self.take_mouse(audio, (1, code));
+            }
+        } else {
+            self.mouse_from = None;
+        }
         let mut events = Vec::new();
         for d in self.dialogs() {
             events.extend(d.mouse_move(x, y));
@@ -829,6 +859,42 @@ impl Frontend {
         };
         let go = s.key(&mut cx, code);
         self.go(go)
+    }
+
+    fn wants_mouse(&self) -> bool {
+        matches!(&self.screen, Screen::Extra(s) if s.wants_mouse())
+    }
+
+    /// A mouse input for the screen up; true if it took it.
+    fn take_mouse(&mut self, audio: &Audio, input: (i32, i32)) -> bool {
+        let Screen::Extra(s) = &mut self.screen else {
+            return false;
+        };
+        let mut cx = Cx {
+            ui: &mut self.ui,
+            audio: Some(audio),
+            user: &mut self.user,
+            now: self.now,
+        };
+        s.mouse_input(&mut cx, input)
+    }
+
+    /// A mouse button (DirectInput's numbers: 0 left, 1 right, 2 middle,
+    /// 3 and 4 the side ones) went down or up. True when the controls
+    /// page took it to bind, so the menus should not see the click.
+    pub fn mouse_button(&mut self, audio: &Audio, button: u32, down: bool) -> bool {
+        let bit = 1 << button.min(31);
+        if !down {
+            let taken = self.mouse_taken & bit != 0;
+            self.mouse_taken &= !bit;
+            return taken;
+        }
+        if self.wants_mouse() && self.take_mouse(audio, (1, button as i32)) {
+            self.mouse_taken |= bit;
+            self.mouse_from = None;
+            return true;
+        }
+        false
     }
 
     /// Whether the screen up waits for a joystick input to bind.
