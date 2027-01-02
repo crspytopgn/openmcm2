@@ -86,6 +86,11 @@ pub struct Chase {
     before_held: (f32, f32, f32, f32),
     /// The User Cam's place (global +0x2934.., numpad *, 0x4981d0).
     user: Preset,
+    /// One of the player's own cameras (the fork's, `my_cams`), after
+    /// the Helmet Cam in the cycle: which one (`usize::MAX` while the
+    /// maker tries a new one) and where it puts the eye. The view stays
+    /// the Chase Cam's underneath.
+    mine: Option<(usize, crate::my_cams::Shape)>,
     /// The way the camera follows the bike, level (+0x29c).
     heading: Vec3,
     /// The bike's place led along its velocity (+0x2b4).
@@ -348,6 +353,7 @@ impl Chase {
             saved: (chase.distance, chase.elevation, chase.yaw),
             before_held: (0.0, 0.0, 0.0, 0.0),
             user: Preset { fov: Some(85.0), ..chase },
+            mine: None,
             heading,
             lead: position,
             turn_yaw: 0.0,
@@ -407,15 +413,78 @@ impl Chase {
         c.user = self.user;
         c.rider_fov = self.rider_fov;
         c.set_view(self.view);
+        if let Some((i, shape)) = self.mine {
+            c.set_mine(i, shape);
+        }
         c.want_fov = self.want_fov;
         c.fov = self.want_fov;
         c.fov_ease.value = self.want_fov;
         c
     }
 
+    /// Into one of the player's own cameras (`i` in `my_cams`).
+    pub fn set_mine(&mut self, i: usize, shape: crate::my_cams::Shape) {
+        self.helmet = false;
+        self.frozen = None;
+        self.view = View::Chase;
+        self.mine = Some((i, shape));
+        (self.distance, self.pitch, self.yaw) = shape.placement();
+        self.saved = (self.distance, self.pitch, self.yaw);
+        self.want_fov = shape.fov.clamp(10.0, 120.0);
+    }
+
+    /// Which of the player's own cameras is on, if one is.
+    pub fn mine(&self) -> Option<usize> {
+        self.mine.map(|(i, _)| i).filter(|&i| i != usize::MAX)
+    }
+
+    /// Out of the player's camera to the Chase Cam (the one it was
+    /// taken away, or the maker closed without keeping a new one).
+    pub fn leave_mine(&mut self) {
+        if self.mine.take().is_some() {
+            self.set_view(View::Chase);
+        }
+    }
+
+    /// The view as it stands now, as a camera of the player's: the one
+    /// that is on, or the view's distance, pitch, yaw and width.
+    pub fn shape_now(&self) -> crate::my_cams::Shape {
+        match self.mine {
+            Some((_, s)) => s,
+            None if self.helmet || self.view == View::Rider => crate::my_cams::Shape::CHASE,
+            None => crate::my_cams::Shape::from_placement(self.distance, self.pitch, self.yaw, self.want_fov),
+        }
+    }
+
+    /// Back to the view `from` had (the camera maker closed without
+    /// keeping its changes), where this camera is now.
+    pub fn take_view(&mut self, from: &Chase) {
+        self.view = from.view;
+        self.helmet = from.helmet;
+        self.mine = from.mine;
+        (self.distance, self.pitch, self.yaw) = (from.distance, from.pitch, from.yaw);
+        self.saved = from.saved;
+        self.want_fov = from.want_fov;
+    }
+
+    /// The name of the view that is on, to flash.
+    pub fn view_name(&self) -> String {
+        if self.helmet {
+            return HELMET_CAM.into();
+        }
+        if let Some(c) = self.mine().and_then(crate::my_cams::get) {
+            return c.name;
+        }
+        if self.mine.is_some() {
+            return "New camera".into();
+        }
+        self.view.name().into()
+    }
+
     /// Puts the camera in `view` (SetCameraState, 0x466e50).
     fn set_view(&mut self, view: View) {
         self.view = view;
+        self.mine = None;
         match view {
             View::Rider => {
                 self.want_fov = self.rider_fov;
@@ -444,30 +513,48 @@ impl Chase {
     /// frozen camera goes back to the view it froze in instead (0x466ad0,
     /// and the replay's camera button, 0x489c20); a crashed bike keeps
     /// its view (0x52bff0).
-    pub fn next_view(&mut self) -> &'static str {
+    pub fn next_view(&mut self) -> String {
         if self.frozen.take().is_some() {
-            return if self.helmet { HELMET_CAM } else { self.view.name() };
+            return self.view_name();
         }
         if self.was_crashed && !self.helmet {
-            return self.view.name();
+            return self.view_name();
         }
-        // The Helmet Cam comes after the game's last view.
-        if self.helmet {
-            self.helmet = false;
-        } else if self.view == View::User {
+        // The Helmet Cam comes after the game's last view, and the
+        // player's own cameras after it (none made: straight on to the
+        // Chase Cam, as the game goes).
+        let was_helmet = self.helmet;
+        let next_mine = match self.mine {
+            Some((i, _)) => Some(i.wrapping_add(1)),
+            None if self.helmet && self.view == View::User => Some(0),
+            None => None,
+        };
+        // F1's Helmet Cam from one of the game's views goes on from it.
+        self.helmet = false;
+        if let Some(i) = next_mine {
+            match crate::my_cams::get(i) {
+                Some(c) => self.set_mine(i, c.shape),
+                None => {
+                    self.mine = None;
+                    self.set_view(View::Chase);
+                }
+            }
+            return self.view_name();
+        }
+        if self.view == View::User && !was_helmet {
             self.helmet = true;
-            return HELMET_CAM;
+            return HELMET_CAM.into();
         }
         self.set_view(self.view.next());
-        self.view.name()
+        self.view_name()
     }
 
     /// F1: straight into the Helmet Cam, or back out to the view it came
     /// from; the view's name, to flash.
-    pub fn toggle_helmet(&mut self) -> &'static str {
+    pub fn toggle_helmet(&mut self) -> String {
         self.frozen = None;
         self.helmet = !self.helmet;
-        if self.helmet { HELMET_CAM } else { self.view.name() }
+        self.view_name()
     }
 
     /// Numpad 0 (0x466ad0's key 0x52): freezes the camera where it is, or
@@ -930,6 +1017,18 @@ impl Chase {
         };
         let eye = self.place_eye(following, !bike.wreck_bail, to, head, dt);
         let rate = self.ease_rate();
+        // The player's own camera may drop back less at speed than the
+        // game's: its eases trail `velocity × rate` behind where the view
+        // puts the eye (about 25 ft at 90 ft/s), so the eye and the look
+        // point are led by that much of the way, and the ease brings them
+        // back to the view's own distance.
+        let (eye, to) = match self.mine {
+            Some((_, shape)) if following && !crashed && self.held.is_none() && self.frozen.is_none() && !self.settled => {
+                let lead = bike.velocity * rate * (1.0 - shape.drop / 100.0).clamp(0.0, 1.0);
+                (eye + lead, to + lead)
+            }
+            _ => (eye, to),
+        };
         if self.eye_ease.is_none() {
             self.eye_ease = Some(eases(eye, rate));
             self.look_ease = eases(to, rate);
@@ -1835,6 +1934,84 @@ mod trace {
             eprintln!("{fps} fps: behind rms {b:.2} ft, pitch rms {p:.2}°");
             assert!(b < if fps < 50.0 { 0.5 } else { 0.9 } && p < 0.5, "{fps} fps: behind {b}, pitch {p}");
         }
+    }
+
+    /// How far behind the bike the eye sits after riding straight at
+    /// `speed` for a few seconds, level ft.
+    fn behind_at(c: &mut Chase, speed: f32) -> f32 {
+        let terrain = flat();
+        let mut at = Vec3::new(100.0, 0.0, 100.0);
+        let dt = 1.0 / 60.0;
+        let mut behind = 0.0;
+        for _ in 0..240 {
+            at.z += speed * dt;
+            let bike = Followed {
+                position: at,
+                forward: Vec3::Z,
+                nose: Vec3::Z,
+                up: Vec3::Y,
+                velocity: Vec3::Z * speed,
+                speed,
+                ..Default::default()
+            };
+            let (eye, _) = c.follow(&bike, CamKeys::default(), &terrain, dt);
+            behind = at.z - eye.z;
+        }
+        behind
+    }
+
+    #[test]
+    fn own_camera_drops_back_as_much_as_asked() {
+        use crate::my_cams::Shape;
+        // The Chase Cam's own numbers, as the game drops back.
+        let mut game = Chase::new(Vec3::new(100.0, 0.0, 100.0), Vec3::Z);
+        let game_far = behind_at(&mut game, 90.0);
+        let mut same = Chase::new(Vec3::new(100.0, 0.0, 100.0), Vec3::Z);
+        same.set_mine(usize::MAX, Shape::CHASE);
+        assert!((behind_at(&mut same, 90.0) - game_far).abs() < 0.01, "100% is the game's");
+        assert!(game_far > 25.0, "the game's trails far back at 90 ft/s: {game_far}");
+        // None: the same distance at speed as at rest.
+        let mut none = Chase::new(Vec3::new(100.0, 0.0, 100.0), Vec3::Z);
+        none.set_mine(usize::MAX, Shape { drop: 0.0, ..Shape::CHASE });
+        let rest = behind_at(&mut none, 0.0);
+        let fast = behind_at(&mut none, 90.0);
+        assert!((fast - rest).abs() < 1.5, "at rest {rest}, at 90 ft/s {fast}");
+        // Half: about half way.
+        let mut half = Chase::new(Vec3::new(100.0, 0.0, 100.0), Vec3::Z);
+        half.set_mine(usize::MAX, Shape { drop: 50.0, ..Shape::CHASE });
+        let mid = behind_at(&mut half, 90.0);
+        assert!(mid > fast + 8.0 && mid < game_far - 8.0, "{fast} < {mid} < {game_far}");
+    }
+
+    #[test]
+    fn own_camera_placement_and_the_cycle_without_any() {
+        use crate::my_cams::Shape;
+        let mut c = Chase::new(Vec3::new(100.0, 0.0, 100.0), Vec3::Z);
+        let low = Shape { behind: 20.0, height: 4.0, side: 0.0, fov: 100.0, drop: 0.0 };
+        c.set_mine(usize::MAX, low);
+        let terrain = flat();
+        let bike = Followed { position: Vec3::new(100.0, 0.0, 100.0), forward: Vec3::Z, nose: Vec3::Z, up: Vec3::Y, ..Default::default() };
+        let mut eye = Vec3::ZERO;
+        for _ in 0..240 {
+            eye = c.follow(&bike, CamKeys::default(), &terrain, 1.0 / 60.0).0;
+        }
+        assert!((100.0 - eye.z - 20.0).abs() < 0.5 && (eye.y - 4.0).abs() < 0.5, "{eye}");
+        assert!((c.fov() - 100.0).abs() < 0.5);
+        assert_eq!(c.view_name(), "New camera");
+        // A press goes on to the player's first camera (none kept in
+        // tests), so back to the Chase Cam.
+        assert_eq!(c.next_view(), View::Chase.name());
+        assert_eq!(c.mine(), None);
+        // With none made, the game's cycle and the Helmet Cam as before.
+        let mut names = vec![];
+        for _ in 0..6 {
+            names.push(c.next_view());
+        }
+        assert_eq!(names, ["Slot Cam", "Sky Cam", "Rider Cam", "User Cam", HELMET_CAM, "Chase Cam"]);
+        // F1 from the Slot Cam, then a press: on to the Sky Cam.
+        c.next_view();
+        c.toggle_helmet();
+        assert_eq!(c.next_view(), "Sky Cam");
     }
 
     #[test]

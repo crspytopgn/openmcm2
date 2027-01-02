@@ -290,6 +290,16 @@ particles and shadows, [ ] or PgUp/PgDn watch the other riders. In network
 races `/` opens chat. Alt+Enter (Option+Return on a Mac) switches full
 screen.
 
+**Your own cameras.** Ctrl+M in a race opens the camera maker: set how far
+behind and how high the camera sits, how far round to the side, how wide
+it sees, and how far it drops back at speed (100% is the game's Chase Cam;
+0% stays the same distance at any speed). The view changes as you go.
+Enter saves it with a name (type one on the Name row), Delete removes it,
+Escape leaves without saving. Saved cameras come after the Helmet Cam when
+you press Change View, and live in `cameras.txt` in your saves folder. With
+none saved, the views are the original's. The game's own User Cam (Numpad
+8/2/4/6 to move it, Numpad * to keep the view) is still there too.
+
 **Controllers.** Xbox and PlayStation pads and flight sticks work, as the
 original's DirectInput joystick did: the X axis steers, the Y axis leans,
 buttons 1 and 2 are gas and brake, 3 and 4 the stunts, and on a pad the

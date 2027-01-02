@@ -74,6 +74,7 @@ pub fn pause_lines(family: Option<PadFamily>) -> Vec<String> {
         "Paused".to_string(),
         format!("{} or {}: back to the race", name(7), name(1)),
         format!("{}: leave the race", name(0)),
+        format!("{}: make your own camera", name(3)),
     ]
 }
 
