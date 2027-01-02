@@ -5809,6 +5809,19 @@ struct Loading {
     job: job::Job<Result<Track, String>>,
 }
 
+/// What a key or a pad button asks of the camera maker.
+#[derive(Debug, Clone, Copy)]
+enum MakerAct {
+    Up,
+    Down,
+    Change(f32),
+    Reset,
+    Type(char),
+    Save,
+    Delete,
+    Close,
+}
+
 struct App {
     track: Option<Track>,
     state: Option<State>,
@@ -7935,6 +7948,15 @@ impl App {
             }
             Extra::HelmetCam | Extra::ChangeView if self.follow => {
                 let name = self.race.as_mut().map(|r| if e == Extra::HelmetCam { r.toggle_helmet() } else { r.next_view() });
+                // At the end of the views, until the player has made a
+                // camera of their own: how to make one.
+                let name = name.map(|n| {
+                    if e == Extra::ChangeView && n == ride::HELMET_CAM && my_cams::get(0).is_none() {
+                        format!("{n} · make your own: Ctrl+M, or pad Start then Y")
+                    } else {
+                        n
+                    }
+                });
                 if let (Some(name), Some((_, hud))) = (name, &mut self.hud) {
                     hud.say(&name);
                 }
@@ -8106,45 +8128,99 @@ impl App {
         self.keys.contains(&KeyCode::ControlLeft) || self.keys.contains(&KeyCode::ControlRight)
     }
 
-    /// Ctrl+M in a race opens the camera maker (`my_cams`) on the camera
-    /// that is on, if it is one of the player's, or on a new one shaped
-    /// as the view is; while it is open, it takes every key: Up and Down
+    /// Ctrl+M in a race, or Y in the pad's pause, opens the camera maker
+    /// (`my_cams`) on the camera that is on, if it is one of the
+    /// player's, or on a new one shaped as the view is. Whether it opened.
+    fn open_cam_maker(&mut self) -> bool {
+        let open = self.cam_maker.is_none()
+            && self.follow
+            && !self.photo
+            && !self.in_menus()
+            && self.drive.as_ref().is_none_or(|d| d.truck.is_none());
+        let Some(r) = self.race.as_mut().filter(|_| open) else { return false };
+        let was = r.camera();
+        let (index, cam) = match r.my_cam().and_then(|i| my_cams::get(i).map(|c| (i, c))) {
+            Some((i, c)) => (Some(i), c),
+            None => (None, my_cams::MyCam { name: my_cams::new_name(), shape: r.camera_shape() }),
+        };
+        r.set_my_cam(index.unwrap_or(usize::MAX), cam.shape);
+        self.cam_maker = Some((my_cams::Maker::new(index, cam), was));
+        true
+    }
+
+    /// While the camera maker is open it takes every key: Up and Down
     /// pick a row, Left and Right (Shift: five steps) change it and the
     /// view with it, letters type the name, Enter keeps the camera,
     /// Delete takes it away, Home puts the Chase Cam's numbers back and
     /// Escape goes back to the view as it was. Whether it took the key.
     fn cam_maker_key(&mut self, event: &winit::event::KeyEvent) -> bool {
         let PhysicalKey::Code(code) = event.physical_key else { return self.cam_maker.is_some() };
-        let Some((maker, was)) = &mut self.cam_maker else {
-            let open = code == KeyCode::KeyM
-                && self.ctrl()
-                && !event.repeat
-                && self.follow
-                && !self.photo
-                && !self.in_menus()
-                && self.drive.as_ref().is_none_or(|d| d.truck.is_none());
-            let Some(r) = self.race.as_mut().filter(|_| open) else { return false };
-            let was = r.camera();
-            let (index, cam) = match r.my_cam().and_then(|i| my_cams::get(i).map(|c| (i, c))) {
-                Some((i, c)) => (Some(i), c),
-                None => (None, my_cams::MyCam { name: my_cams::new_name(), shape: r.camera_shape() }),
-            };
-            r.set_my_cam(index.unwrap_or(usize::MAX), cam.shape);
-            self.cam_maker = Some((my_cams::Maker::new(index, cam), was));
-            return true;
-        };
+        if self.cam_maker.is_none() {
+            return code == KeyCode::KeyM && self.ctrl() && !event.repeat && self.open_cam_maker();
+        }
         let shift = self.keys.contains(&KeyCode::ShiftLeft) || self.keys.contains(&KeyCode::ShiftRight);
         let steps = if shift { 5.0 } else { 1.0 };
+        let on_name = self.cam_maker.as_ref().is_some_and(|(m, _)| m.on_name());
+        let act = match code {
+            KeyCode::ArrowUp => MakerAct::Up,
+            KeyCode::ArrowDown => MakerAct::Down,
+            KeyCode::ArrowLeft => MakerAct::Change(-steps),
+            KeyCode::ArrowRight => MakerAct::Change(steps),
+            KeyCode::Home if !on_name => MakerAct::Reset,
+            KeyCode::Backspace => MakerAct::Type('\u{8}'),
+            KeyCode::Enter | KeyCode::NumpadEnter if !event.repeat => MakerAct::Save,
+            KeyCode::Delete if !event.repeat => MakerAct::Delete,
+            KeyCode::Escape if !event.repeat => MakerAct::Close,
+            _ => {
+                if let (Some(text), Some((m, _))) = (&event.text, &mut self.cam_maker) {
+                    text.chars().for_each(|c| m.type_char(c));
+                }
+                MakerAct::Type('\0')
+            }
+        };
+        self.cam_maker_do(act);
+        true
+    }
+
+    /// The camera maker with a pad: the D-pad picks a row and changes it
+    /// (RB held: five steps), A keeps the camera, B goes back to the view
+    /// as it was, X takes it away and Y puts the Chase Cam's numbers back.
+    /// The name is the one it was given ("My Cam 1", ...).
+    #[cfg(feature = "pads")]
+    fn cam_maker_pad(&mut self, presses: &[pad::Press], fast: bool) {
+        let pressed = |b: i32| presses.contains(&pad::Press::Button(b));
+        let steps = if fast { 5.0 } else { 1.0 };
+        for (b, act) in [
+            (pad::DPAD_UP, MakerAct::Up),
+            (pad::DPAD_DOWN, MakerAct::Down),
+            (pad::DPAD_LEFT, MakerAct::Change(-steps)),
+            (pad::DPAD_RIGHT, MakerAct::Change(steps)),
+            (3, MakerAct::Reset),
+            (0, MakerAct::Save),
+            (1, MakerAct::Close),
+            (2, MakerAct::Delete),
+        ] {
+            if pressed(b) && self.cam_maker.is_some() {
+                self.cam_maker_do(act);
+            }
+        }
+    }
+
+    fn cam_maker_do(&mut self, act: MakerAct) {
+        let Some((maker, was)) = &mut self.cam_maker else { return };
         let mut said = None;
         let mut close = false;
-        match code {
-            KeyCode::ArrowUp => maker.up(),
-            KeyCode::ArrowDown => maker.down(),
-            KeyCode::ArrowLeft => maker.change(-steps),
-            KeyCode::ArrowRight => maker.change(steps),
-            KeyCode::Home if !maker.on_name() => maker.reset(),
-            KeyCode::Backspace => maker.type_char('\u{8}'),
-            KeyCode::Enter | KeyCode::NumpadEnter if !event.repeat => {
+        match act {
+            MakerAct::Up => maker.up(),
+            MakerAct::Down => maker.down(),
+            MakerAct::Change(by) => maker.change(by),
+            MakerAct::Reset => maker.reset(),
+            MakerAct::Type(c) => {
+                if c != '\0' {
+                    maker.type_char(c);
+                }
+            }
+            MakerAct::Save => {
                 if maker.cam.name.trim().is_empty() {
                     maker.cam.name = my_cams::new_name();
                 }
@@ -8155,7 +8231,7 @@ impl App {
                 said = Some(format!("Saved {}", maker.cam.name));
                 close = true;
             }
-            KeyCode::Delete if !event.repeat => {
+            MakerAct::Delete => {
                 if let Some(i) = maker.index {
                     my_cams::remove(i);
                     said = Some(format!("Deleted {}", maker.cam.name));
@@ -8165,18 +8241,13 @@ impl App {
                 }
                 close = true;
             }
-            KeyCode::Escape if !event.repeat => {
+            MakerAct::Close => {
                 let was = *was;
                 if let Some(r) = &mut self.race {
                     r.back_to_view(&was);
                     said = Some(r.view_name());
                 }
                 close = true;
-            }
-            _ => {
-                if let Some(text) = &event.text {
-                    text.chars().for_each(|c| maker.type_char(c));
-                }
             }
         }
         if close {
@@ -8187,7 +8258,6 @@ impl App {
         if let (Some(text), Some((_, hud))) = (said, &mut self.hud) {
             hud.say(&text);
         }
-        true
     }
 
     /// Ctrl+G or Ctrl+B: the gas or brake gyro on or off, said and kept.
@@ -8665,6 +8735,11 @@ impl App {
             }
             return;
         }
+        // The camera maker takes the pad while it is open.
+        if self.cam_maker.is_some() {
+            self.cam_maker_pad(&presses, fast);
+            return;
+        }
         if self.replay.is_some() && self.editor.is_some() && !self.in_menus() {
             self.editor_pad(&presses, [stick, right], zoom, fast, dt);
             return;
@@ -8693,6 +8768,10 @@ impl App {
             if self.pad_pause {
                 if start || (b && !was_b) {
                     self.set_pad_pause(false);
+                } else if presses.contains(&pad::Press::Button(3)) {
+                    // Y: the camera maker.
+                    self.set_pad_pause(false);
+                    self.open_cam_maker();
                 } else if a && !was_a {
                     self.set_pad_pause(false);
                     self.end_race();

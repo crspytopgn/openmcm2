@@ -276,6 +276,7 @@ impl Maker {
             format!("{} {}: {:.0}°", mark(4), ROWS[3].label, s.fov),
             format!("{} {}: {drop}", mark(5), ROWS[4].label),
             "Up/Down pick  Left/Right change  Enter save  Esc close  Del delete  Home reset".into(),
+            "Pad: D-pad pick and change  A save  B close  X delete  Y reset".into(),
         ]
     }
 }
@@ -328,6 +329,6 @@ mod tests {
         assert_eq!(m.cam.name, "A!");
         m.up();
         assert_eq!(m.row, ROWS.len());
-        assert_eq!(m.lines().len(), ROWS.len() + 3);
+        assert_eq!(m.lines().len(), ROWS.len() + 4);
     }
 }
