@@ -9962,6 +9962,21 @@ impl App {
                     f.wheel(lines);
                 }
             }
+            // The controls page binding a mouse button: that click is
+            // taken and does nothing else.
+            WindowEvent::MouseInput { button, state, .. }
+                if self.in_menus()
+                    && self.front.as_mut().is_some_and(|f| {
+                        let b = match button {
+                            MouseButton::Left => 0,
+                            MouseButton::Right => 1,
+                            MouseButton::Middle => 2,
+                            MouseButton::Back => 3,
+                            MouseButton::Forward => 4,
+                            MouseButton::Other(_) => return false,
+                        };
+                        f.mouse_button(&self.audio, b, state == ElementState::Pressed)
+                    }) => {}
             WindowEvent::MouseInput {
                 button: MouseButton::Left,
                 state,

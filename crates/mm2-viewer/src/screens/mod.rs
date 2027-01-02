@@ -179,6 +179,20 @@ pub trait Screen {
         false
     }
 
+    /// Whether the screen is waiting for a mouse input to bind (the
+    /// controls page showing the Mouse): the pointer moved far binds an
+    /// axis.
+    fn wants_mouse(&self) -> bool {
+        false
+    }
+
+    /// A mouse input (kind 1, code: a button, or -3 / -5 for the X / Y
+    /// axis) for the controls page; true if it took it, so a click does
+    /// nothing else.
+    fn mouse_input(&mut self, _cx: &mut Cx, _input: (i32, i32)) -> bool {
+        false
+    }
+
     /// Each frame before drawing.
     fn tick(&mut self, _cx: &mut Cx) -> Go {
         Go::Stay

@@ -1200,10 +1200,13 @@ impl Options {
             (2, code) if code < 0 && pair.is_none() && !(action == crate::input::ACCELERATE && code == -7) => {
                 return
             }
+            // The mouse: its axes only steer or lean, its buttons only
+            // the rest (0x4b9d60, 0x4b9b70).
+            (1, code) if (code < 0) != pair.is_some() => return,
             _ => {}
         }
         self.listening = None;
-        if let Some(pair) = pair.filter(|_| input.0 == 2 && input.1 < 0) {
+        if let Some(pair) = pair.filter(|_| input.0 != 0 && input.1 < 0) {
             for a in pair {
                 self.p.binds.main[a] = None;
             }
@@ -1219,7 +1222,7 @@ impl Options {
             }
         }
         let device = self.p.controls.device as usize;
-        if let (Some(pair), (2, code)) = (pair, input) {
+        if let (Some(pair), (1 | 2, code)) = (pair, input) {
             if code < 0 {
                 for a in 0..ACTIONS {
                     if !pair.contains(&a) && self.p.keys.get(device, a) == input {
@@ -2095,6 +2098,26 @@ impl Screen for Options {
 
     fn wants_pad(&self) -> bool {
         self.sub.is_none() && self.listening.is_some()
+    }
+
+    fn wants_mouse(&self) -> bool {
+        self.sub.is_none()
+            && self.listening.is_some_and(|l| l < ACTIONS)
+            && self.p.controls.device as usize == crate::input::MOUSE
+    }
+
+    fn mouse_input(&mut self, cx: &mut Cx, input: (i32, i32)) -> bool {
+        if !self.wants_mouse() {
+            return false;
+        }
+        let Some(line) = self.listening else { return false };
+        // An axis for the steering and lean rows, a button for the rest;
+        // else the click works the page as usual.
+        if (input.1 < 0) != (line < 4) {
+            return false;
+        }
+        self.take_input(cx.ui, input);
+        true
     }
 
     fn pad(&mut self, cx: &mut Cx, input: (i32, i32)) -> Go {
