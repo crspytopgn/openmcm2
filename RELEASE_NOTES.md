@@ -1,3 +1,24 @@
+# OpenMCM2 0.9.21
+
+**Your own chase cameras, and the Garage's suspension works.**
+
+* **Make your own chase cameras.** Press Ctrl+M in a race (or Start then Y
+  on a pad) to set the distance, height, side angle, width and how far the
+  camera drops back at speed, then save it with a name. Saved cameras come
+  after the Helmet Cam when you press Change View. The original views are
+  unchanged.
+* **Garage suspension works.** The six suspension sliders (front and rear
+  compression, decompression and damping) change your bike the way they did
+  in MM2. We checked each setting side by side with the original. The
+  middle is still the stock setup, and computer riders stay stock.
+* **Mouse settings can be put back.** On Options > Controls with Mouse
+  picked, click a steering or lean row and move the mouse to put the mouse
+  back on it, or click the gas, brake or another row and press a mouse
+  button. Before, a row changed by mistake could only be fixed with
+  Default. Thanks to the player on Discord who spotted it.
+* **Release notes on Discord.** Each new version's notes are now posted on
+  the [OpenMCM2 Discord](https://discord.gg/xvsmdNmJx8).
+
 # OpenMCM2 0.9.20
 
 **Come and say hello on Discord.**
