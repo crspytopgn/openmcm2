@@ -226,14 +226,16 @@ impl MouseSteer {
     /// NaN for a control it leaves to the keys. As a stick's: the Y axis
     /// pushed away (up) leans forward.
     pub fn steer_lean(&self) -> (f32, f32) {
-        let steer = match self.map[STEER_LEFT] {
-            (1, code) => Self::axis(code).map_or(f32::NAN, |a| self.axes[a]),
-            _ => f32::NAN,
+        // Either side of the pair may hold the axis (a key put on the
+        // other side leaves it there).
+        let axis = |pair: [usize; 2]| {
+            pair.iter().find_map(|&act| match self.map[act] {
+                (1, code) => Self::axis(code),
+                _ => None,
+            })
         };
-        let lean = match self.map[LEAN_FORWARD] {
-            (1, code) => Self::axis(code).map_or(f32::NAN, |a| -self.axes[a]),
-            _ => f32::NAN,
-        };
+        let steer = axis([STEER_LEFT, STEER_RIGHT]).map_or(f32::NAN, |a| self.axes[a]);
+        let lean = axis([LEAN_FORWARD, LEAN_BACK]).map_or(f32::NAN, |a| -self.axes[a]);
         (steer, lean)
     }
 
@@ -484,6 +486,11 @@ mod tests {
         assert_eq!(keys.0[STEER_LEFT], Some(203));
         assert_eq!(keys.0[ACCELERATE], Some(200));
         assert_eq!(keys.0[LEAN_FORWARD], Some(17));
+        // A key put on Steer Left by mistake leaves the axis on the right.
+        let mut one_key = factory;
+        one_key[STEER_LEFT] = (0, 30);
+        let m2 = MouseSteer::new(one_key).expect("still a mouse map");
+        assert!(!m2.steer_lean().0.is_nan());
         // The keyboard map alone has no mouse.
         let mut kb = [(0, 1); crate::profile::ACTIONS];
         kb[0] = (0, 203);

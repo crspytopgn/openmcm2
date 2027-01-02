@@ -172,8 +172,9 @@ impl Default for ControlOptions {
 pub struct Garage {
     /// The bike's engine size, which picks its class of curves.
     pub cc: u32,
-    /// Front and rear compression, decompression, then front and rear
-    /// damping, 0 to 1.
+    /// The suspension sliders, 0 to 1: front compression, front
+    /// decompression, rear compression, rear decompression, front
+    /// damping, rear damping (mm2_physics::bike::Suspension::from_garage).
     pub suspension: [f32; 6],
     /// The curve each engine class uses: 0 to 2 the stock ones, 3 to 5
     /// the player's.
