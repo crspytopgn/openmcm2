@@ -75,6 +75,7 @@ mod mtm_trucks;
 mod party;
 mod drive_sound;
 mod help;
+mod my_cams;
 mod addons;
 mod ibl;
 mod pace;
@@ -5990,6 +5991,9 @@ struct App {
     /// The replay editor over the VCR player (an extra), while a replay
     /// plays.
     editor: Option<replay_edit::Editor>,
+    /// The camera maker (Ctrl+M in a race, `my_cams`), and the camera as
+    /// it was when it opened, to go back to on Escape.
+    cam_maker: Option<(my_cams::Maker, ride::Chase)>,
     /// The replay editor's clip being made (a browser's page makes its
     /// own).
     #[cfg(not(target_arch = "wasm32"))]
@@ -6291,6 +6295,7 @@ impl App {
             photo_follow: false,
             photo_note: None,
             editor: None,
+            cam_maker: None,
             #[cfg(not(target_arch = "wasm32"))]
             clip: None,
             builder: None,
@@ -7931,7 +7936,7 @@ impl App {
             Extra::HelmetCam | Extra::ChangeView if self.follow => {
                 let name = self.race.as_mut().map(|r| if e == Extra::HelmetCam { r.toggle_helmet() } else { r.next_view() });
                 if let (Some(name), Some((_, hud))) = (name, &mut self.hud) {
-                    hud.say(name);
+                    hud.say(&name);
                 }
             }
             Extra::HelmetCam | Extra::ChangeView => {}
@@ -8099,6 +8104,90 @@ impl App {
 
     fn ctrl(&self) -> bool {
         self.keys.contains(&KeyCode::ControlLeft) || self.keys.contains(&KeyCode::ControlRight)
+    }
+
+    /// Ctrl+M in a race opens the camera maker (`my_cams`) on the camera
+    /// that is on, if it is one of the player's, or on a new one shaped
+    /// as the view is; while it is open, it takes every key: Up and Down
+    /// pick a row, Left and Right (Shift: five steps) change it and the
+    /// view with it, letters type the name, Enter keeps the camera,
+    /// Delete takes it away, Home puts the Chase Cam's numbers back and
+    /// Escape goes back to the view as it was. Whether it took the key.
+    fn cam_maker_key(&mut self, event: &winit::event::KeyEvent) -> bool {
+        let PhysicalKey::Code(code) = event.physical_key else { return self.cam_maker.is_some() };
+        let Some((maker, was)) = &mut self.cam_maker else {
+            let open = code == KeyCode::KeyM
+                && self.ctrl()
+                && !event.repeat
+                && self.follow
+                && !self.photo
+                && !self.in_menus()
+                && self.drive.as_ref().is_none_or(|d| d.truck.is_none());
+            let Some(r) = self.race.as_mut().filter(|_| open) else { return false };
+            let was = r.camera();
+            let (index, cam) = match r.my_cam().and_then(|i| my_cams::get(i).map(|c| (i, c))) {
+                Some((i, c)) => (Some(i), c),
+                None => (None, my_cams::MyCam { name: my_cams::new_name(), shape: r.camera_shape() }),
+            };
+            r.set_my_cam(index.unwrap_or(usize::MAX), cam.shape);
+            self.cam_maker = Some((my_cams::Maker::new(index, cam), was));
+            return true;
+        };
+        let shift = self.keys.contains(&KeyCode::ShiftLeft) || self.keys.contains(&KeyCode::ShiftRight);
+        let steps = if shift { 5.0 } else { 1.0 };
+        let mut said = None;
+        let mut close = false;
+        match code {
+            KeyCode::ArrowUp => maker.up(),
+            KeyCode::ArrowDown => maker.down(),
+            KeyCode::ArrowLeft => maker.change(-steps),
+            KeyCode::ArrowRight => maker.change(steps),
+            KeyCode::Home if !maker.on_name() => maker.reset(),
+            KeyCode::Backspace => maker.type_char('\u{8}'),
+            KeyCode::Enter | KeyCode::NumpadEnter if !event.repeat => {
+                if maker.cam.name.trim().is_empty() {
+                    maker.cam.name = my_cams::new_name();
+                }
+                let at = my_cams::put(maker.index, maker.cam.clone());
+                if let Some(r) = &mut self.race {
+                    r.set_my_cam(at, maker.cam.shape);
+                }
+                said = Some(format!("Saved {}", maker.cam.name));
+                close = true;
+            }
+            KeyCode::Delete if !event.repeat => {
+                if let Some(i) = maker.index {
+                    my_cams::remove(i);
+                    said = Some(format!("Deleted {}", maker.cam.name));
+                }
+                if let Some(r) = &mut self.race {
+                    r.leave_my_cam();
+                }
+                close = true;
+            }
+            KeyCode::Escape if !event.repeat => {
+                let was = *was;
+                if let Some(r) = &mut self.race {
+                    r.back_to_view(&was);
+                    said = Some(r.view_name());
+                }
+                close = true;
+            }
+            _ => {
+                if let Some(text) = &event.text {
+                    text.chars().for_each(|c| maker.type_char(c));
+                }
+            }
+        }
+        if close {
+            self.cam_maker = None;
+        } else if let (Some(r), Some((m, _))) = (&mut self.race, &self.cam_maker) {
+            r.set_my_cam(m.index.unwrap_or(usize::MAX), m.cam.shape);
+        }
+        if let (Some(text), Some((_, hud))) = (said, &mut self.hud) {
+            hud.say(&text);
+        }
+        true
     }
 
     /// Ctrl+G or Ctrl+B: the gas or brake gyro on or off, said and kept.
@@ -9544,7 +9633,9 @@ impl App {
                     Some(_) if clean => {}
                     Some(rp) => {
                         rp.draw(ui, &mut gfx, now);
-                        if let Some(e) = &self.editor {
+                        if let Some((m, _)) = &self.cam_maker {
+                            ui.top_lines(&mut gfx, &m.lines());
+                        } else if let Some(e) = &self.editor {
                             ui.top_lines(&mut gfx, &e.lines());
                         }
                     }
@@ -9576,6 +9667,8 @@ impl App {
                             #[cfg(not(feature = "pads"))]
                             let family = None;
                             ui.top_lines(&mut gfx, &screens::keys::pause_lines(family));
+                        } else if let Some((m, _)) = &self.cam_maker {
+                            ui.top_lines(&mut gfx, &m.lines());
                         }
                     }
                 }
@@ -10039,6 +10132,11 @@ impl App {
                 // A chat line takes the keys while it is typed.
                 if self.chat.is_some() && event.state == ElementState::Pressed {
                     self.type_chat(&event);
+                    return;
+                }
+                // The camera maker takes the keys while it is open, and
+                // Ctrl+M opens it in a race.
+                if event.state == ElementState::Pressed && self.cam_maker_key(&event) {
                     return;
                 }
                 if let PhysicalKey::Code(code) = event.physical_key {

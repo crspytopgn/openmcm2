@@ -2588,12 +2588,44 @@ pub struct TrickMotion {
 
 impl Race {
     /// The next camera view (Numpad 5), and its name.
-    pub fn next_view(&mut self) -> &'static str {
+    pub fn next_view(&mut self) -> String {
         self.chase.next_view()
     }
 
+    /// The player's own cameras (`my_cams`): which one is on, the view
+    /// as one, into one, and out of one to the Chase Cam.
+    pub fn my_cam(&self) -> Option<usize> {
+        self.chase.mine()
+    }
+
+    pub fn camera_shape(&self) -> crate::my_cams::Shape {
+        self.chase.shape_now()
+    }
+
+    pub fn set_my_cam(&mut self, i: usize, shape: crate::my_cams::Shape) {
+        self.chase.set_mine(i, shape);
+    }
+
+    pub fn leave_my_cam(&mut self) {
+        self.chase.leave_mine();
+    }
+
+    /// The camera as it is, to go back to its view with `back_to_view`.
+    pub fn camera(&self) -> crate::ride::Chase {
+        self.chase
+    }
+
+    pub fn back_to_view(&mut self, was: &crate::ride::Chase) {
+        self.chase.take_view(was);
+    }
+
+    /// The name of the view that is on.
+    pub fn view_name(&self) -> String {
+        self.chase.view_name()
+    }
+
     /// F1: the Helmet Cam on or off; the view's name.
-    pub fn toggle_helmet(&mut self) -> &'static str {
+    pub fn toggle_helmet(&mut self) -> String {
         self.chase.toggle_helmet()
     }
 
