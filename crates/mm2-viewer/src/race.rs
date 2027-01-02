@@ -1530,6 +1530,15 @@ impl Racer {
                 bike.forgiving_landings = crate::tweaks::get().forgiving_landings;
                 // The Physics Studio's setup, where the race allows it.
                 bike.tune = crate::studio::tune();
+                // For checks against the original: six garage suspension
+                // sliders, 0 to 1 (the race start puts the profile's on).
+                if let Some(v) = std::env::var("MM2_SUSPENSION").ok().map(|s| {
+                    s.split(',').filter_map(|x| x.trim().parse::<f32>().ok()).collect::<Vec<_>>()
+                }) {
+                    if let Ok(v) = <[f32; 6]>::try_from(v) {
+                        bike.suspension = mm2_physics::bike::Suspension::from_garage(v);
+                    }
+                }
                 Bike::Player(Box::new(bike))
             } else {
                 // A lane of ±7 ft from the line (±3 in the Baja and

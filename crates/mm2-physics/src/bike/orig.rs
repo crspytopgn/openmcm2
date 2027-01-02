@@ -2026,11 +2026,11 @@ impl Bike {
     /// Shock::ApplyDamping (0x4feb20).
     fn damp(&mut self, i: usize, load: f32, suspension_mass: f32) {
         let s = &mut self.o.shocks[i];
-        let (soft, stiff) = SPRING[i];
+        let (soft, stiff) = self.suspension.springs[i];
         let k = (soft + (stiff - soft) * s.ratio) * self.tune.springs;
         let m = load * suspension_mass;
         let len = fast_length(s.velocity);
-        let mut coeff = fast_sqrt(m * k) * (DAMPING * self.tune.damping) * -2.0;
+        let mut coeff = fast_sqrt(m * k) * (self.suspension.damping[i] * self.tune.damping) * -2.0;
         if len > SHOCK_KNEE {
             coeff *= ((len - SHOCK_KNEE) * 0.5 + SHOCK_KNEE) / len;
         }

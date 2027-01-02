@@ -600,6 +600,59 @@ impl Sliders {
     }
 }
 
+/// The Garage page's six suspension sliders as the bike's shocks take
+/// them. The sliders are kept 0 to 1 (the slider's place × 0.01, 0.5 to
+/// start) in the profile's garage block (+0xc to +0x20, the order of
+/// [`Suspension::from_garage`]), and the Bike ctor (0x4087e0, block from
+/// the race's player spawn) turns them into each shock's softest and
+/// stiffest spring and its damping ratio:
+///
+/// | slider            | number        | at 0  | at 0.5 | at 1  |
+/// |-------------------|---------------|-------|--------|-------|
+/// | front compression | front stiff   | 1500  | 1700   | 1900  |
+/// | front decompress. | front soft    | 600   | 800    | 1000  |
+/// | rear compression  | rear stiff    | 800   | 1000   | 1200  |
+/// | rear decompress.  | rear soft     | 300   | 400    | 500   |
+/// | front damping     | front ratio   | 0.6   | 0.7    | 0.8   |
+/// | rear damping      | rear ratio    | 0.6   | 0.7    | 0.8   |
+///
+/// A bike made with no garage (the computer's) keeps the ctor's stock
+/// numbers, [`Suspension::STOCK`]. Note the player's middle damping is
+/// 0.5 × 0.2 + 0.6 in single precision, 0.70000005, one step above the
+/// stock 0.7: read from the demo's own shocks (race1 snapshot, both at
+/// 0x3f333334).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Suspension {
+    /// Each shock's spring, softest and stiffest, lb/ft: the fork's, then
+    /// the swingarm's.
+    pub springs: [(f32, f32); 2],
+    /// Each shock's damping ratio, fork then swingarm.
+    pub damping: [f32; 2],
+}
+
+impl Default for Suspension {
+    fn default() -> Self {
+        Suspension::STOCK
+    }
+}
+
+impl Suspension {
+    /// The Bike ctor's own numbers, for a bike with no garage.
+    pub const STOCK: Suspension = Suspension { springs: SPRING, damping: [DAMPING; 2] };
+
+    /// From the garage's sliders, 0 to 1: front compression, front
+    /// decompression, rear compression, rear decompression, front
+    /// damping, rear damping (0x4087e0 at 0x408c7b; each a product then
+    /// a sum in single precision, as the game's x87 runs).
+    pub fn from_garage(v: [f32; 6]) -> Self {
+        let v = v.map(|x| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.5 });
+        Suspension {
+            springs: [(v[1] * 400.0 + 600.0, v[0] * 400.0 + 1500.0), (v[3] * 200.0 + 300.0, v[2] * 400.0 + 800.0)],
+            damping: [v[4] * 0.2 + 0.6, v[5] * 0.2 + 0.6],
+        }
+    }
+}
+
 /// A 0 to 100 slider's factor, 0.8 to 1.2 (0x496a50).
 pub fn slider(value: u32) -> f32 {
     0.8 + 0.004 * value.min(100) as f32
@@ -635,6 +688,9 @@ pub struct Bike {
     pub rider: (f32, f32),
     /// The Controls page's sliders.
     pub sliders: Sliders,
+    /// The Garage page's suspension (the player's; the computer's bikes
+    /// keep [`Suspension::STOCK`]).
+    pub suspension: Suspension,
     pub spec: Spec,
     pub drivetrain: Drivetrain,
     tyres: [Tyre; 2],
@@ -836,6 +892,7 @@ impl Bike {
             lean: 0.0,
             rider: (0.0, 0.0),
             sliders: Sliders::default(),
+            suspension: Suspension::STOCK,
             steer: 0.0,
             drivetrain: Drivetrain::stock(1.0, 1.0),
             spec,
@@ -961,7 +1018,7 @@ impl Bike {
         // Static sag: each spring carries its share of the weight.
         let weight = self.spec.weight + RIDER;
         for (i, t) in self.tyres.iter_mut().enumerate() {
-            t.squeeze = sag(i, weight * 0.5).min(t.travel);
+            t.squeeze = sag(self.suspension.springs[i], i, weight * 0.5).min(t.travel);
             t.felt = t.squeeze;
         }
         let sag_drop = (self.tyres[0].squeeze + self.tyres[1].squeeze) / 2.0;
@@ -2100,11 +2157,11 @@ impl Bike {
             v.dot(axis).abs()
         };
         let rate = ((squeeze - was) / h).clamp(-along, along);
-        let (soft, stiff) = SPRING[i];
+        let (soft, stiff) = self.suspension.springs[i];
         let k = soft + (stiff - soft) * (squeeze / travel);
         // The damping mass (0x52ab70): most of the bike, all of the rider.
         let sprung = (SPRUNG * self.spec.weight + rider) / 32.2;
-        let mut damper = 2.0 * DAMPING * (load.max(0.05) * sprung * k).sqrt() * rate;
+        let mut damper = 2.0 * self.suspension.damping[i] * (load.max(0.05) * sprung * k).sqrt() * rate;
         if rate.abs() > DAMPING_KNEE {
             damper *= ((rate.abs() - DAMPING_KNEE) * 0.5 + DAMPING_KNEE) / rate.abs();
         }
@@ -2759,8 +2816,7 @@ fn swingarm_length() -> f32 {
 }
 
 /// How far spring `i` sinks under `load` lb.
-fn sag(i: usize, load: f32) -> f32 {
-    let (soft, stiff) = SPRING[i];
+fn sag((soft, stiff): (f32, f32), i: usize, load: f32) -> f32 {
     let travel = if i == 0 {
         FORK_TRAVEL
     } else {
@@ -2773,6 +2829,27 @@ fn sag(i: usize, load: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn garage_suspension_as_the_game_makes_it() {
+        use super::Suspension;
+        // The middle: the stock springs, and the damping one step above
+        // the stock 0.7 as in the demo's own shocks (0x3f333334).
+        let mid = Suspension::from_garage([0.5; 6]);
+        assert_eq!(mid.springs, Suspension::STOCK.springs);
+        assert_eq!(mid.damping.map(f32::to_bits), [0x3f33_3334; 2]);
+        assert_eq!(Suspension::STOCK.damping.map(f32::to_bits), [0x3f33_3333; 2]);
+        let soft = Suspension::from_garage([0.0; 6]);
+        assert_eq!(soft.springs, [(600.0, 1500.0), (300.0, 800.0)]);
+        assert_eq!(soft.damping, [0.6; 2]);
+        let hard = Suspension::from_garage([1.0; 6]);
+        assert_eq!(hard.springs, [(1000.0, 1900.0), (500.0, 1200.0)]);
+        assert_eq!(hard.damping, [0.8; 2]);
+        // Each slider moves its own number only.
+        let mut v = [0.5; 6];
+        v[3] = 1.0;
+        assert_eq!(Suspension::from_garage(v).springs[1], (500.0, 1000.0));
+    }
+
 
     #[test]
     fn steps_alike_at_any_frame_rate() {

@@ -473,6 +473,13 @@ original's own h, the port leaves the face at pitch 0.58 against the original's 
    Friction (+0x8c) comes from a per-surface table, or 1.0.
 6. 0x52f090 → Tire 0x518cd0 (contact velocity, forward speed into `f_434`), then Tire 0x519350
    (suspension: InlineShock 0x4ff1f0 for the front fork, RotatingShock 0x4ffa50 for the rear swingarm).
+   Each shock's softest spring (+0x9c), stiffest (+0xa0) and damping ratio (+0xa4) come from the
+   Garage's six sliders (0 to 1, the profile's garage block +0xc to +0x20) in the Bike ctor 0x4087e0
+   (0x408c7b): front stiff = fc·400+1500, front soft = fd·400+600, rear stiff = rc·400+800,
+   rear soft = rd·200+300, damping = d·0.2+0.6 each end. A bike made with no garage block (the
+   computer's) keeps 800/1700, 400/1000 and 0.7; the player's middle damping rounds to 0.70000005
+   (the demo's own shocks read 0x3f333334). Ghidra's decompile of 0x4087e0 drops these six
+   arguments; the disassembly has them. See `mm2_physics::bike::Suspension`.
 7. Bike forces, all accumulated into the step's force F:
    * v6 0x40c210, **air drag**: `Fd = -f_148 * |v| * v`. It is limited by a shared friction budget
      to `m/h * min(|v|, budget)` and subtracts what it used from that budget.
