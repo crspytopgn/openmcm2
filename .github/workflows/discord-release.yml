@@ -1,0 +1,23 @@
+# Posts a release's notes (the newest section of RELEASE_NOTES.md) to the
+# Discord server again, e.g. to test the webhook or repost after an edit.
+# publish-release.yml already does this on every release.
+name: Post release notes to Discord
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release the notes are for, e.g. v0.9.20
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 .github/scripts/discord_release.py "${{ inputs.version }}" "${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.version }}"

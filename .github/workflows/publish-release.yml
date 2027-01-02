@@ -1,6 +1,7 @@
 # Publishes the release for a version made by release.yml (creating its tag
 # if it is still a draft) and refreshes its notes from RELEASE_NOTES.md.
-# Run by hand with the version.
+# Then posts the notes to the Discord server (when the
+# DISCORD_WEBHOOK_URL secret is set). Run by hand with the version.
 name: Publish release
 
 on:
@@ -9,6 +10,10 @@ on:
       version:
         description: Release to publish, e.g. v0.1.0
         required: true
+      discord:
+        description: Post the release notes to Discord
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -25,3 +30,8 @@ jobs:
           id=$(gh api repos/${{ github.repository }}/releases --jq '.[] | select(.tag_name == "'"$VERSION"'") | .id' | head -1)
           [ -n "$id" ] || { echo "no release $VERSION"; exit 1; }
           gh api -X PATCH repos/${{ github.repository }}/releases/$id -F draft=false -f make_latest=true -F body=@RELEASE_NOTES.md
+      - name: Post the notes to Discord
+        if: inputs.discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 .github/scripts/discord_release.py "${{ inputs.version }}" "${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.version }}"
